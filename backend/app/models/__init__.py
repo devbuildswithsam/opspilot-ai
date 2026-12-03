@@ -15,6 +15,7 @@ from app.models.incident import (
 )
 from app.models.log_entry import LogEntry, LogLevel
 from app.models.log_file import LogFile, LogFileStatus
+from app.models.timeline_marker import MarkerKind, TimelineMarker
 
 __all__ = [
     "AuditEvent",
@@ -28,4 +29,6 @@ __all__ = [
     "LogFile",
     "LogFileStatus",
     "LogLevel",
+    "MarkerKind",
+    "TimelineMarker",
 ]

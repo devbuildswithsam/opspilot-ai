@@ -1,5 +1,6 @@
-// Evidence IDs (see backend/app/evidence/ids.py). The UI only needs to read
-// log line IDs: EV-LOG-<file>:<line> names one line of one uploaded file.
+// Evidence IDs (see backend/app/evidence/ids.py). The UI reads two kinds:
+// EV-LOG-<file>:<line> names one line of one uploaded file, and EV-MRK-<id> a
+// timeline marker an engineer added.
 
 export interface LogLineRef {
   fileId: number
@@ -21,6 +22,15 @@ export function parseLogEvidenceId(text: string | null | undefined): LogLineRef 
 
 export function isLogEvidenceId(text: string): boolean {
   return parseLogEvidenceId(text) !== null
+}
+
+const MARKER_ID = /^EV-MRK-([1-9]\d{0,9})$/
+
+/** "EV-MRK-5" -> 5 (the timeline marker's id); anything else -> null. */
+export function parseMarkerEvidenceId(text: string | null | undefined): number | null {
+  const match = MARKER_ID.exec(text?.trim() ?? '')
+  const id = match ? Number(match[1]) : null
+  return id !== null && id <= MAX_INT ? id : null
 }
 
 /**

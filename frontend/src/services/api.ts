@@ -18,7 +18,9 @@ import type {
   LogEntryPage,
   LogFacets,
   LogFile,
+  MarkerCreate,
   TimelineEvent,
+  TimelineMarker,
 } from '../types/logs'
 
 /** Mirrors HealthResponse in backend/app/api/health.py. */
@@ -233,4 +235,17 @@ export function uploadLogFile(
     form.append('file', file) // the backend reads the form field named "file"
     xhr.send(form)
   })
+}
+
+// --- Timeline markers ----------------------------------------------------------------
+
+export function createMarker(incidentId: number, data: MarkerCreate): Promise<TimelineMarker> {
+  return sendJson<TimelineMarker>('POST', `/api/incidents/${incidentId}/markers`, data)
+}
+
+/** DELETE answers 204 with no body, so this doesn't read JSON. */
+export async function deleteMarker(incidentId: number, markerId: number): Promise<void> {
+  const path = `/api/incidents/${incidentId}/markers/${markerId}`
+  const response = await fetch(path, { method: 'DELETE', headers: { Accept: 'application/json' } })
+  if (!response.ok) throw await toApiError(response, path)
 }

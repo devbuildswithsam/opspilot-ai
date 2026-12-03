@@ -82,6 +82,10 @@ describe('IncidentDetailPage', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/incidents/1?tab=logs')
 
     await userEvent.keyboard('{ArrowRight}')
+    expect(screen.getByRole('tab', { name: 'Timeline' })).toHaveFocus()
+    expect(screen.getByTestId('location')).toHaveTextContent('/incidents/1?tab=timeline')
+
+    await userEvent.keyboard('{ArrowRight}')
     expect(screen.getByRole('tab', { name: 'Investigations' })).toHaveFocus()
     expect(screen.getByRole('tabpanel')).toHaveTextContent('phase 3')
   })

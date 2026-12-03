@@ -7,6 +7,8 @@ Built from facts we already have (no AI involved):
   is one) and, for spikes, when it was last seen (the errors stopped)
 - change markers found in the logs: deployments, restarts, config changes,
   schema changes...
+- markers engineers added (deployments, config changes that may not be in the
+  logs at all), each with its own evidence ID (EV-MRK-<id>)
 
 Events are sorted by time. Each one lists the IDs that prove it, so nothing
 in the timeline has to be taken on trust.
@@ -41,11 +43,13 @@ MAX_TITLE_LENGTH = 200
 KIND_ORDER = {
     "incident_started": 0,
     "incident_detected": 1,
-    "change": 2,
-    "error_first_seen": 3,
-    "error_last_seen": 4,
-    "incident_resolved": 5,
+    "marker": 2,
+    "change": 3,
+    "error_first_seen": 4,
+    "error_last_seen": 5,
+    "incident_resolved": 6,
 }
+MARKER_LABELS = {"deployment": "Deployment", "config_change": "Config change", "other": "Change"}
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,18 @@ class ChangeMarker:
     service: str | None = None
 
 
+@dataclass(frozen=True)
+class ManualMarker:
+    """A change an engineer added (a timeline_markers row)."""
+
+    evidence_id: str  # EV-MRK-...
+    time: datetime
+    kind: str  # deployment, config_change or other
+    title: str
+    details: str | None
+    created_by: str
+
+
 def is_change(message: str) -> bool:
     return CHANGE_WORDS.search(message) is not None
 
@@ -106,6 +122,7 @@ def build_timeline(
     incident: IncidentTimes,
     groups: list[GroupFacts],
     changes: list[ChangeMarker],
+    markers: list[ManualMarker] | None = None,
 ) -> list[TimelineEvent]:
     """All events, sorted by time (then by KIND_ORDER)."""
     events: list[TimelineEvent] = []
@@ -135,5 +152,11 @@ def build_timeline(
         where = f" ({change.service})" if change.service else ""
         title = f"Change: {change.message}{where}"
         events.append(TimelineEvent(change.time, "change", _short(title), [change.evidence_id]))
+
+    for marker in markers or []:
+        label = MARKER_LABELS.get(marker.kind, "Change")
+        details = f" - {marker.details}" if marker.details else ""
+        title = f"{label}: {marker.title}{details} (added by {marker.created_by})"
+        events.append(TimelineEvent(marker.time, "marker", _short(title), [marker.evidence_id]))
 
     return sorted(events, key=lambda event: (event.time, KIND_ORDER[event.kind]))

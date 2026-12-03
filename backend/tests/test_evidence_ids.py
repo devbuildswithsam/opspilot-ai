@@ -9,9 +9,11 @@ from app.evidence.ids import (
     GroupEvidence,
     InvalidEvidenceId,
     LogEvidence,
+    MarkerEvidence,
     find_evidence_ids,
     group_evidence_id,
     log_evidence_id,
+    marker_evidence_id,
     parse_evidence_id,
 )
 from app.evidence.summary import GroupWithSamples, IncidentFacts, SampleLine, build_summary
@@ -19,6 +21,8 @@ from app.evidence.timeline import (
     ChangeMarker,
     GroupFacts,
     IncidentTimes,
+    ManualMarker,
+    TimelineEvent,
     build_timeline,
     is_change,
 )
@@ -33,6 +37,8 @@ def test_format_and_parse_round_trip():
     assert parse_evidence_id("EV-LOG-12:47") == LogEvidence(12, 47)
     assert group_evidence_id(7, "3f2a9c01b4de") == "EV-GRP-7-3f2a9c01b4de"
     assert parse_evidence_id(" EV-GRP-7-3f2a9c01b4de ") == GroupEvidence(7, "3f2a9c01b4de")
+    assert marker_evidence_id(5) == "EV-MRK-5"
+    assert parse_evidence_id("EV-MRK-5") == MarkerEvidence(5)
 
 
 @pytest.mark.parametrize(
@@ -48,6 +54,10 @@ def test_format_and_parse_round_trip():
         "EV-GRP-7-3F2A9C01B4DE",  # fingerprints are lowercase hex
         "EV-GRP-7-3f2a9c01b4d",  # 11 characters
         "EV-GRP-7-3f2a9c01b4dex",
+        "EV-MRK-0",
+        "EV-MRK-05",
+        "EV-MRK-5:1",
+        "EV-MRK-99999999999",
         "EV-DOC-1",  # later stories
         "EV-LOG-99999999999:1",  # beyond the database's integer range
     ],
@@ -60,9 +70,9 @@ def test_invalid_ids(text):
 def test_find_evidence_ids_in_text():
     text = (
         "Disk full [EV-LOG-2:53, EV-GRP-7-3f2a9c01b4de]. See EV-LOG-2:53 again; "
-        "not EV-LOG-2:53:9 or xEV-LOG-1:1 or EV-LOG-012:4."
+        "not EV-LOG-2:53:9 or xEV-LOG-1:1 or EV-LOG-012:4. Deployed [EV-MRK-3]."
     )
-    assert find_evidence_ids(text) == ["EV-LOG-2:53", "EV-GRP-7-3f2a9c01b4de"]
+    assert find_evidence_ids(text) == ["EV-LOG-2:53", "EV-GRP-7-3f2a9c01b4de", "EV-MRK-3"]
 
 
 def test_fingerprint_is_stable_and_distinct():
@@ -239,3 +249,74 @@ def test_summary_without_errors():
     result = build_summary(INCIDENT, build_timeline(TIMES, [], []), [], Redactor(), 12_000)
     assert "- (no errors found in the uploaded logs)" in result.text
     assert not result.truncated
+
+
+# --- Engineer markers ------------------------------------------------------------------------
+
+
+def marker(n: int, minutes: int, **changes) -> ManualMarker:
+    values = {
+        "evidence_id": f"EV-MRK-{n}",
+        "time": T0 + timedelta(minutes=minutes),
+        "kind": "deployment",
+        "title": f"Deployed checkout v2.{n}",
+        "details": None,
+        "created_by": "local-engineer",
+    }
+    return ManualMarker(**{**values, **changes})
+
+
+def test_markers_appear_in_the_timeline_with_their_id():
+    events = build_timeline(
+        TIMES,
+        [],
+        [],
+        [
+            marker(1, -5, details="Pipeline #812, canary skipped"),
+            marker(2, 0, kind="config_change", title="DB pool 50 -> 10"),
+        ],
+    )
+    assert (events[0].kind, events[0].title, events[0].evidence_ids) == (
+        "marker",
+        "Deployment: Deployed checkout v2.1 - Pipeline #812, canary skipped "
+        "(added by local-engineer)",
+        ["EV-MRK-1"],
+    )
+    # At the same moment: the incident start, then the marker.
+    assert [e.kind for e in events[1:3]] == ["incident_started", "marker"]
+    assert events[2].title.startswith("Config change: DB pool 50 -> 10")
+
+
+def test_summary_keeps_markers_when_events_must_be_left_out():
+    # 60 log-found changes before the incident (more than the summary's 40
+    # events), and one engineer marker after all of them.
+    changes = [
+        TimelineEvent(
+            T0 - timedelta(minutes=60 - n), "change", f"Change: reload {n}", [f"EV-LOG-3:{n}"]
+        )
+        for n in range(1, 61)
+    ]
+    timeline = sorted(
+        build_timeline(TIMES, [], [], [marker(9, 30)]) + changes, key=lambda event: event.time
+    )
+    result = build_summary(INCIDENT, timeline, [], Redactor(), 12_000)
+
+    assert result.truncated
+    assert "EV-MRK-9" in result.text  # kept, although it is one of the newest events
+    kinds = [event["kind"] for event in result.data["timeline"]]
+    assert {"incident_started", "incident_detected", "incident_resolved", "marker"} <= set(kinds)
+    # Still shown in time order.
+    times = [datetime.fromisoformat(event["time"]) for event in result.data["timeline"]]
+    assert times == sorted(times)
+    # The other places went to the oldest log-found changes.
+    assert "[EV-LOG-3:1]" in result.text
+    assert "[EV-LOG-3:40]" not in result.text
+
+
+def test_marker_text_is_redacted_in_the_summary():
+    timeline = build_timeline(
+        TIMES, [], [], [marker(4, 10, details="Approved by li.gupta9@example.com")]
+    )
+    result = build_summary(INCIDENT, timeline, [], Redactor(), 12_000)
+    assert "example.com" not in result.text
+    assert "Approved by <EMAIL_1>" in result.text  # same person as in the title

@@ -1,6 +1,6 @@
-// TypeScript types for log files, entries, error groups and the timeline.
-// They mirror backend/app/schemas/log_file.py, log_entry.py, error_group.py
-// and evidence.py. Times are ISO 8601 strings.
+// TypeScript types for log files, entries, error groups, timeline markers and
+// the timeline. They mirror backend/app/schemas/log_file.py, log_entry.py,
+// error_group.py, timeline_marker.py and evidence.py. Times are ISO 8601 strings.
 
 export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'] as const
 export type LogLevel = (typeof LOG_LEVELS)[number]
@@ -103,6 +103,7 @@ export interface ErrorGroup {
 export type TimelineKind =
   | 'incident_started'
   | 'incident_detected'
+  | 'marker'
   | 'change'
   | 'error_first_seen'
   | 'error_last_seen'
@@ -114,4 +115,31 @@ export interface TimelineEvent {
   kind: TimelineKind
   title: string
   evidence_ids: string[]
+}
+
+export const MARKER_KINDS = ['deployment', 'config_change', 'other'] as const
+export type MarkerKind = (typeof MARKER_KINDS)[number]
+
+export const MARKER_KIND_LABELS: Record<MarkerKind, string> = {
+  deployment: 'Deployment',
+  config_change: 'Config change',
+  other: 'Other',
+}
+
+/** Mirrors MarkerCreate. `time` is ISO with a time zone. */
+export interface MarkerCreate {
+  time: string
+  kind: MarkerKind
+  title: string
+  details?: string | null
+}
+
+/** Mirrors MarkerRead. */
+export interface TimelineMarker extends MarkerCreate {
+  id: number
+  incident_id: number
+  evidence_id: string
+  details: string | null
+  created_by: string
+  created_at: string
 }

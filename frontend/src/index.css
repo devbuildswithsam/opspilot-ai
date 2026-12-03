@@ -800,3 +800,29 @@ code {
     color: #1a1030;
   }
 }
+
+/* --- Timeline tab ------------------------------------------------------------ */
+
+.timeline-tab {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 60rem;
+}
+
+.timeline-tab .page-header h2 {
+  margin: 0;
+}
+
+.marker-form {
+  margin-top: 1rem;
+}
+
+.timeline__item--marker::before {
+  background: #5b2bb5;
+  border-radius: 0.15rem; /* a square: also visible without colour */
+}
+
+.button--danger {
+  border-color: var(--bad-text);
+  background: var(--bad-text);
+}
