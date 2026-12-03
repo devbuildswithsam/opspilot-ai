@@ -6,7 +6,14 @@ from sqlalchemy.orm import Session
 
 from app.models.audit_event import AuditEvent
 
-RELATED_BY_EVENT = ("timeline_marker", "investigation", "root_cause", "pending_action")
+RELATED_BY_EVENT = (
+    "timeline_marker",
+    "investigation",
+    "root_cause",
+    "pending_action",
+    "report_feedback",
+    "validated_resolution",
+)
 
 
 class AuditRepository:

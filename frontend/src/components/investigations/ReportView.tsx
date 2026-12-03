@@ -10,6 +10,7 @@ import type {
 import { ROOT_CAUSE_STATUS_LABELS } from '../../types/investigation'
 import { formatTime } from '../../utils/format'
 import { CitationLinks } from './CitationLinks'
+import { FeedbackPanel } from './FeedbackPanel'
 import { RootCauseStatusForm } from './RootCauseStatusForm'
 
 /**
@@ -142,6 +143,8 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
           ))}
         </ul>
       )}
+
+      <FeedbackPanel report={report} incidentId={incidentId} />
     </article>
   )
 }

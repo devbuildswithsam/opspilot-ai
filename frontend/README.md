@@ -40,6 +40,8 @@ Layout:
   - the report with clickable citations (log line, error group → its first sample line, marker → Timeline tab), invalid IDs struck through and "Unsupported" warnings
   - root cause status form (Confirmed/Rejected need a note) and the actions panel (draft, edit, approve, reject, send)
   - report history (model and prompt of each run)
+  - feedback on each report and a "Feedback by prompt version" table (OPS-33)
+- `src/components/ResolutionPanel.tsx`: the validated resolution on the Overview tab (OPS-33)
 - `src/utils/`: small helpers (e.g. `formatTime`, evidence IDs in `evidence.ts`)
 - `src/pages/`: page components, with their `*.test.tsx` next to them
 - `src/test/`: test setup, `renderWithProviders` (router + query client), `mockBackend`, `FakeXhr` (uploads) and fixtures

@@ -36,3 +36,16 @@ export const jiraDefectSchema = z.object({
 
 export type WorkNoteValues = z.input<typeof workNoteSchema>
 export type JiraDefectValues = z.input<typeof jiraDefectSchema>
+
+/** The validated resolution form (OPS-33), mirroring ResolutionSave in the backend. */
+export const resolutionSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(3, 'Describe what fixed it (at least 3 characters)')
+    .max(5000, 'At most 5,000 characters'),
+  // The select's value: '' for none, otherwise the root cause id as text.
+  rootCauseId: z.string(),
+})
+
+export type ResolutionValues = z.input<typeof resolutionSchema>

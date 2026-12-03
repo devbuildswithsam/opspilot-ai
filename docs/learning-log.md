@@ -1130,3 +1130,19 @@ on a throwaway database. It then walked the whole flow through the same HTTP
 calls the UI makes: upload, investigate (with progress), confirm with a note,
 draft, edit, approve, send, and History. Afterwards it dropped the database
 and checked that the port was free.
+
+## OPS-33: Feedback and validated resolutions (2026-12-04)
+
+**Copy what you measure.** A rating stores the report's prompt version and
+model itself, not only a link to the report. A `GROUP BY prompt_version` then
+answers "is rca_v2 better than rca_v1?" with one query, even if old reports
+are deleted.
+
+**Only humans' facts become knowledge.** A validated resolution can link only
+to a root cause an engineer **confirmed**. P4 will search these to suggest
+fixes from similar past incidents. If an unconfirmed AI guess could get in,
+the AI would end up learning from its own guesses.
+
+**Replace, but remember.** There's one resolution per incident; saving again
+replaces the text. The audit event keeps the old and new text, so nothing is
+really lost.

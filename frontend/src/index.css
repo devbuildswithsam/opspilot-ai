@@ -981,3 +981,32 @@ code {
   max-height: 16rem;
   overflow: auto;
 }
+
+/* Feedback and resolutions (OPS-33) ------------------------------------------- */
+
+.feedback {
+  border-top: 1px solid #d0d5dd;
+  margin-top: 1rem;
+}
+
+.feedback__ratings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  border: none;
+  padding: 0;
+}
+
+.feedback-summary {
+  margin-top: 1.5rem;
+}
+
+.feedback-summary td,
+.feedback-summary th {
+  padding: 0.25rem 0.75rem;
+  text-align: left;
+}
+
+.resolution {
+  margin-top: 1.5rem;
+}
