@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.models.log_entry import LogLevel
 from app.schemas.error_group import ErrorGroupRead
+from app.schemas.timeline_marker import MarkerRead
 
 
 class LogEntryEvidence(BaseModel):
@@ -36,10 +37,11 @@ class LogEntryEvidence(BaseModel):
 
 class EvidenceRead(BaseModel):
     evidence_id: str
-    kind: Literal["log_entry", "error_group"]
+    kind: Literal["log_entry", "error_group", "timeline_marker"]
     incident_id: int
     log_entry: LogEntryEvidence | None = None
     error_group: ErrorGroupRead | None = None
+    marker: MarkerRead | None = None
 
 
 class TimelineEventRead(BaseModel):

@@ -8,7 +8,8 @@ This is what P3 will send to the LLM, so three rules are built in:
    order of importance (incident, timeline, then error groups by rank, each
    with a few sample lines) and whatever doesn't fit is left out whole, never
    cut in the middle, so an evidence ID is never broken.
-3. **Citable:** every fact carries its evidence ID (EV-LOG-..., EV-GRP-...).
+3. **Citable:** every fact carries its evidence ID (EV-LOG-..., EV-GRP-...,
+   EV-MRK-...).
 
 The same content is returned twice: as `text` (for the prompt) and as `data`
 (JSON, for the UI and tests).
@@ -27,6 +28,9 @@ MAX_EXCEPTION = 200
 MAX_TIMELINE_EVENTS = 40
 SAMPLES_PER_GROUP = 3
 TIMELINE_SHARE = 0.4  # the timeline may use at most 40% of the size limit
+# Kept first when not every timeline event fits: the incident's own times and
+# the changes engineers added (they may be in no log at all).
+PRIORITY_KINDS = frozenset({"incident_started", "incident_detected", "incident_resolved", "marker"})
 
 
 @dataclass(frozen=True)
@@ -188,17 +192,25 @@ def build_summary(
     text = header[:max_chars]
     truncated = False
 
-    # Timeline: as many events as fit (oldest first), at most MAX_TIMELINE_EVENTS
-    # and at most TIMELINE_SHARE of the budget, so the error groups always get room.
-    timeline_budget = len(text) + int(max_chars * TIMELINE_SHARE)
-    events = []
+    # Timeline: as many events as fit, at most MAX_TIMELINE_EVENTS and at most
+    # TIMELINE_SHARE of the budget, so the error groups always get room. The
+    # PRIORITY_KINDS go in first, then the others, oldest first; the chosen
+    # events are then shown in time order.
     timeline_text = "\nTIMELINE (UTC)\n"
-    for event in timeline[:MAX_TIMELINE_EVENTS]:
-        line, data = builder.event(event)
-        if len(text) + len(timeline_text) + len(line) > min(timeline_budget, max_chars):
-            break
-        timeline_text += line
-        events.append(data)
+    limit = min(len(text) + int(max_chars * TIMELINE_SHARE), max_chars) - len(text)
+    used = len(timeline_text)
+    chosen: dict[int, tuple[str, dict[str, Any]]] = {}
+    for priority in (True, False):
+        for index, event in enumerate(timeline):
+            if (event.kind in PRIORITY_KINDS) != priority:
+                continue
+            line, data = builder.event(event)
+            if len(chosen) >= MAX_TIMELINE_EVENTS or used + len(line) > limit:
+                break
+            chosen[index] = (line, data)
+            used += len(line)
+    events = [chosen[index][1] for index in sorted(chosen)]
+    timeline_text += "".join(chosen[index][0] for index in sorted(chosen))
     if not timeline:
         timeline_text += "- (no events)\n"
     elif len(events) < len(timeline):

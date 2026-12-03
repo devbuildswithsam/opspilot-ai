@@ -15,6 +15,7 @@ from app.schemas.evidence import (
     LogEntryEvidence,
     TimelineEventRead,
 )
+from app.schemas.timeline_marker import MarkerRead
 from app.services.evidence_service import EvidenceService
 
 router = APIRouter(tags=["evidence"])
@@ -26,7 +27,8 @@ def get_evidence_service(db: Annotated[Session, Depends(get_db)]) -> EvidenceSer
 
 Service = Annotated[EvidenceService, Depends(get_evidence_service)]
 EvidenceId = Annotated[
-    str, Path(max_length=80, description="For example EV-LOG-12:47 or EV-GRP-7-3f2a9c01b4de")
+    str,
+    Path(max_length=80, description="For example EV-LOG-12:47, EV-GRP-7-3f2a9c01b4de or EV-MRK-5"),
 ]
 INCIDENT_NOT_FOUND: dict[int | str, dict[str, str]] = {404: {"description": "Incident not found"}}
 
@@ -39,7 +41,7 @@ INCIDENT_NOT_FOUND: dict[int | str, dict[str, str]] = {404: {"description": "Inc
     },
 )
 def get_evidence(evidence_id: EvidenceId, service: Service) -> EvidenceRead:
-    """The record behind an evidence ID: a log entry or an error group."""
+    """The record behind an evidence ID: a log entry, an error group or a marker."""
     found = service.resolve(evidence_id)
     log_entry = None
     if found.log_entry is not None and found.log_file is not None:
@@ -65,6 +67,7 @@ def get_evidence(evidence_id: EvidenceId, service: Service) -> EvidenceRead:
         incident_id=found.incident_id,
         log_entry=log_entry,
         error_group=error_group,
+        marker=MarkerRead.model_validate(found.marker) if found.marker is not None else None,
     )
 
 

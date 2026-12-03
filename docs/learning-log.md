@@ -850,3 +850,30 @@ snapshot to snapshot avoids it.
 **Check that a test can fail.** All new tests passed at once, which proves
 little. Running them with the fix taken out showed the three "should
 regroup" tests failing, so they really test the change.
+
+## OPS-53: Timeline markers and the Timeline tab (2026-12-03)
+
+**Not everything is in the logs.** A deployment from CI or a change in a cloud
+console often leaves no line in the application's logs. Markers let the
+engineer add what they know, and give it an evidence ID (`EV-MRK-5`) so the AI
+can cite it like any log line.
+
+**Append, don't edit.** Markers can be added and deleted, not edited. Each
+step is an audit event with all the values, so the history of what the team
+believed (and when they changed their mind) is never lost.
+
+**What to keep when space runs out.** The evidence summary has a size limit.
+It used to keep the oldest timeline events, so 60 config reloads found in the
+logs could push out the one deployment an engineer added. Now the incident's
+own times and the markers go in first, then the rest; everything is still
+shown in time order.
+
+**A Pydantic detail:** `Annotated[str | None, Field(max_length=2000)]` applies
+the length rule to the whole "text or None" type, so `None` (blank details)
+crashed with a 500 instead of being accepted. The rule belongs on the text:
+`Annotated[str, Field(max_length=2000)] | None`. A test with blank details
+found it.
+
+**Reuse before you write.** The incident form already had helpers to turn a
+`datetime-local` value into UTC and back; the marker form uses them instead
+of a second copy.

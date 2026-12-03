@@ -2,6 +2,7 @@
 
     EV-LOG-12:47           log file 12, the log entry starting at line 47
     EV-GRP-7-3f2a9c01b4de  incident 7's error group with that fingerprint
+    EV-MRK-5               timeline marker 5, added by an engineer
 
 Later stories add EV-DOC-..., EV-MET-..., EV-INC-... The IDs are plain text,
 so they survive being written into a prompt and copied back by an LLM, and
@@ -36,12 +37,21 @@ class GroupEvidence:
         return f"EV-GRP-{self.incident_id}-{self.fingerprint}"
 
 
-EvidenceRef = LogEvidence | GroupEvidence
+@dataclass(frozen=True)
+class MarkerEvidence:
+    marker_id: int
+
+    def __str__(self) -> str:
+        return f"EV-MRK-{self.marker_id}"
+
+
+EvidenceRef = LogEvidence | GroupEvidence | MarkerEvidence
 
 _NUMBER = r"[1-9]\d{0,9}"  # no leading zeros, so each ID has exactly one spelling
 _LOG = rf"EV-LOG-(?P<file>{_NUMBER}):(?P<line>{_NUMBER})"
 _GROUP = rf"EV-GRP-(?P<incident>{_NUMBER})-(?P<fingerprint>[0-9a-f]{{{FINGERPRINT_LENGTH}}})"
-_ANY = re.compile(rf"(?<![\w-])(?:{_LOG}|{_GROUP})(?![\w:-])")
+_MARKER = rf"EV-MRK-(?P<marker>{_NUMBER})"
+_ANY = re.compile(rf"(?<![\w-])(?:{_LOG}|{_GROUP}|{_MARKER})(?![\w:-])")
 MAX_INT = 2_147_483_647  # the database's integer limit
 
 
@@ -53,14 +63,22 @@ def group_evidence_id(incident_id: int, fingerprint: str) -> str:
     return str(GroupEvidence(incident_id, fingerprint))
 
 
+def marker_evidence_id(marker_id: int) -> str:
+    return str(MarkerEvidence(marker_id))
+
+
 def parse_evidence_id(text: str) -> EvidenceRef:
     """'EV-LOG-12:47' -> LogEvidence(12, 47). Raises InvalidEvidenceId."""
     match = _ANY.fullmatch(text.strip())
     if match is None:
         raise InvalidEvidenceId(f"'{text[:60]}' is not a valid evidence ID.")
+    ref: EvidenceRef
     if match["file"] is not None:
-        ref: EvidenceRef = LogEvidence(int(match["file"]), int(match["line"]))
+        ref = LogEvidence(int(match["file"]), int(match["line"]))
         numbers = (ref.log_file_id, ref.line_no)
+    elif match["marker"] is not None:
+        ref = MarkerEvidence(int(match["marker"]))
+        numbers = (ref.marker_id,)
     else:
         ref = GroupEvidence(int(match["incident"]), match["fingerprint"])
         numbers = (ref.incident_id,)

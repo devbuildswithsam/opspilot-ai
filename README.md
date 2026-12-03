@@ -223,20 +223,39 @@ Every fact the AI will use (from P3) has an **evidence ID** an engineer can open
 |---|---|
 | `EV-LOG-12:47` | log file 12, the entry covering line 47 (a line inside a stack trace finds its entry) |
 | `EV-GRP-7-3f2a9c01b4de` | incident 7's error group with that fingerprint (stable when groups are recomputed) |
+| `EV-MRK-5` | timeline marker 5, a change an engineer added (see below) |
 
 | Method and path | What it does |
 |---|---|
 | `GET /api/evidence/{id}` | The record behind an ID (422 if malformed, 404 if unknown) |
-| `GET /api/incidents/{id}/timeline` | Incident times, first occurrence of the top errors, spikes and when they stopped, changes found in the logs (deployments, config reloads, `DROP INDEX`, jobs disabled...) |
+| `GET /api/incidents/{id}/timeline` | Incident times, markers engineers added, first occurrence of the top errors, spikes and when they stopped, changes found in the logs (deployments, config reloads, `DROP INDEX`, jobs disabled...) |
 | `GET /api/incidents/{id}/evidence-summary` | The compact pack P3 sends to the LLM: incident, timeline, top error groups with sample lines, every fact with its ID |
 
 The summary is **redacted** (one Redactor per pack, so `<EMAIL_1>` is the same person
 everywhere) and **size-limited** by `EVIDENCE_SUMMARY_MAX_CHARS` (default 12,000
 characters, about 3,000 tokens). The timeline gets at most 40% of the limit, then error
-groups are added by rank, each one whole or not at all, so an ID is never cut. The
+groups are added by rank, each one whole or not at all, so an ID is never cut. When not
+every timeline event fits, the incident's own times and the engineers' markers are kept
+first. The
 response also lists every `evidence_ids` used in the text. The timeline and the summary
 are built on request, never stored. The lookup endpoint returns the original `raw` line
 for engineers; it is not meant for the LLM.
+
+### Timeline markers
+
+Many root causes are changes that never appear in the logs: a deployment from CI, a
+config change in a console, a firewall rule. Engineers add them as **markers**:
+
+| Method and path | What it does |
+|---|---|
+| `POST /api/incidents/{id}/markers` | Add one: `time` (with a time zone, not in the future), `kind` (`deployment`, `config_change`, `other`), `title` (3-200 characters), optional `details` (up to 2,000) → 201 |
+| `GET /api/incidents/{id}/markers` | The incident's markers, in time order |
+| `DELETE /api/incidents/{id}/markers/{marker_id}` | Delete one → 204 |
+
+Each marker is evidence `EV-MRK-<id>`: it appears in the timeline and the evidence summary
+(redacted like everything else), and `GET /api/evidence/EV-MRK-5` returns it. Adding and
+deleting are recorded in the audit log (`timeline_marker.created` / `.deleted`, with all
+values). There is no edit: delete and add again.
 
 ### Redaction (personal data and secrets)
 
@@ -328,6 +347,11 @@ Pages:
   - **Evidence links:** `/incidents/7?tab=logs&ev=EV-LOG-12:47` opens file 12 on
     the page with line 47, scrolls to it and highlights it. P3 reports will link
     to their evidence this way. Click any line number to get its link.
+
+- **Timeline tab** (`/incidents/:id?tab=timeline`): every event in time order. **Add
+  marker** records a deployment, config change or other change (your local time); markers
+  show their `EV-MRK-` ID and can be deleted (with a confirmation). Log-line buttons open
+  the line in the Logs tab.
 
   Try it: open a sample incident (e.g. INC-10001), go to **Logs** and upload
   `sample_data/logs/INC-10001/rpt-db-02-syslog.log`. The top error group is the

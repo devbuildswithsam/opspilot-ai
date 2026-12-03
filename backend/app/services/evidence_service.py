@@ -15,6 +15,7 @@ from app.evidence.ids import (
     GroupEvidence,
     InvalidEvidenceId,
     LogEvidence,
+    MarkerEvidence,
     log_evidence_id,
     parse_evidence_id,
 )
@@ -31,6 +32,7 @@ from app.evidence.timeline import (
     ChangeMarker,
     GroupFacts,
     IncidentTimes,
+    ManualMarker,
     TimelineEvent,
     build_timeline,
     is_change,
@@ -39,11 +41,13 @@ from app.models.error_group import ErrorGroup
 from app.models.incident import Incident
 from app.models.log_entry import LogEntry
 from app.models.log_file import LogFile
+from app.models.timeline_marker import TimelineMarker
 from app.preprocessing.redaction import Redactor
 from app.repositories.error_group_repository import ErrorGroupRepository
 from app.repositories.incident_repository import IncidentRepository
 from app.repositories.log_entry_repository import LogEntryRepository
 from app.repositories.log_file_repository import LogFileRepository
+from app.repositories.timeline_marker_repository import TimelineMarkerRepository
 
 TIMELINE_GROUPS = 10  # error groups shown in the timeline (by rank)
 SUMMARY_GROUPS = 15  # error groups offered to the summary (it may fit fewer)
@@ -53,11 +57,12 @@ SAMPLES_PER_GROUP = 3
 @dataclass
 class ResolvedEvidence:
     evidence_id: str
-    kind: str  # "log_entry" or "error_group"
+    kind: str  # "log_entry", "error_group" or "timeline_marker"
     incident_id: int
     log_entry: LogEntry | None = None
     log_file: LogFile | None = None
     error_group: ErrorGroup | None = None
+    marker: TimelineMarker | None = None
 
 
 class EvidenceService:
@@ -67,6 +72,7 @@ class EvidenceService:
         self.groups = ErrorGroupRepository(session)
         self.entries = LogEntryRepository(session)
         self.files = LogFileRepository(session)
+        self.markers = TimelineMarkerRepository(session)
         self.summary_max_chars = summary_max_chars or get_settings().evidence_summary_max_chars
 
     # --- Resolving IDs -------------------------------------------------------------
@@ -87,6 +93,12 @@ class EvidenceService:
                 str(ref), "log_entry", log_file.incident_id, log_entry=entry, log_file=log_file
             )
 
+        if isinstance(ref, MarkerEvidence):
+            marker = self.markers.get(ref.marker_id)
+            if marker is None:
+                raise NotFoundError("Evidence", str(ref))
+            return ResolvedEvidence(str(ref), "timeline_marker", marker.incident_id, marker=marker)
+
         assert isinstance(ref, GroupEvidence)
         group = self.groups.get_by_fingerprint(ref.incident_id, ref.fingerprint)
         if group is None:
@@ -104,7 +116,10 @@ class EvidenceService:
         incident = self._require_incident(incident_id)
         groups = self.groups.list_for_incident(incident_id, TIMELINE_GROUPS)
         return build_timeline(
-            _times(incident), self._group_facts(groups), self._changes(incident_id)
+            _times(incident),
+            self._group_facts(groups),
+            self._changes(incident_id),
+            self._markers(incident_id),
         )
 
     # --- Evidence summary -------------------------------------------------------------
@@ -114,7 +129,10 @@ class EvidenceService:
         groups = self.groups.list_for_incident(incident_id, SUMMARY_GROUPS)
         facts = self._group_facts(groups)
         timeline = build_timeline(
-            _times(incident), facts[:TIMELINE_GROUPS], self._changes(incident_id)
+            _times(incident),
+            facts[:TIMELINE_GROUPS],
+            self._changes(incident_id),
+            self._markers(incident_id),
         )
         sample_ids = [i for g in groups for i in g.sample_entry_ids[:SAMPLES_PER_GROUP]]
         entries = self.entries.get_many(sample_ids)
@@ -171,6 +189,19 @@ class EvidenceService:
                 last_entry_id=entry_id(group.last_entry_id),
             )
             for group in groups
+        ]
+
+    def _markers(self, incident_id: int) -> list[ManualMarker]:
+        return [
+            ManualMarker(
+                marker.evidence_id,
+                marker.time,
+                marker.kind.value,
+                marker.title,
+                marker.details,
+                marker.created_by,
+            )
+            for marker in self.markers.list_for_incident(incident_id)
         ]
 
     def _changes(self, incident_id: int) -> list[ChangeMarker]:
