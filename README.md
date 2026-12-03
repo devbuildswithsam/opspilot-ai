@@ -109,8 +109,19 @@ uv run uvicorn app.main:app --reload      # start the API on http://127.0.0.1:80
   everything with `docker compose down -v`.
 - Database migrations: see [`backend/alembic/README`](backend/alembic/README).
 
-The real-database tests are skipped when no database is running. In CI they
-always run (`REQUIRE_DB=1`).
+Tests:
+
+```powershell
+cd backend
+uv run pytest                             # all tests
+uv run ruff check .; uv run ruff format --check .
+```
+
+- Tests use a **separate database**, `opspilot_test`, on the same Postgres.
+  It's created and migrated automatically, and each test's changes are rolled
+  back, so your dev data is never touched.
+- The real-database tests are skipped when no database is running. In CI they
+  always run (`REQUIRE_DB=1`).
 
 ## Frontend (local development)
 

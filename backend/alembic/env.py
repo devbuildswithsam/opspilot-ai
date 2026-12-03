@@ -9,6 +9,7 @@ from logging.config import fileConfig
 
 from sqlalchemy import create_engine, pool
 
+import app.models  # noqa: F401  (registers every table on Base.metadata)
 from alembic import context
 from app.core.config import get_settings
 from app.db.base import Base
@@ -19,9 +20,8 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# The tables Alembic compares against when autogenerating migrations.
-# Import every model module here as tables are added (from P1), e.g.:
-#   import app.models  # noqa: F401
+# The tables Alembic compares against when autogenerating migrations
+# (`import app.models` above makes sure they are all registered).
 target_metadata = Base.metadata
 
 database_url = get_settings().sqlalchemy_database_url

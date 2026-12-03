@@ -1,30 +1,24 @@
-"""Tests that talk to a real Postgres.
+"""Tests that talk to a real Postgres (the separate test database).
 
-Locally they are skipped if no database is running (`docker compose up -d db`
-starts one). In CI, REQUIRE_DB=1 is set, so a missing database is a failure,
-not a silent skip.
+The `require_database` fixture (tests/conftest.py) skips them locally if no
+database is running, and fails them in CI (REQUIRE_DB=1).
 """
 
-import os
 import time
 
-import pytest
 from sqlalchemy import create_engine, text
 
 from app.db.session import get_engine
 from app.services.health_service import check_database
 
 
-@pytest.fixture(scope="module")
-def require_database() -> None:
-    if check_database(get_engine()) != "ok":
-        if os.environ.get("REQUIRE_DB") == "1":
-            pytest.fail("REQUIRE_DB=1 but the database is not reachable")
-        pytest.skip("No database running (start one with: docker compose up -d db)")
-
-
 def test_check_database_ok_against_real_db(require_database: None) -> None:
     assert check_database(get_engine()) == "ok"
+
+
+def test_tests_use_the_separate_test_database(require_database: None) -> None:
+    # Safety net: if this ever fails, tests could be touching your dev data.
+    assert get_engine().url.database.endswith("_test")
 
 
 def test_pgvector_extension_is_available(require_database: None) -> None:
