@@ -35,24 +35,29 @@ Full guide for humans: `docs/git-workflow.md`.
 - `main` is protected. **Never commit or push to `main` directly** (OPS-2, the initial commit, is the only exception).
 - One branch per story: `feature/OPS-<n>-short-name` (also `fix/`, `chore/`, `docs/`).
 - Conventional Commits with the Jira key: `feat(OPS-4): add health endpoint`.
-- Flow for each story:
-  1. `git switch main && git pull`
+- Flow for each story (automated: I approve the plan, CI gates the merge):
+  1. `git switch main`, then `git pull`
   2. `git switch -c feature/OPS-<n>-...`
   3. Write the code.
   4. Run tests and lint locally. They must pass.
   5. Commit and push.
   6. Open the PR: `gh pr create`, filling in the template, with the title `OPS-<n>: <summary>`.
-  7. Wait for CI to go green.
-  8. I review and merge (squash).
-  9. Delete the branch, then `git switch main && git pull`.
-- Don't merge PRs yourself unless I ask. Don't force-push to shared branches.
+  7. Enable auto-merge: `gh pr merge <n> --auto --squash`. GitHub merges it by itself once the
+     required CI checks are green.
+  8. Watch CI (`gh pr checks <n> --watch`). If it fails, fix it on the same branch and push again.
+  9. After the merge: `git switch main`, `git pull`, `git branch -D <branch>`; then do the Jira
+     comment and move the story to **Done**.
+  10. Send me the PR link and a short summary, so I can review the change after the fact.
+- Only merge through auto-merge with green CI. Never bypass checks, and never merge a red PR.
+  Don't force-push to shared branches.
+- PowerShell 5.1 has no `&&`: run commands on separate lines or separate them with `;`.
 - Never commit secrets: `.env` stays ignored; only `.env.example` (no values) is committed.
 
 ## Jira workflow
 
 Statuses are **To Do → In Progress → Done** (no In Review / Dev Complete).
 
-- Starting a story: move it to **In Progress**. It stays there while its PR is open.
+- Starting a story: move it to **In Progress**. It stays there while its PR is open and CI runs.
 - PR merged: move it to **Done** and add a comment in this format:
 
   **What we did** – bullet list of the actual changes (files, endpoints, tables, commands).
