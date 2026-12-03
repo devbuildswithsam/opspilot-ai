@@ -35,6 +35,8 @@ npm-debug.log*
 # ---------------------------------------------------------------
 uploads/
 *.log
+# ...except the synthetic sample logs, which are committed test data (OPS-17).
+!sample_data/logs/**/*.log
 
 # ---------------------------------------------------------------
 # Editors and OS

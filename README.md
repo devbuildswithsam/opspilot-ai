@@ -16,7 +16,8 @@ nothing is written to an external system without an approved action.
 
 > **Status:** early development. **P0 – Foundation** and **P1 – Incident
 > management** are complete: incident API with audit log, sample data, and the
-> list, detail, create and edit pages. **P2 – Logs** is next.
+> list, detail, create and edit pages. **P2 – Logs** is in progress: synthetic
+> sample logs for every sample incident are ready (`sample_data/logs/`).
 
 ## Planned features (Milestone 1)
 
@@ -79,6 +80,9 @@ docker compose exec backend python -m app.scripts.seed
 
 See [`sample_data/README.md`](sample_data/README.md). Locally without Docker:
 `cd backend` then `uv run python -m app.scripts.seed`.
+
+Synthetic **log files** for these incidents are already in `sample_data/logs/`
+(regenerate with `uv run python -m app.scripts.generate_logs`).
 
 Settings live in `.env` (see the comments in `.env.example`). Empty values use
 local-development defaults. All ports are bound to `127.0.0.1`, so they're only
