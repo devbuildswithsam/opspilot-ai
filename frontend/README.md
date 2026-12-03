@@ -1,7 +1,8 @@
 # OpsPilot AI – frontend
 
-React + TypeScript + Vite. See the main [README](../README.md) for how to run
-the whole app.
+React + TypeScript + Vite, with React Router and TanStack Query
+([ADR 0005](../docs/decisions/0005-react-router-and-tanstack-query.md)).
+See the main [README](../README.md) for how to run the whole app.
 
 ```powershell
 npm install          # install dependencies (first time)
@@ -12,11 +13,26 @@ npm run format       # format (Prettier); format:check only verifies
 npm run build        # type check + production build into dist/
 ```
 
+Pages:
+
+| URL              | Page                                                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `/`              | redirects to `/incidents`                                                                                          |
+| `/incidents`     | incident list: search, filters, sort, pages. All of them live in the URL, e.g. `/incidents?status=New&priority=P1` |
+| `/incidents/:id` | incident detail (placeholder until OPS-15)                                                                         |
+| `/status`        | system status (backend and database health)                                                                        |
+
 Layout:
 
-- `src/services/`: API client (the only code that calls the backend)
+- `src/services/api.ts`: API client (the only code that calls the backend)
+- `src/types/`: TypeScript types matching the backend schemas
+- `src/hooks/`: TanStack Query hooks (e.g. `useIncidents`)
+- `src/components/`: shared pieces (layout with navigation, badges)
 - `src/pages/`: page components, with their `*.test.tsx` next to them
-- `src/test/setup.ts`: test setup (DOM matchers)
+- `src/test/`: test setup and `renderWithProviders` (router + query client)
 
 The backend address for the dev proxy comes from `API_PROXY_TARGET` (default
 `http://127.0.0.1:8000`).
+
+> Windows note: the dev server listens on `localhost` (it may be IPv6 `::1`).
+> Open <http://localhost:5173>, not `127.0.0.1:5173`.
