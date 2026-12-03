@@ -342,3 +342,42 @@ and fails if someone changes a model without writing a migration.
 Each test runs inside one outer transaction that is rolled back afterwards,
 so tests never see each other's data, and the dev database is never touched.
 Migration tests (downgrade, then upgrade) run only on the test database.
+
+## OPS-11: Audit log foundation (2026-12-03)
+
+**Transaction = all or nothing:** a database transaction groups several
+writes. `commit()` makes them all permanent, and `rollback()` (or an error)
+undoes them all. `AuditService.record()` only *adds* the audit event to the
+same session as the change, so the one `commit()` saves both or neither. The
+tests prove it in both directions: a failing change discards its audit
+event, and a failing audit event discards the change.
+
+**`flush()` vs `commit()`:** `flush()` sends pending INSERTs to the database
+(so the incident gets its `id`) but keeps the transaction open. `commit()`
+ends the transaction and makes everything permanent.
+
+**Repository layer (first use):** `AuditRepository` holds the queries,
+`AuditService` holds the rules (diffs, actor, JSON conversion). Routes never
+call either directly; other services do.
+
+**JSONB:** Postgres stores JSON in a binary, searchable form.
+`after ->> 'status'` reads one field inside it. Python dates and enums aren't
+JSON, so `to_jsonable()` converts them (dates become ISO text, enums become
+their value).
+
+**Only store what changed:** `changed_fields()` compares before/after
+snapshots and keeps the differences, ignoring `updated_at`, which changes
+every time. If nothing changed, nothing is recorded.
+
+**Triggers:** a function the database runs automatically on an event. Ours
+runs *before* any UPDATE, DELETE or TRUNCATE on `audit_events` and raises an
+error, so history can't be rewritten even from a SQL prompt. TRUNCATE needs
+its own statement-level trigger, because it skips row triggers.
+
+**Lesson learned:** to show the trigger working, I inserted a demo row into
+the *dev* database. Because the table is append-only, the row couldn't be
+deleted, so I rolled the migration back and forward to recreate the empty
+table. Manual checks on append-only tables belong inside
+`BEGIN; ... ROLLBACK;`.
+
+**Decision note:** [0004: Audit log from day one](decisions/0004-audit-log-from-day-one.md).

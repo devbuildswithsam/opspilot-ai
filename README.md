@@ -123,6 +123,11 @@ uv run ruff check .; uv run ruff format --check .
 - The real-database tests are skipped when no database is running. In CI they
   always run (`REQUIRE_DB=1`).
 
+**Audit log:** every change is recorded in `audit_events`, which is
+append-only. A database trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`
+([ADR 0004](docs/decisions/0004-audit-log-from-day-one.md)). To try things by
+hand in `psql`, wrap them in `BEGIN; ... ROLLBACK;` so no test rows stay behind.
+
 ## Frontend (local development)
 
 Requires Node.js 22+. Start the database and backend first (see above), then

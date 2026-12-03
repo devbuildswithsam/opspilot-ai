@@ -12,7 +12,7 @@ Never hard-code secrets or URLs anywhere else. Add them here as settings.
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
@@ -53,6 +53,10 @@ class Settings(BaseSettings):
 
     # Fail fast instead of hanging when the database is unreachable.
     db_connect_timeout_seconds: int = 2
+
+    # --- Audit log ---------------------------------------------------------
+    # Name recorded as the "actor" of every change until user login exists.
+    audit_default_actor: str = Field(default="local-engineer", min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def _require_database_url_in_production(self) -> Self:

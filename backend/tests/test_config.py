@@ -12,6 +12,7 @@ DB_ENV_VARS = [
     "POSTGRES_DB",
     "POSTGRES_HOST",
     "POSTGRES_PORT",
+    "AUDIT_DEFAULT_ACTOR",
 ]
 
 
@@ -93,6 +94,13 @@ def test_production_requires_database_url(monkeypatch: pytest.MonkeyPatch) -> No
 
     with pytest.raises(ValidationError, match="DATABASE_URL must be set"):
         make_settings()
+
+
+def test_audit_actor_default_and_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert make_settings().audit_default_actor == "local-engineer"
+
+    monkeypatch.setenv("AUDIT_DEFAULT_ACTOR", "ops-team")
+    assert make_settings().audit_default_actor == "ops-team"
 
 
 def test_production_with_database_url_is_valid(monkeypatch: pytest.MonkeyPatch) -> None:
