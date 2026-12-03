@@ -1,5 +1,7 @@
 # OpsPilot AI
 
+[![CI](https://github.com/devbuildswithsam/opspilot-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/devbuildswithsam/opspilot-ai/actions/workflows/ci.yml)
+
 **AI-powered IT production support and incident investigation copilot.**
 Open-source · Self-hostable · Human-supervised
 

@@ -113,3 +113,40 @@ checking import order) and formatting (consistent code style).
 **Deprecation warnings matter:** the first test run warned that Starlette's
 test client wants `httpx2` instead of `httpx`. We switched right away, while it
 was a one-line change.
+
+---
+
+## OPS-8: CI and auto-merge (2026-12-03)
+
+**CI (Continuous Integration):** every time code is pushed to a PR, a fresh
+Linux machine on GitHub checks out the code, installs everything from
+scratch, and runs lint and tests. "Works on my machine" isn't enough, and CI
+proves it works on a clean machine too.
+
+**GitHub Actions workflow:** a YAML file in `.github/workflows/`. `on:` says
+*when* it runs (PRs, pushes to `main`). `jobs:` say *what* runs, and each job
+is a list of `steps`. `uses:` runs a ready-made action (checkout, install uv),
+and `run:` runs a shell command.
+
+**Required status check:** branch protection says "the `backend` job must be
+green before merging". A red job blocks the merge button, so broken code can't
+reach `main`.
+
+**Auto-merge:** `gh pr merge <n> --auto --squash` arms the PR. GitHub merges
+it by itself the moment all required checks pass. This replaces the manual
+"wait, then click merge" step.
+
+**`uv sync --locked`:** fails if `uv.lock` doesn't match `pyproject.toml`.
+This catches the mistake of changing dependencies without committing the
+updated lock file.
+
+**`concurrency` / `cancel-in-progress`:** if you push twice quickly, the
+first (outdated) CI run is cancelled, which saves time.
+
+**`permissions: contents: read`:** least privilege. The workflow token can
+only read the repo, so a compromised step couldn't push code.
+
+**Claude Code permission allowlist (`.claude/settings.json`):** pre-approves
+safe, routine commands (`uv run`, `git commit`, `gh pr checks`, ...) so
+Claude doesn't have to ask each time. `deny` rules always win: force-pushes
+and direct pushes to `main` stay blocked.

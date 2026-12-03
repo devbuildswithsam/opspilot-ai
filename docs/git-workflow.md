@@ -96,17 +96,26 @@ git push -u origin feature/OPS-<n>-short-name
 gh pr create --title "OPS-<n>: <summary>"
 ```
 
-**7. Wait for CI to go green** (from OPS-8):
+**7. Turn on auto-merge.** GitHub squash-merges the PR by itself as soon as
+every required check (CI) is green:
 
 ```powershell
-gh pr checks --watch
+gh pr merge <pr-number> --auto --squash
 ```
 
-**8. Self-review the diff** on GitHub ("Files changed" tab), as if someone
-else wrote it.
+**8. Watch CI.** If a check fails, nothing merges. Fix the problem on the same
+branch and push again, and auto-merge stays armed.
 
-**9. Squash and merge** on GitHub. All the branch's commits become one commit
-on `main`, titled after the PR. The branch is deleted on GitHub automatically.
+```powershell
+gh pr checks <pr-number> --watch
+```
+
+**9. Review afterwards.** The PR link and summary go to the project owner, who
+can read the diff ("Files changed" tab) at any time and revert if needed. To
+stop a merge before it happens: `gh pr merge <pr-number> --disable-auto`.
+
+On merge, all the branch's commits become one commit on `main`, titled after
+the PR, and the branch is deleted on GitHub automatically.
 
 **10. Clean up locally**
 
@@ -138,7 +147,21 @@ These are set on GitHub (Settings → Branches / General):
 - **Conversations resolved.** Every review comment thread on the PR must be
   marked resolved before merging.
 - **Squash merge only**, and the branch is deleted automatically after merge.
-- **Required status check:** the CI job (added in OPS-8).
+- **Required status check `backend`:** the CI job in `.github/workflows/ci.yml`
+  (ruff lint, ruff format check, pytest) must pass. The branch must also be up
+  to date with `main`. The frontend job joins in OPS-6.
+- **Auto-merge enabled:** a PR with auto-merge on merges itself the moment its
+  checks pass.
+
+## 4a. CI (GitHub Actions)
+
+`.github/workflows/ci.yml` runs on every PR and every push to `main`:
+
+| Job       | Steps                                                                      |
+|-----------|----------------------------------------------------------------------------|
+| `backend` | install uv → `uv sync --locked` → `ruff check` → `ruff format --check` → `pytest` |
+
+See runs: the **Actions** tab on GitHub, or `gh run list` / `gh run view <id> --log-failed`.
 
 ## 5. Fixing common mistakes
 
