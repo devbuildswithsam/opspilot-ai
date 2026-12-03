@@ -293,6 +293,17 @@ are often the evidence), and `REDACTION_CUSTOM_RULES` adds your own patterns as 
 for example `[{"name": "EMPLOYEE_ID", "pattern": "\\bEMP-\\d{6}\\b"}]`. An invalid
 pattern stops the app at startup with a clear error.
 
+**AI investigation (P3, in progress).** The design is in
+[ADR 0008](docs/decisions/0008-investigation-pipeline-and-rca-schema.md):
+
+- the five pipeline steps: collect → preprocess → analyse → validate → report
+- the RCA report format: `backend/app/ai/rca_schema.py`
+- the citation rules
+- the LLM defaults: a built-in mock by default; Gemini, Groq or a local Ollama through one OpenAI-compatible adapter
+
+Only redacted evidence is ever sent to an LLM, and the AI can only propose
+**Suspected** root causes.
+
 Tests:
 
 ```powershell

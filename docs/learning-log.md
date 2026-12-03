@@ -894,3 +894,39 @@ reads that from the JSON. That's why audit events keep full snapshots.
 marker" test passed even without the fix: the test setup treated all cached
 data as stale, so switching tabs always reloaded it. With the app's real
 30-second `staleTime` the test fails without the fix and passes with it.
+
+## OPS-25: Designing the AI investigation (2026-12-03)
+
+**Agree on the format first.** Six P3 stories touch the RCA report: the
+prompt, the validation, the database, the citation checker, the statuses and
+the UI. Writing the report as Pydantic models first gives all of them one
+definition to follow. A test suite then pins down what counts as a valid
+answer.
+
+**Treat the model's answer as untrusted input.** The LLM's JSON gets the same
+care as a user's form:
+
+- length limits on every field
+- unknown fields rejected (`extra="forbid"`)
+- times must carry a time zone
+- the only status allowed for a cause is `suspected`
+
+Validating gives a clear error to retry on, instead of a broken page later.
+
+**Reject vs. flag.** A malformed evidence ID (`EV-LOG-12`) means the answer
+is broken, so we ask again. A well-formed ID that doesn't exist, or a claim
+with no citation, is kept and marked "unsupported". Hiding it would hide what
+the AI actually claimed.
+
+**Pydantic detail:** a list that's too long fails as a whole, and its items
+aren't checked in that run. Tests that expect both errors at once need two
+separate inputs.
+
+**Fewer dependencies:** Gemini, Groq and Ollama all speak the
+OpenAI-compatible API, so one small adapter covers all three. A single JSON
+POST doesn't even need an HTTP library; Python's built-in `urllib.request` is
+enough.
+
+**Rules as tests:** "`app/ai` must not import FastAPI" was only written in
+CLAUDE.md. Now `tests/test_architecture.py` reads the imports with Python's
+`ast` module and fails if the rule is broken.
