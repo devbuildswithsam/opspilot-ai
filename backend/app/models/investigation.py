@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.job import Job
+from app.models.root_cause import RootCause
 
 
 class Investigation(Base):
@@ -46,6 +47,10 @@ class Investigation(Base):
     job: Mapped[Job | None] = relationship(lazy="joined")
     report: Mapped["RcaReportRecord | None"] = relationship(
         back_populates="investigation", uselist=False, lazy="selectin"
+    )
+    # The suspected causes it proposed (OPS-30), in report order.
+    root_causes: Mapped[list["RootCause"]] = relationship(
+        lazy="selectin", order_by="RootCause.report_index", viewonly=True
     )
 
     def __repr__(self) -> str:

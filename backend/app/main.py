@@ -14,6 +14,7 @@ from app.api import (
     investigations,
     jobs,
     logs,
+    root_causes,
     timeline_markers,
 )
 from app.core.config import get_settings
@@ -38,6 +39,7 @@ def create_app() -> FastAPI:
     app.include_router(timeline_markers.router, prefix="/api")
     app.include_router(jobs.router, prefix="/api")
     app.include_router(investigations.router, prefix="/api")
+    app.include_router(root_causes.router, prefix="/api")
 
     # Turn service errors (NotFoundError, RuleViolation, RequestRejected) into responses.
     register_error_handlers(app)

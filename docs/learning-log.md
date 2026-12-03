@@ -1052,3 +1052,27 @@ plain sets of strings, and the job is tested end to end.
 **A test assumption that was wrong.** I expected a WARN line to stay out of
 the evidence pack. It didn't: WARN lines form error groups too, so their
 samples are in the pack. An INFO line was the right "real but unseen" example.
+
+## OPS-30: Root causes that only humans can confirm (2026-12-03)
+
+**Make the wrong thing impossible, not just discouraged.** The AI's way to
+create a root cause (`create_from_report`) has no `status` parameter at all.
+It always writes `suspected`. A second check in `_add` refuses an AI cause
+with any other status, in case someone adds a new code path later.
+
+**A test that reads the code.** One test walks the source code with Python's
+`ast` module and lists every `…cause.status = …` assignment. Only the
+engineer service may appear. If someone writes a status anywhere else, the
+test fails and points at the line.
+
+**A state machine is a small table.** `ALLOWED` maps each status to the
+statuses it may move to; the service only looks the move up. Tests cover
+every allowed move and the blocked ones. For example, confirmed → suspected
+is blocked: reopen through under_investigation instead.
+
+**Decisions need reasons.** Confirming or rejecting a cause requires a note.
+The note goes into the audit event with the old and new status, which is the
+record a post-incident review needs.
+
+**Retries must not duplicate.** If the job's last step runs twice, the causes
+for that investigation already exist and nothing is added.
