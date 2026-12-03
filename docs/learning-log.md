@@ -150,3 +150,57 @@ only read the repo, so a compromised step couldn't push code.
 safe, routine commands (`uv run`, `git commit`, `gh pr checks`, ...) so
 Claude doesn't have to ask each time. `deny` rules always win: force-pushes
 and direct pushes to `main` stay blocked.
+
+---
+
+## OPS-5: PostgreSQL, SQLAlchemy and Alembic (2026-12-03)
+
+**Docker container and named volume:** `docker compose up -d db` runs Postgres
+in an isolated container, so nothing is installed on Windows itself. The data
+lives in a *named volume* (`pgdata`), which survives stopping or re-creating
+the container. Only `docker compose down -v` deletes it.
+
+**Healthcheck:** `pg_isready` tells Docker when Postgres actually accepts
+connections. "Container started" doesn't mean "database ready".
+
+**ORM (SQLAlchemy):** an Object-Relational Mapper lets you work with tables as
+Python classes (`class Incident(Base)`) instead of writing every SQL string
+by hand. You can still run raw SQL with `text("SELECT 1")`.
+
+**Engine vs session:** the *engine* holds a pool of open connections, one
+for the whole app. A *session* is a short "unit of work" for one request: read
+rows, change them, commit. `get_db()` gives each request its own session and
+always closes it.
+
+**Driver (psycopg 3):** the library that actually speaks the Postgres network
+protocol. SQLAlchemy uses it underneath. URL: `postgresql+psycopg://...`.
+
+**Migrations (Alembic):** a migration is a versioned script that changes the
+schema (create a table, add a column). `alembic upgrade head` applies all
+missing migrations in order, and the database remembers its current version
+in the `alembic_version` table. Our `0001_baseline` is empty: it's just the
+starting point.
+
+**Dependency injection and overrides:** `Depends(get_database_status)` tells
+FastAPI to call that function and pass the result to the route. In tests,
+`app.dependency_overrides[get_database_status] = lambda: "unavailable"` swaps
+it for a fake, which simulates a database outage without stopping anything.
+
+**Health check design:** the health check must never crash because of what
+it checks. A database error becomes `"database": "unavailable"` with
+`"status": "degraded"` and HTTP 200, plus a 2-second connect timeout so it
+answers quickly.
+
+**`SecretStr`:** a Pydantic type that prints as `**********`, so passwords
+don't leak into logs or error messages.
+
+**Windows networking quirk:** connecting to a port where nothing listens
+takes about 2s per address on Windows (instant on Linux). `localhost` means
+two addresses (IPv6 `::1` and IPv4 `127.0.0.1`), so we use `127.0.0.1`.
+
+**Lesson: check that background processes really stopped.** The OPS-4 test
+server kept running because the "stop" step searched for the wrong text. Later
+checks then talked to the stale server. Now we confirm that the port is free
+after stopping.
+
+**Decision note:** [0001: sync SQLAlchemy with psycopg 3](decisions/0001-sync-sqlalchemy-with-psycopg.md).

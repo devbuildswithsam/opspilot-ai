@@ -25,6 +25,29 @@ jobs:
     defaults:
       run:
         working-directory: backend
+
+    # A throwaway Postgres (same image as docker-compose.yml) for this job only.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: opspilot
+          POSTGRES_PASSWORD: opspilot-ci
+          POSTGRES_DB: opspilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opspilot -d opspilot"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      # CI-only credentials for the throwaway database above (not a secret).
+      DATABASE_URL: postgresql+psycopg://opspilot:opspilot-ci@127.0.0.1:5432/opspilot
+      # Real-database tests must run in CI, never silently skip.
+      REQUIRE_DB: "1"
+
     steps:
       - name: Check out code
         uses: actions/checkout@v7
@@ -47,6 +70,9 @@ jobs:
 
       - name: Format check (ruff format)
         run: uv run ruff format --check .
+
+      - name: Migrations (alembic upgrade head)
+        run: uv run alembic upgrade head
 
       - name: Tests (pytest)
         run: uv run pytest

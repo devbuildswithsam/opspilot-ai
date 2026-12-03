@@ -59,14 +59,32 @@ on Windows). uv downloads Python 3.12 and creates the virtual environment
 (`backend/.venv`) for you. You don't need to activate it, because `uv run`
 always uses it.
 
+The database runs in Docker (requires Docker Desktop):
+
+```powershell
+docker compose up -d db                   # start PostgreSQL 16 + pgvector (from the repo root)
+docker compose ps                         # wait until db shows "healthy"
+```
+
+Then the backend:
+
 ```powershell
 cd backend
 uv sync                                   # create .venv and install dependencies
+uv run alembic upgrade head               # create/update the database schema
 uv run uvicorn app.main:app --reload      # start the API on http://127.0.0.1:8000
 ```
 
-- Health check: <http://127.0.0.1:8000/api/health> returns `{"status": "ok", "version": "0.1.0"}`
+- Health check: <http://127.0.0.1:8000/api/health> returns
+  `{"status": "ok", "version": "0.1.0", "database": "ok"}`. If the database is
+  down, you get `"status": "degraded", "database": "unavailable"` (still HTTP 200).
 - Interactive API docs: <http://127.0.0.1:8000/docs>
+- Stop the database with `docker compose stop db` (data is kept), or delete
+  everything with `docker compose down -v`.
+- Database migrations: see [`backend/alembic/README`](backend/alembic/README).
+
+The real-database tests are skipped when no database is running. In CI they
+always run (`REQUIRE_DB=1`).
 
 Tests and code quality:
 

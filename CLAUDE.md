@@ -107,6 +107,9 @@ Statuses are **To Do → In Progress → Done** (no In Review / Dev Complete).
 ## Commands
 
 <!-- Fill in as stories add them. -->
+- Database: `docker compose up -d db` (repo root) · migrations: `cd backend` → `uv run alembic upgrade head`
 - Backend: `cd backend` → `uv run uvicorn app.main:app --reload` · `uv run pytest` · `uv run ruff check .`
+- When starting a server for a check, stop it afterwards and confirm the port is free
+  (match the process command line on `app.main:app --port <port>`).
 - Frontend: `cd frontend` → `npm run dev` · `npm test` · `npm run lint`
 - Everything: `docker compose up --build`

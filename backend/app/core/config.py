@@ -10,9 +10,11 @@ Never hard-code secrets or URLs anywhere else. Add them here as settings.
 """
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL, make_url
 
 
 class Settings(BaseSettings):
@@ -21,7 +23,7 @@ class Settings(BaseSettings):
         # whether you start the app from backend/ or from the project root.
         env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
-        # .env will hold settings for other services too (e.g. Postgres);
+        # .env holds settings for other tools too (e.g. Docker Compose);
         # ignore the ones this class doesn't define instead of failing.
         extra="ignore",
         # Treat `APP_ENV=` (empty, as copied from .env.example) as "not set",
@@ -29,8 +31,57 @@ class Settings(BaseSettings):
         env_ignore_empty=True,
     )
 
+    # --- App ---------------------------------------------------------------
     app_name: str = "OpsPilot AI"
     app_env: Literal["development", "test", "production"] = "development"
+
+    # --- Database ----------------------------------------------------------
+    # Option A: one full URL, e.g. postgresql+psycopg://user:pass@host:5432/db
+    database_url: str | None = None
+
+    # Option B (local development): the same parts docker-compose.yml uses.
+    # These defaults only work against the local Docker database. In
+    # production DATABASE_URL is required (see the check below).
+    postgres_user: str = "opspilot"
+    postgres_password: SecretStr = SecretStr("opspilot")  # SecretStr: hidden when printed
+    postgres_db: str = "opspilot"
+    # 127.0.0.1, not "localhost": docker-compose.yml publishes the port on IPv4
+    # only, and "localhost" would also try IPv6 (::1) first, doubling the wait
+    # when the database is down (about 2s per address on Windows).
+    postgres_host: str = "127.0.0.1"
+    postgres_port: int = 5432
+
+    # Fail fast instead of hanging when the database is unreachable.
+    db_connect_timeout_seconds: int = 2
+
+    @model_validator(mode="after")
+    def _require_database_url_in_production(self) -> Self:
+        if self.app_env == "production" and not self.database_url:
+            raise ValueError(
+                "DATABASE_URL must be set when APP_ENV=production "
+                "(local development defaults are not allowed in production)."
+            )
+        return self
+
+    @property
+    def sqlalchemy_database_url(self) -> URL:
+        """The URL SQLAlchemy connects to, always using the psycopg (v3) driver."""
+        if self.database_url:
+            url = make_url(self.database_url)
+            # Accept plain "postgresql://..." (common in hosting dashboards)
+            # and switch it to our driver.
+            if url.drivername in ("postgresql", "postgres"):
+                url = url.set(drivername="postgresql+psycopg")
+            return url
+        # URL.create escapes special characters in the password for us.
+        return URL.create(
+            drivername="postgresql+psycopg",
+            username=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )
 
 
 @lru_cache
