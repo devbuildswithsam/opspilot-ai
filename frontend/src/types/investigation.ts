@@ -169,3 +169,47 @@ export interface PendingAction {
   result: Record<string, unknown> | null
   error: string | null
 }
+
+// --- Feedback and validated resolutions (OPS-33) -------------------------------------
+
+export const RATINGS = ['useful', 'partly', 'not_useful'] as const
+export type Rating = (typeof RATINGS)[number]
+
+export const RATING_LABELS: Record<Rating, string> = {
+  useful: 'Useful',
+  partly: 'Partly useful',
+  not_useful: 'Not useful',
+}
+
+export interface ReportFeedback {
+  id: number
+  report_id: number | null
+  incident_id: number
+  rating: Rating
+  comment: string | null
+  schema_version: string
+  prompt_version: string
+  model: string
+  created_by: string
+  created_at: string
+}
+
+export interface PromptFeedbackSummary {
+  prompt_version: string
+  useful: number
+  partly: number
+  not_useful: number
+  total: number
+  useful_share: number
+}
+
+export interface ValidatedResolution {
+  id: number
+  incident_id: number
+  text: string
+  root_cause_id: number | null
+  created_by: string
+  created_at: string
+  updated_by: string
+  updated_at: string
+}

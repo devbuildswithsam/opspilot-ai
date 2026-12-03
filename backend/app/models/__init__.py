@@ -6,6 +6,7 @@ Import every model here, so `import app.models` registers all tables on
 
 from app.models.audit_event import AuditEvent
 from app.models.error_group import ErrorGroup
+from app.models.feedback import Rating, ReportFeedback, ValidatedResolution
 from app.models.incident import (
     Incident,
     IncidentCategory,
@@ -44,10 +45,13 @@ __all__ = [
     "LogLevel",
     "MarkerKind",
     "PendingAction",
+    "Rating",
     "RcaReportRecord",
+    "ReportFeedback",
     "RootCause",
     "RootCauseSource",
     "RootCauseStatus",
     "StepStatus",
     "TimelineMarker",
+    "ValidatedResolution",
 ]

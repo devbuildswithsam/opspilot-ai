@@ -49,6 +49,8 @@ function useRefresh(incidentId: number) {
       queryClient.invalidateQueries({ queryKey: investigationKeys.list(incidentId) }),
       queryClient.invalidateQueries({ queryKey: investigationKeys.actions(incidentId) }),
       queryClient.invalidateQueries({ queryKey: incidentKeys.audit(incidentId) }),
+      // The resolution form lists the confirmed causes.
+      queryClient.invalidateQueries({ queryKey: ['incidents', 'root-causes', incidentId] }),
     ])
 }
 

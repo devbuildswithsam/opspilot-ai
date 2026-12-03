@@ -9,6 +9,7 @@ import {
 import type { Investigation, JobStep, StepStatus } from '../../types/investigation'
 import { formatTime } from '../../utils/format'
 import { ActionsPanel } from './ActionsPanel'
+import { FeedbackSummary } from './FeedbackPanel'
 import { ReportView } from './ReportView'
 
 const STEP_LABELS: Record<string, string> = {
@@ -94,6 +95,7 @@ export function InvestigationsTab({ incidentId }: { incidentId: number }) {
           <InvestigationView investigation={selected} />
         </>
       )}
+      <FeedbackSummary />
     </div>
   )
 }

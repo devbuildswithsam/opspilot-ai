@@ -15,8 +15,12 @@ import type {
 import type {
   Investigation,
   PendingAction,
+  PromptFeedbackSummary,
+  Rating,
+  ReportFeedback,
   RootCause,
   RootCauseStatus,
+  ValidatedResolution,
 } from '../types/investigation'
 import type {
   EntryQuery,
@@ -104,7 +108,7 @@ function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return request<T>(path, { signal })
 }
 
-function sendJson<T>(method: 'POST' | 'PATCH', path: string, body: unknown): Promise<T> {
+function sendJson<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown): Promise<T> {
   return request<T>(path, {
     method,
     headers: { 'Content-Type': 'application/json' },
@@ -314,4 +318,47 @@ export function rejectAction(actionId: number, note: string | null): Promise<Pen
 
 export function executeAction(actionId: number): Promise<PendingAction> {
   return sendJson<PendingAction>('POST', `/api/actions/${actionId}/execute`, {})
+}
+
+// --- Feedback and validated resolutions (OPS-33) --------------------------------------
+
+export function fetchReportFeedback(
+  reportId: number,
+  signal?: AbortSignal,
+): Promise<ReportFeedback[]> {
+  return getJson<ReportFeedback[]>(`/api/rca-reports/${reportId}/feedback`, signal)
+}
+
+export function sendReportFeedback(
+  reportId: number,
+  rating: Rating,
+  comment: string | null,
+): Promise<ReportFeedback> {
+  return sendJson<ReportFeedback>('POST', `/api/rca-reports/${reportId}/feedback`, {
+    rating,
+    comment,
+  })
+}
+
+export function fetchFeedbackSummary(signal?: AbortSignal): Promise<PromptFeedbackSummary[]> {
+  return getJson<PromptFeedbackSummary[]>('/api/feedback/summary', signal)
+}
+
+export function fetchRootCauses(incidentId: number, signal?: AbortSignal): Promise<RootCause[]> {
+  return getJson<RootCause[]>(`/api/incidents/${incidentId}/root-causes`, signal)
+}
+
+/** null when the incident has no validated resolution yet. */
+export function fetchResolution(
+  incidentId: number,
+  signal?: AbortSignal,
+): Promise<ValidatedResolution | null> {
+  return getJson<ValidatedResolution | null>(`/api/incidents/${incidentId}/resolution`, signal)
+}
+
+export function saveResolution(
+  incidentId: number,
+  data: { text: string; root_cause_id: number | null },
+): Promise<ValidatedResolution> {
+  return sendJson<ValidatedResolution>('PUT', `/api/incidents/${incidentId}/resolution`, data)
 }

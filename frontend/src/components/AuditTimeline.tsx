@@ -1,8 +1,10 @@
 import type { AuditEvent } from '../types/incident'
 import {
   ACTION_TYPE_LABELS,
+  RATING_LABELS,
   ROOT_CAUSE_STATUS_LABELS,
   type ActionType,
+  type Rating,
   type RootCauseStatus,
 } from '../types/investigation'
 import { MARKER_KIND_LABELS, type MarkerKind } from '../types/logs'
@@ -152,6 +154,18 @@ function describeRelated(
         summary: typeof ref === 'string' ? ref : undefined,
       }
     }
+    case 'report_feedback.created':
+      return {
+        label: `Rated an AI report: ${RATING_LABELS[text(after.rating) as Rating] ?? text(after.rating)}`,
+        summary: [text(after.prompt_version), text(after.comment) && `“${text(after.comment)}”`]
+          .filter(Boolean)
+          .join(' · '),
+      }
+    case 'validated_resolution.saved':
+      return {
+        label: event.before ? 'Updated the validated resolution' : 'Added the validated resolution',
+        summary: text(after.text),
+      }
     default:
       return null
   }

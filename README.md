@@ -450,6 +450,25 @@ draft ──► approved ──► executed
 4. Press **Draft a work note and a defect**. Then edit, **Approve** and **Send** (the mock executor), or **Reject**.
 5. Everything appears in the incident's History on the Overview tab.
 
+### Feedback and validated resolutions
+
+- **Feedback:** under each report, engineers rate it *useful*, *partly useful* or *not useful*, with an optional comment.
+  - Each rating stores the report's prompt version, model and schema version.
+  - **Feedback by prompt version** (Investigations tab) compares prompts: useful / partly / not useful / total / useful share.
+- **Validated resolution:** on the Overview tab, an engineer records what actually fixed the incident.
+  - It can be linked to a **confirmed** root cause of the same incident (409 if the cause isn't confirmed).
+  - One per incident; saving again replaces it (the audit log keeps the old text).
+  - P4 indexes these for "similar incidents".
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/rca-reports/{id}/feedback` · `GET` the same | Rate a report / list its feedback |
+| `GET /api/feedback/summary` | Ratings per prompt version |
+| `GET /api/incidents/{id}/resolution` | The resolution, or `null` |
+| `PUT /api/incidents/{id}/resolution` | `{"text": "...", "root_cause_id": 7}`. Create or replace it |
+
+Both writes are audited (`report_feedback.created`, `validated_resolution.saved`) and appear in the History.
+
 Tests:
 
 ```powershell

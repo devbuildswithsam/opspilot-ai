@@ -155,3 +155,37 @@ describe('AuditTimeline with investigation events', () => {
     expect(screen.getByText('MOCK-WN-21')).toBeInTheDocument()
   })
 })
+
+describe('AuditTimeline with feedback and resolutions', () => {
+  it('labels report feedback and the validated resolution', () => {
+    render(
+      <AuditTimeline
+        events={[
+          makeAuditEvent({
+            id: 20,
+            action: 'report_feedback.created',
+            entity_type: 'report_feedback',
+            entity_id: '3',
+            after: {
+              incident_id: 1,
+              rating: 'not_useful',
+              prompt_version: 'rca_v1',
+              comment: 'Wrong cause',
+            },
+          }),
+          makeAuditEvent({
+            id: 21,
+            action: 'validated_resolution.saved',
+            entity_type: 'validated_resolution',
+            entity_id: '1',
+            after: { incident_id: 1, text: 'Raised the pool to 50.' },
+          }),
+        ]}
+      />,
+    )
+    expect(screen.getByText('Rated an AI report: Not useful')).toBeInTheDocument()
+    expect(screen.getByText('rca_v1 · “Wrong cause”')).toBeInTheDocument()
+    expect(screen.getByText('Added the validated resolution')).toBeInTheDocument()
+    expect(screen.getByText('Raised the pool to 50.')).toBeInTheDocument()
+  })
+})
