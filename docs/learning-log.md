@@ -61,3 +61,55 @@ and the scope links it to the Jira story.
 
 **PowerShell vs Bash:** Windows PowerShell 5.1 doesn't support `&&`. Run the
 commands on separate lines, or separate them with `;`.
+
+---
+
+## OPS-4: Backend skeleton (2026-12-03)
+
+**FastAPI:** a Python web framework. You write a normal function, decorate it
+with `@router.get("/health")`, and FastAPI turns it into an HTTP endpoint. It
+validates the input and output with Pydantic and generates interactive docs at
+`/docs`.
+
+**uv and the virtual environment:** a virtual environment (`backend/.venv`) is
+a private copy of Python plus libraries for one project, so projects don't
+clash. `uv sync` creates it from `pyproject.toml`/`uv.lock`, and `uv run <cmd>`
+runs a command inside it, so there's no need to "activate" anything. uv even
+downloaded Python 3.12 for us, while the machine's global Python is 3.14.
+
+**`pyproject.toml` vs `uv.lock`:** `pyproject.toml` says what we need
+(`fastapi>=0.115`). `uv.lock` records exactly what got installed
+(`fastapi==0.1xx.y` plus every sub-dependency). Committing the lock file means
+everyone, CI and Docker install identical versions.
+
+**Dependency groups:** `pytest`, `ruff` and `httpx2` are in the `dev` group.
+They're needed to develop and test, not to run the app, so the production
+image can skip them.
+
+**App factory (`create_app()`):** a function that builds and returns the
+app. Tests call it to get a fresh app each time, and all wiring (routes,
+settings) lives in one place.
+
+**pydantic-settings:** a `Settings` class whose fields are filled from
+environment variables or `.env`, with types checked. `APP_ENV=prod` would fail
+at startup, because only development/test/production are allowed. Failing
+early is better than misbehaving later. `env_ignore_empty=True` makes empty
+values (`APP_ENV=`) count as "not set". Without it, a fresh copy of
+`.env.example` would crash the app.
+
+**`@lru_cache` on `get_settings()`:** the settings are built once and then
+reused, instead of re-reading the environment on every request.
+
+**Test fixtures and `TestClient`:** a fixture (`client` in `conftest.py`) is
+setup code that pytest passes to any test that asks for it by name.
+`TestClient` sends requests straight to the app in memory, with no server or
+network, so tests are fast. `monkeypatch.setenv` changes an environment
+variable for one test only.
+
+**Ruff:** one fast tool for linting (finding likely bugs and unused imports,
+checking import order) and formatting (consistent code style).
+`ruff check .` lints, and `ruff format .` formats.
+
+**Deprecation warnings matter:** the first test run warned that Starlette's
+test client wants `httpx2` instead of `httpx`. We switched right away, while it
+was a one-line change.
