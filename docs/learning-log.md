@@ -833,3 +833,20 @@ which hides *every* folder named `logs`, including `src/components/logs/`. The
 code ran locally, but the files would never have been committed, and CI would
 have failed. Anchoring the rule (`/logs`) limits it to the frontend's own root.
 Running `git status` before committing caught it.
+
+## OPS-52: Error groups follow the incident window (2026-12-03)
+
+**Derived data must follow its inputs.** Spike flags depend on the incident's
+start and resolve times. Groups were only recomputed after an upload, so
+correcting a start time left stale flags behind. Now an update that changes
+either time recomputes the groups in the same transaction, so the new times
+and the groups that match them are saved together.
+
+**Compare like with like.** The update keeps a "before" snapshot for the
+audit log, with times stored as JSON text. Comparing that text to the live
+`datetime` would always say "changed" (and regroup on every edit). Comparing
+snapshot to snapshot avoids it.
+
+**Check that a test can fail.** All new tests passed at once, which proves
+little. Running them with the fix taken out showed the three "should
+regroup" tests failing, so they really test the change.

@@ -16,11 +16,16 @@ from app.models.incident import Incident, IncidentStatus
 from app.repositories.incident_repository import IncidentRepository
 from app.schemas.incident import IncidentCreate, IncidentListParams, IncidentUpdate
 from app.services.audit_service import AuditService, snapshot
+from app.services.error_grouping_service import ErrorGroupingService
 
 ENTITY = "incident"
 
 # Statuses that mean "the problem is fixed".
 DONE_STATUSES = frozenset({IncidentStatus.RESOLVED, IncidentStatus.CLOSED})
+
+# The incident window (start to resolve) decides which errors are "during" the
+# incident, so changing either time means the error groups must be recomputed.
+WINDOW_FIELDS = ("started_at", "resolved_at")
 
 
 def _now() -> datetime:
@@ -88,12 +93,19 @@ class IncidentService:
             setattr(incident, field, value)
         self.session.flush()
 
+        # Same transaction as the update: the new times and the groups that
+        # match them are saved together (or not at all).
+        # (Snapshots hold JSON text, so compare snapshot with snapshot.)
+        after = snapshot(incident)
+        if any(after[field] != before[field] for field in WINDOW_FIELDS):
+            ErrorGroupingService(self.session).regroup(incident.id)
+
         status_changed = incident.status != before["status"]
         self.audit.record_changes(
             ENTITY,
             incident.id,
             before,
-            snapshot(incident),
+            after,
             action="incident.status_changed" if status_changed else "incident.updated",
         )
         self.session.commit()
