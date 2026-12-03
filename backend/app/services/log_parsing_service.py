@@ -6,6 +6,7 @@ background job, which is why it's its own service).
     1. read the first 50 lines and pick a parser (jsonl, syslog, text or raw)
     2. parse the whole file, inserting entries 1,000 at a time
     3. mark the file "parsed", with its format and entry count
+    4. recompute the incident's error groups (ErrorGroupingService)
 
 If anything goes wrong, the entries inserted so far are rolled back and the
 file is marked "failed" with the reason. The uploaded file itself is kept, so
@@ -24,6 +25,7 @@ from app.models.log_file import LogFile, LogFileStatus
 from app.preprocessing.parsers import LogParser, ParsedEntry, detect_parser
 from app.repositories.log_entry_repository import LogEntryRepository
 from app.services.audit_service import AuditService
+from app.services.error_grouping_service import ErrorGroupingService
 
 ENTITY = "log_file"
 BATCH_SIZE = 1000
@@ -104,6 +106,8 @@ class LogParsingService:
             log_file.format = parser.name
             log_file.entry_count = count
             log_file.parse_error = None
+            # The new entries change the incident's error groups.
+            ErrorGroupingService(self.session).regroup(log_file.incident_id)
             action = "log_file.parsed"
         except Exception as error:  # any problem: keep the file, record the failure
             self.session.rollback()  # drops the half-inserted entries

@@ -728,3 +728,41 @@ instead of silently not redacting.
 PII (OPS-17). The tests redact all 25 files and check that none of it is
 left, and that every replaced value *was* planted PII (no false positives).
 
+## OPS-21: Error grouping (2026-12-03)
+
+**From lines to problems:** an incident can have thousands of log lines, but
+only a handful of distinct problems. If we mask the parts of a message that
+change each time (numbers, ids, emails, IPs, quoted values), the same error
+always produces the same **template**. Counting per template gives "this error
+happened 50 times between 10:03 and 10:58".
+
+**Simple masking rule:** "any word containing a digit is a variable": only
+digits -> `<NUM>`, otherwise `<ID>` (ORD-1234567, S114, 30000ms, hex ids). It's
+easy to explain and caught almost everything in our samples.
+
+**Known limitation:** variable parts *without* digits stay in the template, so
+"TLS handshake with client orders-api failed" and "... client inventory-api
+failed" are two groups. A learning approach like Drain3 would merge them. We
+kept the simple version (the story asks for that first); if this becomes a
+real problem, Drain3 gets a decision note then.
+
+**Spikes, and the "never seen before" trap:** a spike compares the rate during
+the incident with the rate before it. But many background errors simply
+didn't happen in the short period before, and "0 before" made every rare
+error look like a spike. The fix is a standard trick (smoothing): count "never
+before" as "once before". Now only real bursts stand out.
+
+**Pure function + thin service:** the grouping rules are a plain Python
+function over simple `EntryInfo` objects (no database), so the tests can build
+exact scenarios (steady noise, bursts, open incidents) in a few lines. The
+service only loads entries, calls the function and saves the result.
+
+**Derived data:** error groups are thrown away and recomputed after each
+upload. No partial updates to get wrong, and no audit events (nothing is
+decided by a person; it can always be recomputed).
+
+**Testing against planted data, independently:** for 9 sample incidents the
+test checks that the planted failure is the #1 group, with the exact count and
+time range. The expected values are computed straight from the files with a
+regular expression, not with the grouping code, so a bug can't confirm itself.
+

@@ -187,6 +187,31 @@ The upload response then shows `"status": "parsed"`, the `format` and the
 format, subclass `LogParser` and register it in `detect.py`. The `raw` column
 (the original text) stays in our database and is never sent to an LLM.
 
+### Error groups
+
+After each upload, the incident's errors are grouped, so you see a short list of
+distinct problems instead of thousands of lines:
+
+```powershell
+curl.exe http://127.0.0.1:8000/api/incidents/1/error-groups
+```
+
+- **Which entries:** WARN, ERROR and FATAL; entries without a level (syslog) only if
+  they contain an error word ("failed", "timeout", "no space", ...).
+- **Template:** the message with its variable parts masked, e.g.
+  `Card transaction timed out after 30000 ms` -> `Card transaction timed out after <NUM> ms`.
+  Same template + service + level = one group.
+- **Per group:** `count`, `first_seen`, `last_seen`, up to 5 `sample_entry_ids`
+  (each entry points back to its file and line), `count_before` / `count_during` the
+  incident, and `is_spike`.
+- **Spike:** at least 3 occurrences during the incident (`started_at` to `resolved_at`,
+  or the last log line if it's still open), and at least 3x more often than before it.
+  An error never seen before counts as "once before", so rare background noise isn't
+  flagged. Without a `started_at`, nothing is a spike.
+- **Order (`rank`):** spikes first, then the most frequent. `?limit=` (default 50, max 500).
+
+The rules are in `backend/app/preprocessing/templates.py` and `grouping.py`.
+
 ### Redaction (personal data and secrets)
 
 Before any log or document text goes to an LLM or embedding provider (from P3), it
