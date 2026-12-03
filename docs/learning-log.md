@@ -300,3 +300,45 @@ That catches files that exist only on your machine. CI's `compose` job
 repeats this on every PR.
 
 **Decision note:** [0003: nginx serves the frontend](decisions/0003-nginx-serves-frontend-in-docker.md).
+## OPS-10: Incident data model and migration (2026-12-03)
+
+**Model vs schema:** the SQLAlchemy *model* (`app/models/incident.py`)
+describes the database **table**. The Pydantic *schemas*
+(`app/schemas/incident.py`) describe what the **API** accepts and returns.
+They're separate on purpose: `id`, `external_ref` and `created_at` exist in
+the table, but a client can never set them (`extra="forbid"` rejects them).
+
+**Three schemas:** `IncidentCreate` (required fields, defaults),
+`IncidentUpdate` (everything optional; "left out" means "don't change",
+tracked with `model_fields_set`), and `IncidentRead` (built from a model
+object with `from_attributes=True`).
+
+**Two IDs:** `id` is an internal number. `external_ref` (INC-10001, ...) is
+for humans and comes from a Postgres **sequence**, a counter the database
+owns. Two incidents created at the same moment can't get the same code.
+A sequence doesn't roll back, so numbers can have gaps; that's normal.
+
+**Enums as text + CHECK:** values like `"In Progress"` are stored as readable
+VARCHAR with a CHECK constraint listing the allowed values. Postgres ENUM
+types are harder to change later.
+
+**Validation in two places:** Pydantic gives friendly 422 errors to users.
+Database CHECK constraints are the last line of defence if a future code
+path skips the schemas. Tests insert raw SQL to prove the database rules
+work on their own.
+
+**Timezone-aware times:** `AwareDatetime` rejects `2026-12-03T10:00` (whose
+10:00?). Every time carries a zone and is stored as `timestamptz` (UTC).
+
+**Migrations are snapshots:** the migration writes out the allowed values
+instead of importing the Python enums, so it still describes the schema as it
+was on that day, even after the enums change.
+
+**`alembic check`:** a test compares the models with the migrated database
+and fails if someone changes a model without writing a migration.
+
+**Separate test database:** `tests/conftest.py` points `DATABASE_URL` at
+`<name>_test` before any test runs, creates it if missing, and migrates it.
+Each test runs inside one outer transaction that is rolled back afterwards,
+so tests never see each other's data, and the dev database is never touched.
+Migration tests (downgrade, then upgrade) run only on the test database.
