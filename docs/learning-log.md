@@ -1076,3 +1076,28 @@ record a post-incident review needs.
 
 **Retries must not duplicate.** If the job's last step runs twice, the causes
 for that investigation already exist and nothing is added.
+
+## OPS-31: Pending actions and approval (2026-12-04)
+
+**Let the type system guard the door.** The executor's `execute()` doesn't
+take an id or a database row. It takes an `ApprovedAction`, and the only way
+to get one is `ApprovedAction.from_action(action)`, which refuses any action
+that isn't approved. Building one by hand raises an error. So "execute
+without approval" isn't a missing `if` somewhere: it can't be written without
+going through the check.
+
+**Lock the row before you act.** `execute` loads the action with
+`SELECT … FOR UPDATE`. Two clicks on "Execute" can't send it twice: the
+second request waits, then sees "executed" and gets 409.
+
+**Failures are data.** If the outside system errors, the action becomes
+`failed` with the error text, and the audit log says so. The API doesn't
+crash, and the engineer can see what happened.
+
+**Drafts don't need another LLM call.** The work note and the defect are
+templates filled from the validated report. That's cheaper, deterministic and
+testable. Every draft says that the causes are suspected, not confirmed.
+
+**Mocks first.** The only executor in M1 is a mock that sends nothing and
+answers with a fake reference. The approval flow is fully testable now, and
+real Jira or ITSM adapters can plug in later behind the same interface.

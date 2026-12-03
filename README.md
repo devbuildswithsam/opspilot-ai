@@ -414,6 +414,34 @@ Engineers move causes through these statuses:
 - Every change is in the audit log (`root_cause.status_changed`: who, when, from → to, note).
 - Investigations also list their root causes (`root_causes` in `GET /api/investigations/{id}`).
 
+### Pending actions (nothing is sent without approval)
+
+OpsPilot never writes to another system by itself. A work note for the ITSM
+tool, a Jira defect or an incident update is first a **pending action**:
+
+```
+draft ──► approved ──► executed
+  │          │    └──► failed
+  └──────────┴──► rejected
+```
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/investigations/{id}/draft-actions` | The AI drafts a **work note** and a **Jira defect** from the report (201). 409 if there's no report |
+| `POST /api/incidents/{id}/actions` | An engineer drafts one by hand: `{"type": "work_note" \| "jira_defect" \| "incident_update", "payload": {...}}` |
+| `GET /api/incidents/{id}/actions` · `GET /api/actions/{id}` | List / read |
+| `PATCH /api/actions/{id}` | Edit a **draft**'s payload (checked against its type) |
+| `POST /api/actions/{id}/approve` | draft → approved |
+| `POST /api/actions/{id}/reject` | draft or approved → rejected, with an optional `note` |
+| `POST /api/actions/{id}/execute` | Run an **approved** action through its executor. **409 for anything else** |
+
+- **How the rule is enforced:**
+  - An executor (`app/integrations/actions.py`) only accepts an `ApprovedAction`.
+  - That object can only be made from an action whose status is `approved`.
+  - A test checks that no other code calls an executor.
+- **The executor in M1 is a mock.** It sends nothing and returns a reference like `MOCK-WN-12`. Real ITSM and Jira executors come with the integrations.
+- **Audit:** every step is in the audit log (`pending_action.drafted`, `.edited`, `.approved`, `.rejected`, `.executed`, `.failed`).
+
 Tests:
 
 ```powershell

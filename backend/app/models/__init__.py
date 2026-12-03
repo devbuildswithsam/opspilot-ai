@@ -18,10 +18,13 @@ from app.models.job import Job, JobStatus, JobStep, StepStatus
 from app.models.llm_call import LlmCall, LlmCallStatus
 from app.models.log_entry import LogEntry, LogLevel
 from app.models.log_file import LogFile, LogFileStatus
+from app.models.pending_action import ActionStatus, ActionType, PendingAction
 from app.models.root_cause import RootCause, RootCauseSource, RootCauseStatus
 from app.models.timeline_marker import MarkerKind, TimelineMarker
 
 __all__ = [
+    "ActionStatus",
+    "ActionType",
     "AuditEvent",
     "ErrorGroup",
     "Incident",
@@ -40,6 +43,7 @@ __all__ = [
     "LogFileStatus",
     "LogLevel",
     "MarkerKind",
+    "PendingAction",
     "RcaReportRecord",
     "RootCause",
     "RootCauseSource",
