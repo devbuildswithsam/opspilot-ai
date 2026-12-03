@@ -11,10 +11,18 @@ database without being exposed or editable through the API (e.g. id,
 external_ref, created_at can never be set by a client).
 """
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.models.incident import (
     IncidentCategory,
@@ -28,6 +36,21 @@ from app.models.incident import (
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
 SystemName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Description = Annotated[str, Field(max_length=10_000)]
+
+# Clocks on different machines disagree a little, so allow a few minutes.
+FUTURE_TOLERANCE = timedelta(minutes=5)
+
+
+def _not_in_future(value: datetime) -> datetime:
+    if value > datetime.now(UTC) + FUTURE_TOLERANCE:
+        raise ValueError("cannot be in the future")
+    return value
+
+
+# A timezone-aware time that isn't in the future: an incident can't have
+# started, been detected or been resolved yet-to-come. AfterValidator runs
+# after the normal parsing, and its error is reported on the field itself.
+PastTime = Annotated[AwareDatetime, AfterValidator(_not_in_future)]
 
 
 def check_time_order(
@@ -55,10 +78,11 @@ class IncidentCreate(BaseModel):
     category: IncidentCategory = IncidentCategory.OTHER
     affected_system: SystemName
     environment: IncidentEnvironment = IncidentEnvironment.PRODUCTION
-    # AwareDatetime: the time must include a timezone ("...Z" or "+05:30").
-    # A bare "2026-12-03T10:00" is ambiguous (whose 10:00?), so it's rejected.
-    started_at: AwareDatetime | None = None
-    detected_at: AwareDatetime | None = None
+    # The time must include a timezone ("...Z" or "+05:30"): a bare
+    # "2026-12-03T10:00" is ambiguous (whose 10:00?), so it's rejected.
+    # And it can't be in the future (PastTime).
+    started_at: PastTime | None = None
+    detected_at: PastTime | None = None
     # No status / resolved_at here: every new incident starts as "New".
 
     @model_validator(mode="after")
@@ -95,9 +119,9 @@ class IncidentUpdate(BaseModel):
     category: IncidentCategory | None = None
     affected_system: SystemName | None = None
     environment: IncidentEnvironment | None = None
-    started_at: AwareDatetime | None = None
-    detected_at: AwareDatetime | None = None
-    resolved_at: AwareDatetime | None = None
+    started_at: PastTime | None = None
+    detected_at: PastTime | None = None
+    resolved_at: PastTime | None = None
 
     @model_validator(mode="after")
     def _no_nulls_for_required_fields(self) -> Self:

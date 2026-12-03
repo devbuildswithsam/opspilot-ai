@@ -14,10 +14,9 @@ Engineers stay in control. The AI can only *suggest* root causes (status
 **Suspected**). Only an engineer can confirm or reject a root cause, and
 nothing is written to an external system without an approved action.
 
-> **Status:** early development. **P0 – Foundation** is complete. **P1 –
-> Incident management** is in progress: the incident API (with audit log),
-> sample data and the incident list page are done; the detail and edit pages
-> are next.
+> **Status:** early development. **P0 – Foundation** and **P1 – Incident
+> management** are complete: incident API with audit log, sample data, and the
+> list, detail, create and edit pages. **P2 – Logs** is next.
 
 ## Planned features (Milestone 1)
 
@@ -133,6 +132,7 @@ Try every endpoint in the browser at <http://127.0.0.1:8000/docs> ("Try it out")
 
 Errors: 404 → `{"detail": "Incident 99 not found"}`. 422 → `{"detail": [{"loc", "msg", "type", "input"}]}`,
 the same shape for Pydantic validation and for business rules (e.g. `resolved_at` before `started_at`).
+Times (`started_at`, `detected_at`, `resolved_at`) may not be more than 5 minutes in the future.
 
 Tests:
 
@@ -168,6 +168,12 @@ Pages:
 - **Incidents** (`/incidents`): search, filters (status, priority, category,
   environment), sort and pages. They live in the URL, so reload and back keep
   your view. Load the sample data first (`uv run python -m app.scripts.seed`).
+- **New incident** (`/incidents/new`) and **Edit** (`/incidents/:id/edit`):
+  forms that check the rules as you type and show the backend's errors next to
+  the field. Editing sends only the fields you changed.
+- **Incident detail** (`/incidents/:id`): all fields, a status control and the
+  audit history (who changed what, before → after). The Logs and
+  Investigations tabs arrive in P2 and P3.
 - **System status** (`/status`): API, database and overall health.
 
 See [`frontend/README.md`](frontend/README.md). The dev server forwards `/api/...` to the backend, so no CORS setup is
