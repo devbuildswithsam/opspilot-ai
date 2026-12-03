@@ -578,3 +578,225 @@ code {
   display: flex;
   gap: 0.75rem;
 }
+
+/* --- Logs tab -------------------------------------------------------------- */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.button--small {
+  padding: 0.2rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.logs__files {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.log-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.log-upload label {
+  font-weight: 600;
+}
+
+.log-upload__help,
+.log-upload__progress,
+.log-upload .form-error,
+.log-upload__done {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.log-upload__help {
+  font-size: 0.85rem;
+}
+
+.log-upload__done {
+  color: var(--ok-text);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.row--selected td {
+  background: var(--bg);
+}
+
+.row--selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.logs__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(18rem, 1fr);
+  gap: 2rem;
+}
+
+@media (max-width: 70rem) {
+  .logs__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.side-panel + .side-panel {
+  margin-top: 2rem;
+}
+
+.log-filters fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.log-filters legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.filters .checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--text);
+  font-weight: 400;
+}
+
+.log-table td {
+  padding: 0.35rem 0.6rem;
+}
+
+.log-table__line {
+  font-variant-numeric: tabular-nums;
+}
+
+.log-table__message {
+  min-width: 20rem;
+}
+
+.log-table details {
+  margin-top: 0.3rem;
+}
+
+.log-table pre {
+  margin: 0.3rem 0 0;
+  max-height: 20rem;
+  overflow: auto;
+}
+
+/* The evidence line: highlighted, also without colour (outline). */
+.log-table tbody tr.row--target td {
+  background: #fff6cc;
+  outline: 2px solid #d9a400;
+  outline-offset: -2px;
+}
+
+.level {
+  font-size: 0.75rem;
+}
+
+.level--error,
+.level--fatal {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+
+.level--warn {
+  background: #fdf6d3;
+  color: #7a5b00;
+}
+
+.level--info {
+  background: #e3ecff;
+  color: #2449a8;
+}
+
+.level--debug {
+  background: var(--border);
+  color: var(--muted);
+}
+
+.badge--spike {
+  background: #5b2bb5;
+  color: #fff;
+}
+
+.groups {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.groups__item {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.groups__item p {
+  margin: 0.2rem 0;
+}
+
+.groups__count {
+  float: right;
+}
+
+.groups__samples,
+.timeline__evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .log-table tbody tr.row--target td {
+    background: #3a3110;
+  }
+
+  .level--warn {
+    background: #3a3110;
+    color: #f2d36b;
+  }
+
+  .level--info {
+    background: #16264d;
+    color: #9db8ff;
+  }
+
+  .badge--spike {
+    background: #c9a8ff;
+    color: #1a1030;
+  }
+}

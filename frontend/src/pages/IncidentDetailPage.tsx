@@ -1,9 +1,10 @@
 import { useState, type KeyboardEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import { AuditTimeline } from '../components/AuditTimeline'
 import { PriorityBadge, StatusBadge } from '../components/IncidentBadges'
 import { LoadError } from '../components/LoadError'
+import { LogsTab } from '../components/logs/LogsTab'
 import { useIncident, useIncidentAudit, useUpdateIncident } from '../hooks/useIncident'
 import { useIncidentId } from '../hooks/useIncidentId'
 import { STATUSES, type Incident, type Status } from '../types/incident'
@@ -21,9 +22,18 @@ const TABS = [
 ] as const
 type TabId = (typeof TABS)[number]['id']
 
+/** The open tab is in the URL (?tab=logs), so a link can open a tab directly. */
+function useTab(): [TabId, (tab: TabId) => void] {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab = TABS.find((t) => t.id === searchParams.get('tab'))?.id ?? 'overview'
+  // Switching tabs starts the new tab fresh: the old tab's URL values are dropped.
+  const setTab = (next: TabId) => setSearchParams(next === 'overview' ? {} : { tab: next })
+  return [tab, setTab]
+}
+
 function IncidentDetail({ id }: { id: number }) {
   const incident = useIncident(id)
-  const [tab, setTab] = useState<TabId>('overview')
+  const [tab, setTab] = useTab()
 
   if (incident.isPending) return <p role="status">Loading incident…</p>
   if (incident.isError) {
@@ -53,7 +63,7 @@ function IncidentDetail({ id }: { id: number }) {
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="tabpanel">
         {tab === 'overview' && <Overview incident={data} />}
-        {tab === 'logs' && <p className="muted">Log upload and analysis arrive in phase 2 (P2).</p>}
+        {tab === 'logs' && <LogsTab incidentId={id} />}
         {tab === 'investigations' && (
           <p className="muted">AI-assisted investigations arrive in phase 3 (P3).</p>
         )}

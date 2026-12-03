@@ -16,6 +16,7 @@ from app.models.incident import Incident
 from app.preprocessing.grouping import IncidentWindow, group_entries
 from app.repositories.error_group_repository import ErrorGroupRepository
 from app.repositories.incident_repository import IncidentRepository
+from app.repositories.log_entry_repository import LogEntryRepository
 
 MAX_GROUPS = 500  # keep the 500 most important groups of an incident
 
@@ -25,10 +26,19 @@ class ErrorGroupingService:
         self.session = session
         self.groups = ErrorGroupRepository(session)
         self.incidents = IncidentRepository(session)
+        self.entries = LogEntryRepository(session)
 
     def list_for_incident(self, incident_id: int, limit: int = 50) -> list[ErrorGroup]:
         self._require_incident(incident_id)
         return self.groups.list_for_incident(incident_id, limit)
+
+    def sample_evidence_ids(self, groups: list[ErrorGroup]) -> dict[int, list[str]]:
+        """Group id -> EV-LOG IDs of its sample entries (so the UI can jump to them)."""
+        entries = self.entries.get_many(i for g in groups for i in g.sample_entry_ids)
+        return {
+            group.id: [entries[i].evidence_id for i in group.sample_entry_ids if i in entries]
+            for group in groups
+        }
 
     def regroup(self, incident_id: int) -> list[ErrorGroup]:
         """Recompute the groups (adds them to the session; the caller commits)."""

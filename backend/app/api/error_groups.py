@@ -28,10 +28,14 @@ def list_error_groups(
 ) -> list[ErrorGroupRead]:
     """The incident's error groups: spikes first, then the most frequent.
 
-    Recomputed after each log upload. `sample_entry_ids` point to log entries,
-    which point back to their file and line.
+    Recomputed after each log upload. `sample_evidence_ids` name the sample
+    entries' file and line (EV-LOG-<file>:<line>).
     """
+    groups = service.list_for_incident(incident_id, limit)
+    samples = service.sample_evidence_ids(groups)
     return [
-        ErrorGroupRead.model_validate(group)
-        for group in service.list_for_incident(incident_id, limit)
+        ErrorGroupRead.model_validate(group).model_copy(
+            update={"sample_evidence_ids": samples[group.id]}
+        )
+        for group in groups
     ]

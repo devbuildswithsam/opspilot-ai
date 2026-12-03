@@ -145,6 +145,8 @@ Times (`started_at`, `detected_at`, `resolved_at`) may not be more than 5 minute
 | `POST /api/incidents/{id}/logs` | Upload one log file (multipart form field `file`) → 201 |
 | `GET /api/incidents/{id}/logs` | The incident's log files (name, size, SHA-256, type, parse status, format, entry count), oldest first |
 | `GET /api/incidents/{id}/logs/{log_id}/download` | The file exactly as uploaded, as a download |
+| `GET /api/incidents/{id}/logs/{log_id}/entries` | One page of the file's parsed entries in line order, with `total`. Filters: `from`, `to` (ISO times; UTC if no zone), `level` (repeat for several), `service`, `host`, `q` (keyword in message or stack trace, any case). `limit` (default 100, max 500), `offset`. `at_line=47` returns the page with that line and sets `target_line_no` |
+| `GET /api/incidents/{id}/logs/facets` | The services and hosts in the incident's logs, and their first/last timestamp (for filter menus) |
 
 Try it with a sample log (incident 1 must exist):
 
@@ -201,9 +203,9 @@ curl.exe http://127.0.0.1:8000/api/incidents/1/error-groups
 - **Template:** the message with its variable parts masked, e.g.
   `Card transaction timed out after 30000 ms` -> `Card transaction timed out after <NUM> ms`.
   Same template + service + level = one group.
-- **Per group:** `count`, `first_seen`, `last_seen`, up to 5 `sample_entry_ids`
-  (each entry points back to its file and line), `count_before` / `count_during` the
-  incident, and `is_spike`.
+- **Per group:** `count`, `first_seen`, `last_seen`, up to 5 samples
+  (`sample_entry_ids`, and `sample_evidence_ids` with their file and line, e.g.
+  `EV-LOG-12:47`), `count_before` / `count_during` the incident, and `is_spike`.
 - **Spike:** at least 3 occurrences during the incident (`started_at` to `resolved_at`,
   or the last log line if it's still open), and at least 3x more often than before it.
   An error never seen before counts as "once before", so rare background noise isn't
@@ -309,8 +311,26 @@ Pages:
   forms that check the rules as you type and show the backend's errors next to
   the field. Editing sends only the fields you changed.
 - **Incident detail** (`/incidents/:id`): all fields, a status control and the
-  audit history (who changed what, before → after). The Logs and
-  Investigations tabs arrive in P2 and P3.
+  audit history (who changed what, before → after). The open tab is in the URL
+  (`?tab=logs`). The Investigations tab arrives in P3.
+- **Logs tab** (`/incidents/:id?tab=logs`):
+  - **Upload** a `.log`, `.txt`, `.json` or `.jsonl` file, with a progress bar.
+    Wrong types and empty files are refused at once; the backend's messages
+    (too large, duplicate, not text) are shown as they are.
+  - **Files:** format, entry count, size, a parse error if any, **View** and **Download**.
+  - **Entries:** 100 per page with line numbers. Filter by level, service, host,
+    time range (your local time) and keyword. Filters live in the URL.
+  - **Error groups:** spikes first, with counts and first/last seen.
+    **Sample 1, 2, …** open that line.
+  - **Timeline:** incident times, changes found in the logs, when errors started
+    and stopped. Each `file:line` button opens that line.
+  - **Evidence links:** `/incidents/7?tab=logs&ev=EV-LOG-12:47` opens file 12 on
+    the page with line 47, scrolls to it and highlights it. P3 reports will link
+    to their evidence this way. Click any line number to get its link.
+
+  Try it: open a sample incident (e.g. INC-10001), go to **Logs** and upload
+  `sample_data/logs/INC-10001/rpt-db-02-syslog.log`. The top error group is the
+  disk-full spike; **Sample 1** jumps to its first line.
 - **System status** (`/status`): API, database and overall health.
 
 See [`frontend/README.md`](frontend/README.md). The dev server forwards `/api/...` to the backend, so no CORS setup is

@@ -21,7 +21,7 @@ Pages:
 | `/`                   | redirects to `/incidents`                                                                                          |
 | `/incidents`          | incident list: search, filters, sort, pages. All of them live in the URL, e.g. `/incidents?status=New&priority=P1` |
 | `/incidents/new`      | create an incident                                                                                                 |
-| `/incidents/:id`      | incident detail: fields, status change, audit history; Logs/Investigations tabs (P2/P3)                            |
+| `/incidents/:id`      | incident detail: fields, status change, audit history; `?tab=logs` opens the Logs tab (P3: Investigations)         |
 | `/incidents/:id/edit` | edit an incident (sends only the changed fields)                                                                   |
 | `/status`             | system status (backend and database health)                                                                        |
 
@@ -32,9 +32,11 @@ Layout:
 - `src/hooks/`: TanStack Query hooks (e.g. `useIncidents`, `useIncident`, `useUpdateIncident`)
 - `src/schemas/`: Zod form rules (mirroring the backend schemas)
 - `src/components/`: shared pieces (layout, badges, incident form, audit timeline)
-- `src/utils/`: small display helpers (e.g. `formatTime`)
+- `src/components/logs/`: the Logs tab (upload, file list, entry viewer and filters, error groups,
+  timeline); `logsView.ts` reads and writes its state in the URL
+- `src/utils/`: small helpers (e.g. `formatTime`, evidence IDs in `evidence.ts`)
 - `src/pages/`: page components, with their `*.test.tsx` next to them
-- `src/test/`: test setup, `renderWithProviders` (router + query client), `mockBackend` and fixtures
+- `src/test/`: test setup, `renderWithProviders` (router + query client), `mockBackend`, `FakeXhr` (uploads) and fixtures
 
 The backend address for the dev proxy comes from `API_PROXY_TARGET` (default
 `http://127.0.0.1:8000`).

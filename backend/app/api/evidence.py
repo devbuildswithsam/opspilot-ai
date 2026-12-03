@@ -54,9 +54,11 @@ def get_evidence(evidence_id: EvidenceId, service: Service) -> EvidenceRead:
                 "file_name": found.log_file.original_name,
             }
         )
-    error_group = (
-        ErrorGroupRead.model_validate(found.error_group) if found.error_group is not None else None
-    )
+    error_group = None
+    if found.error_group is not None:
+        error_group = ErrorGroupRead.model_validate(found.error_group).model_copy(
+            update={"sample_evidence_ids": service.sample_evidence_ids(found.error_group)}
+        )
     return EvidenceRead(
         evidence_id=found.evidence_id,
         kind=found.kind,  # type: ignore[arg-type]

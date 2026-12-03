@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.evidence.ids import log_evidence_id
 
 
 class LogLevel(StrEnum):
@@ -75,6 +76,11 @@ class LogEntry(Base):
     # Everything else the line had (thread, pid, client_ip, duration_ms, ...).
     attributes: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     raw: Mapped[str] = mapped_column(Text)  # local only, never sent to an LLM
+
+    @property
+    def evidence_id(self) -> str:
+        """EV-LOG-<file>:<line>: how reports and the UI point at this entry."""
+        return log_evidence_id(self.log_file_id, self.line_no)
 
     def __repr__(self) -> str:
         return f"<LogEntry {self.id} file={self.log_file_id} line={self.line_no}>"

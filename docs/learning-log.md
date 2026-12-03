@@ -803,3 +803,33 @@ and leave no room for the error groups, so the timeline now gets at most 40%.
 **Computed, not stored:** the timeline and the summary are rebuilt on each
 request from the current data. No extra tables, and never out of date.
 
+## OPS-23: Log viewer UI (2026-12-03)
+
+**The URL is the state.** The open tab, the selected file, the filters, the
+page and the evidence line are all in the address
+(`?tab=logs&file=3&level=ERROR&page=2`). So reload, the back button and a link
+pasted into a chat all show the same view. It's also what makes evidence links
+work: a P3 report only has to link to `?tab=logs&ev=EV-LOG-12:47`.
+
+**Jumping to a line is a server question.** To show line 47 the UI needs the
+page it is on, which depends on the filters. The backend answers it with one
+`COUNT` ("how many matching entries come before this line?") and returns that
+page with `target_line_no`. The browser never downloads the whole file.
+
+**Upload progress needs XMLHttpRequest.** `fetch()` can't report how much of
+a request body has been sent, so the upload uses the older XMLHttpRequest,
+which can. No library needed. In tests a small fake XHR lets us check the
+progress bar halfway through an upload.
+
+**Escaping user text in LIKE.** A keyword search uses SQL `ILIKE '%...%'`, where
+`%` and `_` are wildcards. A search for `100%` or `cache_hit` would match too
+much, so these characters are escaped first. Tests check both.
+
+**Debouncing:** the keyword updates the URL (and sends a request) only once
+typing pauses for 300 ms. One request per word instead of one per key press.
+
+**A surprise from `.gitignore`:** the Vite template ignores a bare `logs`,
+which hides *every* folder named `logs`, including `src/components/logs/`. The
+code ran locally, but the files would never have been committed, and CI would
+have failed. Anchoring the rule (`/logs`) limits it to the frontend's own root.
+Running `git status` before committing caught it.
