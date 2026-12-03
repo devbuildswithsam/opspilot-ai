@@ -55,3 +55,33 @@ export interface IncidentListParams {
   pageSize?: number
   sort?: IncidentSort
 }
+
+/** Mirrors IncidentCreate: what the "New incident" form sends. */
+export interface IncidentCreate {
+  title: string
+  description: string
+  priority: Priority
+  category: Category
+  affected_system: string
+  environment: Environment
+  started_at: string | null
+  detected_at: string | null
+}
+
+/** Mirrors IncidentUpdate: every field optional, only changed ones are sent. */
+export type IncidentUpdate = Partial<
+  IncidentCreate & { status: Status; resolved_at: string | null }
+>
+
+/** Mirrors AuditEventRead (backend/app/schemas/audit.py). */
+export interface AuditEvent {
+  id: number
+  occurred_at: string
+  actor: string
+  action: string
+  entity_type: string
+  entity_id: string
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  note: string | null
+}

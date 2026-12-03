@@ -1,8 +1,10 @@
 import { Navigate, Route, Routes } from 'react-router'
 
 import { Layout } from './components/Layout'
-import { IncidentDetailPlaceholder } from './pages/IncidentDetailPlaceholder'
+import { EditIncidentPage } from './pages/EditIncidentPage'
+import { IncidentDetailPage } from './pages/IncidentDetailPage'
 import { IncidentListPage } from './pages/IncidentListPage'
+import { NewIncidentPage } from './pages/NewIncidentPage'
 import { StatusPage } from './pages/StatusPage'
 
 // URL -> page. Every page is drawn inside <Layout> (top bar + navigation).
@@ -14,7 +16,9 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Navigate to="/incidents" replace />} />
         <Route path="incidents" element={<IncidentListPage />} />
-        <Route path="incidents/:id" element={<IncidentDetailPlaceholder />} />
+        <Route path="incidents/new" element={<NewIncidentPage />} />
+        <Route path="incidents/:id" element={<IncidentDetailPage />} />
+        <Route path="incidents/:id/edit" element={<EditIncidentPage />} />
         <Route path="status" element={<StatusPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

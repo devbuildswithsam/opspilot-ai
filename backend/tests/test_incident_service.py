@@ -11,7 +11,7 @@ from app.models.incident import IncidentStatus
 from app.schemas.incident import IncidentCreate, IncidentUpdate
 from app.services.incident_service import IncidentService
 
-T0 = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
+T0 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 
 
 @pytest.fixture

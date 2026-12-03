@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 
 import { PriorityBadge, StatusBadge } from '../components/IncidentBadges'
 import { useIncidents } from '../hooks/useIncidents'
+import { formatTime } from '../utils/format'
 import {
   CATEGORIES,
   ENVIRONMENTS,
@@ -13,7 +14,7 @@ import {
   type IncidentSort,
 } from '../types/incident'
 
-export const PAGE_SIZE = 20
+const PAGE_SIZE = 20
 const SEARCH_DELAY_MS = 300
 
 const SORT_OPTIONS: { value: IncidentSort; label: string }[] = [
@@ -68,12 +69,6 @@ function paramsFromUrl(search: URLSearchParams): IncidentListParams {
   }
 }
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
-function formatTime(value: string | null): string {
-  return value ? dateFormat.format(new Date(value)) : '—'
-}
-
 export function IncidentListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const params = paramsFromUrl(searchParams)
@@ -113,7 +108,12 @@ export function IncidentListPage() {
 
   return (
     <section>
-      <h1>Incidents</h1>
+      <div className="page-header">
+        <h1>Incidents</h1>
+        <Link to="/incidents/new" className="button-link">
+          New incident
+        </Link>
+      </div>
 
       <form className="filters" role="search" onSubmit={(event) => event.preventDefault()}>
         <label className="filters__search">

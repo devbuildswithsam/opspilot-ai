@@ -1,7 +1,8 @@
 # OpsPilot AI – frontend
 
 React + TypeScript + Vite, with React Router and TanStack Query
-([ADR 0005](../docs/decisions/0005-react-router-and-tanstack-query.md)).
+([ADR 0005](../docs/decisions/0005-react-router-and-tanstack-query.md)), and
+React Hook Form + Zod for forms ([ADR 0006](../docs/decisions/0006-react-hook-form-and-zod.md)).
 See the main [README](../README.md) for how to run the whole app.
 
 ```powershell
@@ -15,21 +16,25 @@ npm run build        # type check + production build into dist/
 
 Pages:
 
-| URL              | Page                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `/`              | redirects to `/incidents`                                                                                          |
-| `/incidents`     | incident list: search, filters, sort, pages. All of them live in the URL, e.g. `/incidents?status=New&priority=P1` |
-| `/incidents/:id` | incident detail (placeholder until OPS-15)                                                                         |
-| `/status`        | system status (backend and database health)                                                                        |
+| URL                   | Page                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `/`                   | redirects to `/incidents`                                                                                          |
+| `/incidents`          | incident list: search, filters, sort, pages. All of them live in the URL, e.g. `/incidents?status=New&priority=P1` |
+| `/incidents/new`      | create an incident                                                                                                 |
+| `/incidents/:id`      | incident detail: fields, status change, audit history; Logs/Investigations tabs (P2/P3)                            |
+| `/incidents/:id/edit` | edit an incident (sends only the changed fields)                                                                   |
+| `/status`             | system status (backend and database health)                                                                        |
 
 Layout:
 
 - `src/services/api.ts`: API client (the only code that calls the backend)
 - `src/types/`: TypeScript types matching the backend schemas
-- `src/hooks/`: TanStack Query hooks (e.g. `useIncidents`)
-- `src/components/`: shared pieces (layout with navigation, badges)
+- `src/hooks/`: TanStack Query hooks (e.g. `useIncidents`, `useIncident`, `useUpdateIncident`)
+- `src/schemas/`: Zod form rules (mirroring the backend schemas)
+- `src/components/`: shared pieces (layout, badges, incident form, audit timeline)
+- `src/utils/`: small display helpers (e.g. `formatTime`)
 - `src/pages/`: page components, with their `*.test.tsx` next to them
-- `src/test/`: test setup and `renderWithProviders` (router + query client)
+- `src/test/`: test setup, `renderWithProviders` (router + query client), `mockBackend` and fixtures
 
 The backend address for the dev proxy comes from `API_PROXY_TARGET` (default
 `http://127.0.0.1:8000`).

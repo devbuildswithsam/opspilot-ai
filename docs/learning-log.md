@@ -502,3 +502,43 @@ filter dropdowns, so they can't drift apart.
 so `127.0.0.1:5173` refused connections. Use <http://localhost:5173>.
 
 **Decision note:** [0005: React Router and TanStack Query](decisions/0005-react-router-and-tanstack-query.md).
+
+## OPS-15: Incident detail, create and edit (2026-12-03)
+
+**Forms (React Hook Form + Zod):**
+- `useForm` holds the form. `register('title')` connects an input to it.
+- `formState.dirtyFields` says which fields the user changed. The edit page
+  sends a PATCH with only those, so the audit log shows exactly what changed.
+  No changes means no request at all.
+- The rules are a Zod schema (`src/schemas/incidentForm.ts`); `zodResolver`
+  runs it on submit. `superRefine` adds rules that compare fields ("detected
+  can't be before started").
+- Server errors: a 422 has `loc: ["body", "title"]`. `ApiError.fieldErrors`
+  collects them and `setError` shows each one next to its field.
+
+**Two layers of validation:** the browser checks for quick feedback; the
+backend checks again and is the authority. Example: the new "not in the
+future" rule exists in both (5 minutes of tolerance for clock differences).
+
+**Local time vs UTC:** `<input type="datetime-local">` has no time zone
+("2026-11-28T15:32" in your local time). The API stores UTC. Two small helpers
+convert in both directions (`localInputToIso`, `isoToLocalInput`).
+
+**Mutations (TanStack Query):** `useMutation` runs a POST/PATCH on demand.
+After a change, `setQueryData` shows the new values at once, and
+`invalidateQueries(['incidents'])` refreshes the list and the audit history,
+because all their cache keys start with `'incidents'`.
+
+**Accessible tabs:** `role="tablist"`/`"tab"`/`"tabpanel"` with
+`aria-selected`, and arrow keys move between tabs. Labels connected with
+`htmlFor`/`id`, plus `aria-invalid` and `aria-describedby` for errors, let
+screen readers (and our tests) find fields by their label.
+
+**Testing gotchas:**
+- Test times must be in the past. "Today 10:00 UTC" failed when the tests ran
+  at 09:45 UTC, so fixed dates are used.
+- jsdom can't type into date-time inputs, so tests use `fireEvent.change`.
+- `mockBackend` now also passes the method and body, so tests can check exactly
+  what a POST/PATCH sent (`sentBodies`).
+
+**Decision note:** [0006: React Hook Form and Zod](decisions/0006-react-hook-form-and-zod.md).

@@ -14,7 +14,7 @@ from app.models.incident import (
 )
 from app.schemas.incident import IncidentCreate, IncidentRead, IncidentUpdate
 
-T0 = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
+T0 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 
 
 def valid_create(**overrides: object) -> dict[str, object]:
@@ -80,12 +80,12 @@ def test_create_rejects_fields_clients_may_not_set(field: str) -> None:
 
 def test_create_rejects_time_without_timezone() -> None:
     with pytest.raises(ValidationError, match="timezone"):
-        IncidentCreate(**valid_create(started_at="2026-12-03T10:00:00"))
+        IncidentCreate(**valid_create(started_at="2026-12-01T10:00:00"))
 
 
 def test_create_accepts_times_with_timezone() -> None:
     incident = IncidentCreate(
-        **valid_create(started_at="2026-12-03T10:00:00+05:30", detected_at="2026-12-03T05:00:00Z")
+        **valid_create(started_at="2026-12-01T10:00:00+05:30", detected_at="2026-12-01T05:00:00Z")
     )
 
     # 10:00 in India is 04:30 UTC, so detection at 05:00 UTC is after the start.
@@ -160,4 +160,29 @@ def test_read_built_from_model_object() -> None:
 
     assert data["external_ref"] == "INC-10007"
     assert data["status"] == "In Progress"  # the stored value, not the Python name
-    assert data["started_at"] == "2026-12-03T10:00:00Z"
+    assert data["started_at"] == "2026-12-01T10:00:00Z"
+
+
+# --- No times in the future (OPS-15) ----------------------------------------
+
+
+@pytest.mark.parametrize("field", ["started_at", "detected_at"])
+def test_create_rejects_time_in_the_future(field: str) -> None:
+    tomorrow = datetime.now(UTC) + timedelta(days=1)
+
+    with pytest.raises(ValidationError, match="cannot be in the future") as error:
+        IncidentCreate(**valid_create(**{field: tomorrow}))
+
+    assert error.value.errors()[0]["loc"] == (field,)  # reported on the field itself
+
+
+def test_create_allows_small_clock_difference() -> None:
+    # Two minutes "ahead" is within the 5-minute tolerance for clock skew.
+    soon = datetime.now(UTC) + timedelta(minutes=2)
+
+    assert IncidentCreate(**valid_create(started_at=soon)).started_at == soon
+
+
+def test_update_rejects_resolved_at_in_the_future() -> None:
+    with pytest.raises(ValidationError, match="cannot be in the future"):
+        IncidentUpdate(resolved_at=datetime.now(UTC) + timedelta(hours=3))

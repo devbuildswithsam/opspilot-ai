@@ -3,28 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import App from '../App'
+import { makeIncident } from '../test/fixtures'
 import { jsonResponse, mockBackend, renderWithProviders, requestedUrls } from '../test/render'
 import type { Incident, IncidentPage } from '../types/incident'
-
-function makeIncident(overrides: Partial<Incident> = {}): Incident {
-  return {
-    id: 1,
-    external_ref: 'INC-10025',
-    title: 'POS transactions failing intermittently',
-    description: '',
-    priority: 'P1',
-    status: 'New',
-    category: 'application',
-    affected_system: 'Retail POS application',
-    environment: 'production',
-    started_at: '2026-11-28T10:02:00Z',
-    detected_at: '2026-11-28T10:09:00Z',
-    resolved_at: null,
-    created_at: '2026-11-28T10:09:00Z',
-    updated_at: '2026-11-28T10:09:00Z',
-    ...overrides,
-  }
-}
 
 const TWO_INCIDENTS = [
   makeIncident(),
@@ -72,13 +53,29 @@ describe('IncidentListPage', () => {
   })
 
   it('opens an incident when its code is clicked', async () => {
-    mockList(page(TWO_INCIDENTS))
+    mockBackend((url) => {
+      if (url.pathname === '/api/incidents') return jsonResponse(page(TWO_INCIDENTS))
+      if (url.pathname === '/api/incidents/2') return jsonResponse(TWO_INCIDENTS[1])
+      return jsonResponse([]) // audit history
+    })
     renderWithProviders(<App />, { route: '/incidents' })
 
     await userEvent.click(await screen.findByRole('link', { name: 'INC-10011' }))
 
     expect(location()).toBe('/incidents/2')
-    expect(screen.getByRole('heading', { name: 'Incident 2' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Payment gateway timeouts during evening peak' }),
+    ).toBeInTheDocument()
+  })
+
+  it('links to the new incident form', async () => {
+    mockList(page(TWO_INCIDENTS))
+    renderWithProviders(<App />, { route: '/incidents' })
+
+    await userEvent.click(await screen.findByRole('link', { name: 'New incident' }))
+
+    expect(location()).toBe('/incidents/new')
+    expect(screen.getByRole('heading', { name: 'New incident' })).toBeInTheDocument()
   })
 
   it('searches after typing pauses and puts the search in the URL', async () => {
