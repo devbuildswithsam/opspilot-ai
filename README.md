@@ -50,6 +50,33 @@ docker compose up --build
 The app is designed to run fully locally with mock integrations and synthetic
 data. No paid services are required.
 
+## Backend (local development)
+
+Requires [uv](https://docs.astral.sh/uv/) (`winget install --id=astral-sh.uv -e`
+on Windows). uv downloads Python 3.12 and creates the virtual environment
+(`backend/.venv`) for you. You don't need to activate it, because `uv run`
+always uses it.
+
+```powershell
+cd backend
+uv sync                                   # create .venv and install dependencies
+uv run uvicorn app.main:app --reload      # start the API on http://127.0.0.1:8000
+```
+
+- Health check: <http://127.0.0.1:8000/api/health> returns `{"status": "ok", "version": "0.1.0"}`
+- Interactive API docs: <http://127.0.0.1:8000/docs>
+
+Tests and code quality:
+
+```powershell
+uv run pytest               # run the tests
+uv run ruff check .         # lint
+uv run ruff format .        # auto-format (use --check to only verify)
+```
+
+Settings are read from environment variables or a `.env` file (see
+`.env.example`).
+
 ## Documentation
 
 - [Product specification (v2.0)](docs/spec/opspilot-spec-v2.md): vision,
