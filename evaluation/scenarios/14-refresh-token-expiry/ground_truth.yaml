@@ -1,0 +1,26 @@
+# Ground truth for this evaluation scenario (OPS-34). Written by hand; fictional.
+# Format: docs/evaluation.md
+failure_type: auth_token_expiry
+root_cause: The partner API's 90-day OAuth refresh token expired, so token refresh fails (invalid_grant)
+  and every points call gets 401 Unauthorized.
+acceptable_wordings:
+- The partner OAuth refresh token reached the end of its 90-day lifetime
+- Expired partner credentials cause 401 errors
+match_terms:
+- - token
+  - credential
+  - oauth
+- - expired
+  - expiry
+  - invalid_grant
+  - lifetime
+key_evidence:
+- file: partner-bridge.jsonl
+  contains: lifetime 90 days
+  why: the token was issued 90 days earlier
+- file: partner-bridge.jsonl
+  contains: invalid_grant (refresh token expired)
+  why: refreshing the token fails
+- file: partner-bridge.jsonl
+  contains: 401 Unauthorized
+  why: every partner API call is rejected

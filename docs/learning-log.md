@@ -1146,3 +1146,37 @@ the AI would end up learning from its own guesses.
 **Replace, but remember.** There's one resolution per incident; saving again
 replaces the text. The audit event keeps the old and new text, so nothing is
 really lost.
+
+## OPS-34: Evaluation scenarios (2026-12-04)
+
+**You can't improve what you can't score.** To tell whether a prompt or model
+change makes RCA better, we need incidents where we already know the answer.
+That's 16 synthetic scenarios, each with an answer key (`ground_truth.yaml`).
+
+**Don't leak the answer.** The sample incidents' descriptions say what fixed
+them, and their logs contain the fix ("rotation re-enabled"). For evaluation
+that's cheating, so the tickets describe symptoms only. The generator also got
+an option to stop the logs 30 minutes after detection, as if they were
+collected while the incident was still open. A test makes sure no ticket
+quotes a key log line.
+
+**A rubric a script can check.** "Did the AI find the cause?" becomes groups
+of terms: the cause must mention something from every group (usually *what
+broke* and *why*). Writing the tests showed that some of my own "acceptable
+wordings" only named the symptom ("the disk is full"). The rubric was right
+to reject them, so I fixed the wordings. A second test checks that no rubric
+accepts another scenario's cause.
+
+**Insufficient evidence is a valid answer.** Two scenarios have no single
+cause in the logs. There the expected behaviour is to say what is missing
+(metrics, another service's logs), not to guess confidently.
+
+**Point at lines with text, not numbers.** Key evidence is "the first line
+containing X", not "line 18". Regenerating the logs moves lines around, but
+the text stays. One fragment ("Slow request ...") first matched a
+background-noise line, so I dropped it. That's also why the loader reports the
+exact line it found.
+
+**YAML, safely.** PyYAML was already installed (uvicorn needs it). I declared
+it directly and only use `safe_load`, which can't build Python objects from a
+file ([ADR 0010](decisions/0010-pyyaml-for-evaluation-ground-truth.md)).
