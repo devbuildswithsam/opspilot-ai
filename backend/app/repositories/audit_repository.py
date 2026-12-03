@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.models.audit_event import AuditEvent
 
+RELATED_BY_EVENT = ("timeline_marker", "investigation", "root_cause", "pending_action")
+
 
 class AuditRepository:
     def __init__(self, session: Session) -> None:
@@ -34,13 +36,16 @@ class AuditRepository:
         - its timeline markers' events. A deleted marker is gone from its table,
           so these are found through the `incident_id` saved in the event
           itself: in `after` when the marker was created, in `before` when deleted.
+        - the same way: its investigations, root causes and pending actions (P3).
         """
         marker_incident = func.coalesce(
             AuditEvent.after["incident_id"].astext, AuditEvent.before["incident_id"].astext
         )
         conditions = [
             and_(AuditEvent.entity_type == "incident", AuditEvent.entity_id == str(incident_id)),
-            and_(AuditEvent.entity_type == "timeline_marker", marker_incident == str(incident_id)),
+            # Markers, investigations, root causes and actions keep the
+            # incident's id in the event itself.
+            and_(AuditEvent.entity_type.in_(RELATED_BY_EVENT), marker_incident == str(incident_id)),
         ]
         if log_file_ids:
             conditions.append(

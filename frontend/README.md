@@ -16,25 +16,30 @@ npm run build        # type check + production build into dist/
 
 Pages:
 
-| URL                   | Page                                                                                                                                                      |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                   | redirects to `/incidents`                                                                                                                                 |
-| `/incidents`          | incident list: search, filters, sort, pages. All of them live in the URL, e.g. `/incidents?status=New&priority=P1`                                        |
-| `/incidents/new`      | create an incident                                                                                                                                        |
-| `/incidents/:id`      | incident detail: fields, status change, audit history (incl. log uploads and markers); `?tab=logs` / `?tab=timeline` open those tabs (P3: Investigations) |
-| `/incidents/:id/edit` | edit an incident (sends only the changed fields)                                                                                                          |
-| `/status`             | system status (backend and database health)                                                                                                               |
+| URL                   | Page                                                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                   | redirects to `/incidents`                                                                                                                                                    |
+| `/incidents`          | incident list: search, filters, sort, pages. All of them live in the URL, e.g. `/incidents?status=New&priority=P1`                                                           |
+| `/incidents/new`      | create an incident                                                                                                                                                           |
+| `/incidents/:id`      | incident detail: fields, status change, audit history (incl. uploads, markers, investigations, causes, actions); `?tab=logs` / `timeline` / `investigations` open those tabs |
+| `/incidents/:id/edit` | edit an incident (sends only the changed fields)                                                                                                                             |
+| `/status`             | system status (backend and database health)                                                                                                                                  |
 
 Layout:
 
 - `src/services/api.ts`: API client (the only code that calls the backend)
 - `src/types/`: TypeScript types matching the backend schemas
 - `src/hooks/`: TanStack Query hooks (e.g. `useIncidents`, `useIncident`, `useUpdateIncident`)
-- `src/schemas/`: Zod form rules (incident and marker forms, mirroring the backend schemas)
+- `src/schemas/`: Zod form rules (incident, marker and investigation forms, mirroring the backend schemas)
 - `src/components/`: shared pieces (layout, badges, incident form, audit timeline)
 - `src/components/logs/`: the Logs tab (upload, file list, entry viewer and filters, error groups);
   `logsView.ts` reads and writes its state in the URL
 - `src/components/timeline/`: the shared incident timeline, the Timeline tab and the marker form
+- `src/components/investigations/`: the Investigations tab (OPS-32):
+  - Investigate button and live step progress (polls every second while running), Retry on failure
+  - the report with clickable citations (log line, error group → its first sample line, marker → Timeline tab), invalid IDs struck through and "Unsupported" warnings
+  - root cause status form (Confirmed/Rejected need a note) and the actions panel (draft, edit, approve, reject, send)
+  - report history (model and prompt of each run)
 - `src/utils/`: small helpers (e.g. `formatTime`, evidence IDs in `evidence.ts`)
 - `src/pages/`: page components, with their `*.test.tsx` next to them
 - `src/test/`: test setup, `renderWithProviders` (router + query client), `mockBackend`, `FakeXhr` (uploads) and fixtures

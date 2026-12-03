@@ -1101,3 +1101,32 @@ testable. Every draft says that the causes are suspected, not confirmed.
 **Mocks first.** The only executor in M1 is a mock that sends nothing and
 answers with a fake reference. The approval flow is fully testable now, and
 real Jira or ITSM adapters can plug in later behind the same interface.
+
+## OPS-32: The Investigations tab (2026-12-04)
+
+**Polling with TanStack Query is one option.** `refetchInterval` can be a
+function of the data: return 1000 while an investigation is queued or
+running, and `false` when it's done. The step list "moves" on screen without
+any WebSocket.
+
+**Links instead of copies.** A citation in the report is a link to the
+evidence, not a copy of it. A log line opens the log viewer at that line
+(`?tab=logs&ev=EV-LOG-3:47`), an error group opens its first sample line,
+and a marker opens the Timeline tab. The engineer checks the AI against the
+real data in one click.
+
+**The UI mirrors the rules, the backend enforces them.** The status form
+only offers allowed moves and asks for a note when confirming. The Send
+button only appears after Approve. But the backend checks all of it again:
+the UI is for convenience, never for security.
+
+**A mutation test checks the tests.** All the new component tests passed on
+the first run, which is suspicious. So I broke the rule on purpose (no note
+needed to confirm) and checked that the matching test failed. It did, then I
+restored the code.
+
+**Smoke test with real processes.** A script started the real API and worker
+on a throwaway database. It then walked the whole flow through the same HTTP
+calls the UI makes: upload, investigate (with progress), confirm with a note,
+draft, edit, approve, send, and History. Afterwards it dropped the database
+and checked that the port was free.

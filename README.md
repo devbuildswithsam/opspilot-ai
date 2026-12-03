@@ -442,6 +442,14 @@ draft ──► approved ──► executed
 - **The executor in M1 is a mock.** It sends nothing and returns a reference like `MOCK-WN-12`. Real ITSM and Jira executors come with the integrations.
 - **Audit:** every step is in the audit log (`pending_action.drafted`, `.edited`, `.approved`, `.rejected`, `.executed`, `.failed`).
 
+**In the browser** (incident → **Investigations** tab):
+
+1. Press **Investigate** and watch the five steps progress.
+2. Read the report. Every citation links to the log line, error group or marker. Claims without valid evidence are marked **Unsupported**.
+3. Move a suspected cause to *Under investigation*, *Confirmed* or *Rejected*. Confirming or rejecting asks for a note.
+4. Press **Draft a work note and a defect**. Then edit, **Approve** and **Send** (the mock executor), or **Reject**.
+5. Everything appears in the incident's History on the Overview tab.
+
 Tests:
 
 ```powershell

@@ -1,0 +1,440 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+
+import App from '../../App'
+import { makeIncident, makeLogFile } from '../../test/fixtures'
+import {
+  jsonResponse,
+  mockBackend,
+  renderWithProviders,
+  requestedUrls,
+  sentBodies,
+} from '../../test/render'
+import type {
+  Investigation,
+  JobStep,
+  PendingAction,
+  RcaReportRecord,
+  RootCause,
+} from '../../types/investigation'
+import type { ErrorGroup } from '../../types/logs'
+
+const ROUTE = '/incidents/1?tab=investigations'
+const STEP_NAMES = ['collect', 'preprocess', 'analyse', 'validate', 'report']
+
+function steps(done: number, failedAt?: number): JobStep[] {
+  return STEP_NAMES.map((name, i) => ({
+    position: i + 1,
+    name,
+    status: i < done ? 'succeeded' : i === failedAt ? 'failed' : i === done ? 'running' : 'pending',
+    started_at: null,
+    finished_at: null,
+    message:
+      name === 'validate' && i < done ? '2 of 3 citations valid; 1 of 2 claims unsupported.' : null,
+  }))
+}
+
+const REPORT: RcaReportRecord = {
+  id: 1,
+  schema_version: '1',
+  prompt_version: 'rca_v1',
+  provider: 'mock',
+  model: 'mock-rca-1',
+  evidence_hash: 'f'.repeat(64),
+  repaired: false,
+  created_at: '2026-11-28T10:30:00Z',
+  content: {
+    summary: 'Card payments time out after the gateway deployment.',
+    timeline: [],
+    findings: [
+      {
+        statement: 'Timeouts start at 10:03.',
+        evidence_ids: ['EV-LOG-3:47', 'EV-GRP-1-3f2a9c01b4de'],
+      },
+      { statement: 'The cache was flushed.', evidence_ids: ['EV-LOG-99:1'] },
+    ],
+    suspected_causes: [
+      {
+        title: 'Connection pool too small',
+        explanation: 'Pool of 10 vs 300 requests.',
+        confidence: 'medium',
+        status: 'suspected',
+        evidence_ids: ['EV-MRK-5'],
+      },
+    ],
+    missing_evidence: [{ description: 'Database metrics', how_to_get: 'Export from Grafana' }],
+    recommended_checks: [{ action: 'Check the pool settings.', reason: null, evidence_ids: [] }],
+  },
+  citation_score: 0.75,
+  citation_check: {
+    score: 0.75,
+    total_citations: 4,
+    valid_citations: 3,
+    claims: 3,
+    unsupported_claims: 1,
+    items: [
+      {
+        section: 'findings',
+        index: 0,
+        valid_ids: ['EV-LOG-3:47', 'EV-GRP-1-3f2a9c01b4de'],
+        invalid: [],
+        supported: true,
+      },
+      {
+        section: 'findings',
+        index: 1,
+        valid_ids: [],
+        invalid: [{ evidence_id: 'EV-LOG-99:1', reason: "doesn't exist" }],
+        supported: false,
+      },
+      {
+        section: 'suspected_causes',
+        index: 0,
+        valid_ids: ['EV-MRK-5'],
+        invalid: [],
+        supported: true,
+      },
+      { section: 'recommended_checks', index: 0, valid_ids: [], invalid: [], supported: true },
+    ],
+  },
+}
+
+function makeCause(overrides: Partial<RootCause> = {}): RootCause {
+  return {
+    id: 7,
+    incident_id: 1,
+    investigation_id: 1,
+    report_index: 0,
+    title: 'Connection pool too small',
+    description: 'Pool of 10 vs 300 requests.',
+    confidence: 'medium',
+    source: 'ai',
+    status: 'suspected',
+    evidence_ids: ['EV-MRK-5'],
+    unsupported: false,
+    status_note: null,
+    status_changed_by: null,
+    status_changed_at: null,
+    created_by: 'opspilot-ai',
+    created_at: '2026-11-28T10:30:00Z',
+    ...overrides,
+  }
+}
+
+function makeInvestigation(overrides: Partial<Investigation> = {}): Investigation {
+  return {
+    id: 1,
+    incident_id: 1,
+    created_by: 'local-engineer',
+    created_at: '2026-11-28T10:29:00Z',
+    prompt_version: 'rca_v1',
+    provider: 'mock',
+    model: 'mock-rca-1',
+    evidence_hash: 'f'.repeat(64),
+    evidence_chars: 1200,
+    evidence_truncated: false,
+    job_id: 11,
+    status: 'succeeded',
+    error: null,
+    steps: steps(5),
+    report: REPORT,
+    root_causes: [makeCause()],
+    ...overrides,
+  }
+}
+
+function makeAction(overrides: Partial<PendingAction> = {}): PendingAction {
+  return {
+    id: 21,
+    incident_id: 1,
+    investigation_id: 1,
+    type: 'work_note',
+    target_system: 'itsm',
+    payload: { text: 'OpsPilot AI analysis (draft)' },
+    status: 'draft',
+    created_by: 'opspilot-ai',
+    created_at: '2026-11-28T10:31:00Z',
+    updated_at: '2026-11-28T10:31:00Z',
+    approved_by: null,
+    approved_at: null,
+    rejected_by: null,
+    rejected_at: null,
+    rejection_note: null,
+    executed_by: null,
+    executed_at: null,
+    executor: null,
+    result: null,
+    error: null,
+    ...overrides,
+  }
+}
+
+const GROUP = {
+  id: 1,
+  incident_id: 1,
+  evidence_id: 'EV-GRP-1-3f2a9c01b4de',
+  template: 'Timeout calling card processor after <NUM>ms',
+  count: 120,
+  sample_evidence_ids: ['EV-LOG-3:52'],
+} as unknown as ErrorGroup
+
+/**
+ * A fake backend for incident 1. `investigations` is called for every GET of
+ * the list (so a test can change the answer over time); actions follow the
+ * calls made.
+ */
+function mockInvestigationBackend(options: {
+  investigations: () => Investigation[]
+  actions?: PendingAction[]
+  onRequest?: (path: string, init: RequestInit) => Response | undefined
+}) {
+  let actions = options.actions ?? []
+  return mockBackend((url, init) => {
+    const path = url.pathname
+    const custom = options.onRequest?.(path, init)
+    if (custom) return custom
+    if (path === '/api/incidents/1') return jsonResponse(makeIncident())
+    if (path === '/api/incidents/1/logs') return jsonResponse([makeLogFile()])
+    if (path === '/api/incidents/1/error-groups') return jsonResponse([GROUP])
+    if (path === '/api/incidents/1/audit') return jsonResponse([])
+    if (path === '/api/incidents/1/investigations') {
+      if (init.method === 'POST') return jsonResponse(options.investigations()[0], 202)
+      return jsonResponse(options.investigations())
+    }
+    if (path === '/api/incidents/1/actions') return jsonResponse(actions)
+    if (path === '/api/investigations/1/draft-actions') {
+      actions = [
+        makeAction(),
+        makeAction({
+          id: 22,
+          type: 'jira_defect',
+          target_system: 'jira',
+          payload: { summary: '[INC-10025] Connection pool too small', description: 'Details' },
+        }),
+      ]
+      return jsonResponse(actions, 201)
+    }
+    const match = /^\/api\/actions\/(\d+)(?:\/(approve|reject|execute))?$/.exec(path)
+    if (match) {
+      const id = Number(match[1])
+      const verb = match[2]
+      actions = actions.map((a) => {
+        if (a.id !== id) return a
+        if (verb === 'approve') return { ...a, status: 'approved', approved_by: 'local-engineer' }
+        if (verb === 'execute') {
+          return {
+            ...a,
+            status: 'executed',
+            result: { external_ref: `MOCK-WN-${id}`, message: 'Mock' },
+          }
+        }
+        if (verb === 'reject') return { ...a, status: 'rejected', rejected_by: 'local-engineer' }
+        const body = JSON.parse(String(init.body)) as { payload: Record<string, unknown> }
+        return { ...a, payload: body.payload }
+      })
+      return jsonResponse(actions.find((a) => a.id === id))
+    }
+    return jsonResponse({ detail: `Not mocked: ${path}` }, 404)
+  })
+}
+
+describe('Investigations tab', () => {
+  it('starts an investigation and follows its steps until the report is there', async () => {
+    let calls = 0
+    let started = false
+    const fetchMock = mockInvestigationBackend({
+      investigations: () => {
+        if (!started) return []
+        calls += 1
+        return calls <= 2
+          ? [
+              makeInvestigation({
+                status: 'running',
+                steps: steps(2),
+                report: null,
+                root_causes: [],
+              }),
+            ]
+          : [makeInvestigation()]
+      },
+      onRequest: (path, init) => {
+        if (path === '/api/incidents/1/investigations' && init.method === 'POST') started = true
+        return undefined
+      },
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    expect(await screen.findByText(/No investigations yet/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Investigate' }))
+
+    const progress = await screen.findByRole('list', { name: 'Investigation steps' })
+    expect(within(progress).getByText('Ask the AI model')).toBeInTheDocument()
+    expect(within(progress).getByText('(running)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Investigation running…' })).toBeDisabled()
+
+    // Polling picks up the finished investigation.
+    expect(
+      await screen.findByText('Card payments time out after the gateway deployment.', undefined, {
+        timeout: 4000,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      requestedUrls(fetchMock).filter((u) => u.endsWith('/investigations')).length,
+    ).toBeGreaterThan(2)
+  })
+
+  it('shows the report with evidence links, the model and unsupported claims', async () => {
+    mockInvestigationBackend({ investigations: () => [makeInvestigation()] })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const report = await screen.findByRole('article', { name: 'RCA report' })
+    expect(
+      within(report).getByText(/Model mock-rca-1 \(mock\) · prompt rca_v1/),
+    ).toBeInTheDocument()
+    expect(within(report).getByText(/3 of 4 valid \(75%\)/)).toBeInTheDocument()
+    expect(within(report).getByText(/1 claim without valid evidence/)).toBeInTheDocument()
+
+    // A log line opens the log viewer at that line.
+    const line = await within(report).findByRole('link', { name: 'pos-gateway.log:47' })
+    expect(line).toHaveAttribute('href', '/incidents/1?tab=logs&ev=EV-LOG-3%3A47')
+    // A group opens its first sample line.
+    const group = await within(report).findByRole('link', { name: /error group \(120×\)/ })
+    expect(group).toHaveAttribute('href', '/incidents/1?tab=logs&ev=EV-LOG-3%3A52')
+    // A marker opens the Timeline tab.
+    expect(within(report).getByRole('link', { name: 'marker 5' })).toHaveAttribute(
+      'href',
+      '/incidents/1?tab=timeline',
+    )
+    // The invalid ID is struck through with its reason, and the claim flagged.
+    expect(within(report).getByText("(doesn't exist)")).toBeInTheDocument()
+    expect(within(report).getAllByText('Unsupported')).toHaveLength(1)
+    expect(within(report).getByText('Suspected')).toBeInTheDocument()
+  })
+
+  it('confirms a cause only with a note', async () => {
+    let cause = makeCause()
+    const fetchMock = mockInvestigationBackend({
+      investigations: () => [makeInvestigation({ root_causes: [cause] })],
+      onRequest: (path, init) => {
+        if (path === '/api/root-causes/7/status' && init.method === 'PATCH') {
+          const body = JSON.parse(String(init.body)) as { status: 'confirmed'; note: string }
+          cause = makeCause({
+            status: body.status,
+            status_note: body.note,
+            status_changed_by: 'local-engineer',
+          })
+          return jsonResponse(cause)
+        }
+        return undefined
+      },
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const form = await screen.findByRole('form', {
+      name: 'Change the status of Connection pool too small',
+    })
+    await userEvent.selectOptions(within(form).getByLabelText('New status'), 'confirmed')
+    await userEvent.click(within(form).getByRole('button', { name: 'Change status' }))
+    expect(await within(form).findByText(/needs a note/)).toBeInTheDocument()
+    expect(sentBodies(fetchMock, 'PATCH')).toEqual([])
+
+    await userEvent.type(within(form).getByLabelText(/Note/), 'Pool size 10 confirmed in config.')
+    await userEvent.click(within(form).getByRole('button', { name: 'Change status' }))
+
+    await waitFor(() =>
+      expect(sentBodies(fetchMock, 'PATCH')).toEqual([
+        { status: 'confirmed', note: 'Pool size 10 confirmed in config.' },
+      ]),
+    )
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument()
+    expect(screen.getByText(/“Pool size 10 confirmed in config.”/)).toBeInTheDocument()
+  })
+
+  it('drafts, edits, approves and sends a work note', async () => {
+    const fetchMock = mockInvestigationBackend({ investigations: () => [makeInvestigation()] })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Draft a work note and a defect' }),
+    )
+    const note = await screen.findByRole('listitem', { name: 'Work note #21' })
+    expect(within(note).getByText('Draft')).toBeInTheDocument()
+    expect(screen.getByRole('listitem', { name: 'Jira defect #22' })).toBeInTheDocument()
+    // A draft can't be sent: there's no Send button until it's approved.
+    expect(within(note).queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()
+
+    await userEvent.click(within(note).getByRole('button', { name: 'Edit' }))
+    const text = within(note).getByLabelText('Work note')
+    await userEvent.clear(text)
+    await userEvent.type(text, 'Pool raised to 50.')
+    await userEvent.click(within(note).getByRole('button', { name: 'Save draft' }))
+    expect(await within(note).findByText('Pool raised to 50.')).toBeInTheDocument()
+
+    await userEvent.click(within(note).getByRole('button', { name: 'Approve' }))
+    await userEvent.click(await within(note).findByRole('button', { name: 'Send' }))
+    expect(await within(note).findByText('MOCK-WN-21')).toBeInTheDocument()
+
+    const posted = requestedUrls(fetchMock).filter((u) => u.startsWith('/api/actions/21'))
+    expect(posted).toEqual([
+      '/api/actions/21',
+      '/api/actions/21/approve',
+      '/api/actions/21/execute',
+    ])
+    expect(sentBodies(fetchMock, 'PATCH')).toEqual([{ payload: { text: 'Pool raised to 50.' } }])
+  })
+
+  it('rejects a draft with a note', async () => {
+    const fetchMock = mockInvestigationBackend({
+      investigations: () => [makeInvestigation()],
+      actions: [makeAction()],
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const note = await screen.findByRole('listitem', { name: 'Work note #21' })
+    await userEvent.click(within(note).getByRole('button', { name: 'Reject' }))
+    await userEvent.type(within(note).getByLabelText(/Why reject it/), 'Duplicate')
+    const form = within(note).getByRole('form', { name: 'Reject Work note #21' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Reject' }))
+
+    expect(await within(note).findByText('Rejected')).toBeInTheDocument()
+    expect(sentBodies(fetchMock, 'POST')).toContainEqual({ note: 'Duplicate' })
+  })
+
+  it('shows a failed investigation and retries it', async () => {
+    const fetchMock = mockInvestigationBackend({
+      investigations: () => [
+        makeInvestigation({
+          status: 'failed',
+          error: 'LLMRateLimited: rate limit reached',
+          steps: steps(2, 2),
+          report: null,
+          root_causes: [],
+        }),
+      ],
+      onRequest: (path) => (path === '/api/jobs/11/retry' ? jsonResponse({}, 202) : undefined),
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    expect(await screen.findByText(/The investigation failed: LLMRateLimited/)).toBeInTheDocument()
+    expect(screen.getByText('(failed)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => expect(requestedUrls(fetchMock)).toContain('/api/jobs/11/retry'))
+  })
+
+  it('lists earlier reports to compare', async () => {
+    mockInvestigationBackend({
+      investigations: () => [
+        makeInvestigation({ id: 2, model: 'gemini-flash', root_causes: [] }),
+        makeInvestigation({ id: 1 }),
+      ],
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const history = await screen.findByLabelText('Report history')
+    expect(await screen.findByRole('heading', { name: /Investigation #2/ })).toBeInTheDocument()
+    await userEvent.selectOptions(history, '1')
+    expect(await screen.findByRole('heading', { name: /Investigation #1/ })).toBeInTheDocument()
+  })
+})

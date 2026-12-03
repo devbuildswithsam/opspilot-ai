@@ -100,3 +100,58 @@ describe('AuditTimeline', () => {
     expect(screen.getByText('something.new')).toBeInTheDocument()
   })
 })
+
+describe('AuditTimeline with investigation events', () => {
+  it('labels investigations, root causes and actions', () => {
+    render(
+      <AuditTimeline
+        events={[
+          makeAuditEvent({
+            id: 10,
+            action: 'investigation.started',
+            entity_type: 'investigation',
+            entity_id: '4',
+            after: { incident_id: 1, prompt_version: 'rca_v1' },
+          }),
+          makeAuditEvent({
+            id: 11,
+            actor: 'opspilot-ai',
+            action: 'root_cause.created',
+            entity_type: 'root_cause',
+            entity_id: '7',
+            after: { incident_id: 1, title: 'Connection pool too small', status: 'suspected' },
+          }),
+          makeAuditEvent({
+            id: 12,
+            action: 'root_cause.status_changed',
+            entity_type: 'root_cause',
+            entity_id: '7',
+            before: { status: 'suspected', incident_id: 1 },
+            after: { status: 'confirmed', incident_id: 1 },
+            note: 'Pool size confirmed.',
+          }),
+          makeAuditEvent({
+            id: 13,
+            action: 'pending_action.executed',
+            entity_type: 'pending_action',
+            entity_id: '21',
+            before: { status: 'approved', type: 'work_note', incident_id: 1 },
+            after: {
+              status: 'executed',
+              type: 'work_note',
+              incident_id: 1,
+              result: { external_ref: 'MOCK-WN-21' },
+            },
+          }),
+        ]}
+      />,
+    )
+
+    expect(screen.getByText('Started AI investigation #4')).toBeInTheDocument()
+    expect(screen.getByText('AI suggested a cause: Connection pool too small')).toBeInTheDocument()
+    expect(screen.getByText('Root cause #7: Suspected → Confirmed')).toBeInTheDocument()
+    expect(screen.getByText('“Pool size confirmed.”')).toBeInTheDocument()
+    expect(screen.getByText('Sent work note #21')).toBeInTheDocument()
+    expect(screen.getByText('MOCK-WN-21')).toBeInTheDocument()
+  })
+})

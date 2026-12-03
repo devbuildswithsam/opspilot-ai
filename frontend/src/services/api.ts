@@ -13,6 +13,12 @@ import type {
   IncidentUpdate,
 } from '../types/incident'
 import type {
+  Investigation,
+  PendingAction,
+  RootCause,
+  RootCauseStatus,
+} from '../types/investigation'
+import type {
   EntryQuery,
   ErrorGroup,
   LogEntryPage,
@@ -248,4 +254,64 @@ export async function deleteMarker(incidentId: number, markerId: number): Promis
   const path = `/api/incidents/${incidentId}/markers/${markerId}`
   const response = await fetch(path, { method: 'DELETE', headers: { Accept: 'application/json' } })
   if (!response.ok) throw await toApiError(response, path)
+}
+
+// --- Investigations (P3) ------------------------------------------------------------
+
+export function fetchInvestigations(
+  incidentId: number,
+  signal?: AbortSignal,
+): Promise<Investigation[]> {
+  return getJson<Investigation[]>(`/api/incidents/${incidentId}/investigations`, signal)
+}
+
+/** Starts the AI analysis in the background (202). Poll the list to follow it. */
+export function startInvestigation(incidentId: number): Promise<Investigation> {
+  return sendJson<Investigation>('POST', `/api/incidents/${incidentId}/investigations`, {})
+}
+
+/** Queue a failed job again; it continues at the step that failed. */
+export function retryJob(jobId: number): Promise<unknown> {
+  return sendJson<unknown>('POST', `/api/jobs/${jobId}/retry`, {})
+}
+
+export function changeRootCauseStatus(
+  rootCauseId: number,
+  status: RootCauseStatus,
+  note: string | null,
+): Promise<RootCause> {
+  return sendJson<RootCause>('PATCH', `/api/root-causes/${rootCauseId}/status`, { status, note })
+}
+
+// --- Pending actions (nothing is sent without approval) ------------------------------------
+
+export function fetchActions(incidentId: number, signal?: AbortSignal): Promise<PendingAction[]> {
+  return getJson<PendingAction[]>(`/api/incidents/${incidentId}/actions`, signal)
+}
+
+export function draftActions(investigationId: number): Promise<PendingAction[]> {
+  return sendJson<PendingAction[]>(
+    'POST',
+    `/api/investigations/${investigationId}/draft-actions`,
+    {},
+  )
+}
+
+export function editAction(
+  actionId: number,
+  payload: Record<string, unknown>,
+): Promise<PendingAction> {
+  return sendJson<PendingAction>('PATCH', `/api/actions/${actionId}`, { payload })
+}
+
+export function approveAction(actionId: number): Promise<PendingAction> {
+  return sendJson<PendingAction>('POST', `/api/actions/${actionId}/approve`, {})
+}
+
+export function rejectAction(actionId: number, note: string | null): Promise<PendingAction> {
+  return sendJson<PendingAction>('POST', `/api/actions/${actionId}/reject`, { note })
+}
+
+export function executeAction(actionId: number): Promise<PendingAction> {
+  return sendJson<PendingAction>('POST', `/api/actions/${actionId}/execute`, {})
 }

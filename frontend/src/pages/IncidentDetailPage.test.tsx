@@ -87,7 +87,7 @@ describe('IncidentDetailPage', () => {
 
     await userEvent.keyboard('{ArrowRight}')
     expect(screen.getByRole('tab', { name: 'Investigations' })).toHaveFocus()
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('phase 3')
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Investigate')
   })
 
   it('opens the tab named in the URL', async () => {
@@ -96,7 +96,7 @@ describe('IncidentDetailPage', () => {
 
     const tab = await screen.findByRole('tab', { name: 'Investigations' })
     expect(tab).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('phase 3')
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Investigate')
   })
 
   it('links to the edit form', async () => {

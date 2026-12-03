@@ -92,3 +92,31 @@ def test_history_without_related_records_is_unchanged(api):  # noqa: F811
 
 def test_history_of_unknown_incident_is_404(api):  # noqa: F811
     assert api.get("/api/incidents/999999/audit").status_code == 404
+
+
+def test_history_includes_investigations_root_causes_and_actions(api):  # noqa: F811
+    """P3 records (OPS-32): the investigation, the AI's cause and its status, actions."""
+    incident_id = create_incident(api)
+    upload(api, incident_id, "checkout.log", LOG)
+    other = create_incident(api, "Other incident")
+    api.post(f"/api/incidents/{other}/investigations")
+
+    investigation = api.post(f"/api/incidents/{incident_id}/investigations").json()
+    [cause] = investigation["root_causes"]
+    api.patch(
+        f"/api/root-causes/{cause['id']}/status", json={"status": "confirmed", "note": "Seen."}
+    )
+    [note, _defect] = api.post(f"/api/investigations/{investigation['id']}/draft-actions").json()
+    api.post(f"/api/actions/{note['id']}/approve")
+
+    actions = [e["action"] for e in history(api, incident_id)]
+
+    for expected in (
+        "investigation.started",
+        "root_cause.created",
+        "root_cause.status_changed",
+        "pending_action.drafted",
+        "pending_action.approved",
+    ):
+        assert expected in actions
+    assert actions.count("investigation.started") == 1  # not the other incident's

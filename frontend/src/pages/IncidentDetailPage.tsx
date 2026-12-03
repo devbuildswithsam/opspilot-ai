@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 
 import { AuditTimeline } from '../components/AuditTimeline'
 import { PriorityBadge, StatusBadge } from '../components/IncidentBadges'
+import { InvestigationsTab } from '../components/investigations/InvestigationsTab'
 import { LoadError } from '../components/LoadError'
 import { LogsTab } from '../components/logs/LogsTab'
 import { TimelineTab } from '../components/timeline/TimelineTab'
@@ -67,9 +68,7 @@ function IncidentDetail({ id }: { id: number }) {
         {tab === 'overview' && <Overview incident={data} />}
         {tab === 'logs' && <LogsTab incidentId={id} />}
         {tab === 'timeline' && <TimelineTab incidentId={id} />}
-        {tab === 'investigations' && (
-          <p className="muted">AI-assisted investigations arrive in phase 3 (P3).</p>
-        )}
+        {tab === 'investigations' && <InvestigationsTab incidentId={id} />}
       </div>
     </section>
   )
