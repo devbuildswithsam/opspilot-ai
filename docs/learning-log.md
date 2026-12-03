@@ -251,3 +251,52 @@ types. CI runs all three.
 and the ESLint TypeScript plugin doesn't support TS 7 yet. When a planned tool
 doesn't fit, record why in a decision note:
 [0002: oxlint instead of ESLint](decisions/0002-oxlint-instead-of-eslint.md).
+---
+
+## OPS-7: Docker Compose for the whole app (2026-12-03)
+
+**Image vs container:** an *image* is a packaged, read-only snapshot (OS
+files, Python, our code). A *container* is a running instance of an image.
+`docker compose up --build` builds the images, then starts one container per
+service.
+
+**Dockerfile layers and caching:** each instruction creates a layer, and
+Docker reuses unchanged layers. That's why we `COPY` the dependency files
+(`uv.lock`, `package-lock.json`) and install them *before* copying the code.
+A code change then rebuilds in seconds instead of reinstalling everything.
+
+**Multi-stage build (frontend):** stage 1 (Node) builds the site, and stage 2
+(nginx) copies only the finished `dist/` files. Node, `node_modules` and the
+source code never reach the final image, so it stays small.
+
+**`.dockerignore`:** like `.gitignore`, but for the build context. It keeps
+`.venv`, `node_modules`, tests and `.env` out of images.
+
+**Compose networking:** services reach each other by **service name**.
+Inside Docker, the backend connects to `db:5432` and nginx forwards to
+`backend:8000`. `127.0.0.1` inside a container means *that container
+itself*, which is why we don't pass the developer's `DATABASE_URL` into the
+backend container.
+
+**Healthchecks + `depends_on: service_healthy`:** start order isn't enough
+("started" isn't "ready"). The backend waits for Postgres to be *healthy*, and
+nginx waits for the backend. `docker compose up --wait` waits for all of
+them.
+
+**Entrypoint script:** the backend container runs `alembic upgrade head`
+before starting the API, so the database schema is always current. `exec`
+hands control to uvicorn, so `docker compose stop` shuts it down cleanly.
+
+**Non-root user:** the backend runs as `opspilot` (uid 10001), not root, so
+a bug in the app can't modify the container system.
+
+**Line endings matter in containers:** a shell script with Windows CRLF line
+endings fails in Linux (`/bin/sh^M: not found`). `.gitattributes` (OPS-2)
+forces LF, and we checked the bytes before building.
+
+**Testing the "clean clone" promise:** we cloned the branch into an empty
+temporary folder, copied `.env.example`, and ran `docker compose up --build`.
+That catches files that exist only on your machine. CI's `compose` job
+repeats this on every PR.
+
+**Decision note:** [0003: nginx serves the frontend](decisions/0003-nginx-serves-frontend-in-docker.md).

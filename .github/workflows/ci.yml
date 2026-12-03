@@ -110,3 +110,35 @@ jobs:
 
       - name: Type check + build
         run: npm run build
+
+  # End-to-end smoke test of the self-hosting promise: a clean checkout,
+  # .env copied from .env.example, then `docker compose up --build`.
+  compose:
+    name: compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Create .env from the example
+        run: cp .env.example .env
+
+      - name: Build and start all services (wait until healthy)
+        run: docker compose up --build --detach --wait --wait-timeout 300
+
+      - name: Status page and API work through the frontend
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/health | tee health.json
+          echo
+          grep -q '"status":"ok"' health.json
+          grep -q '"database":"ok"' health.json
+          curl --fail --silent http://127.0.0.1:8080/ | grep -q '<title>OpsPilot AI</title>'
+
+      - name: Show logs (only if something failed)
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop and remove everything
+        if: always()
+        run: docker compose down --volumes

@@ -14,8 +14,9 @@ Engineers stay in control. The AI can only *suggest* root causes (status
 **Suspected**). Only an engineer can confirm or reject a root cause, and
 nothing is written to an external system without an approved action.
 
-> **Status:** early development. Phase **P0 – Foundation** is in progress.
-> Nothing runs yet. Setup instructions will be added as each part is built.
+> **Status:** early development. Phase **P0 – Foundation** is complete: the
+> app runs with one command and shows backend and database health. Incident
+> management (P1) is next.
 
 ## Planned features (Milestone 1)
 
@@ -33,21 +34,46 @@ nothing is written to an external system without an approved action.
 |----------|-----------------------------------------------------------------|
 | Backend  | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, Pydantic, `uv`     |
 | Database | PostgreSQL 16 with pgvector                                     |
-| Frontend | React, Vite, TypeScript                                         |
+| Frontend | React, Vite, TypeScript (served by nginx in Docker)             |
 | Runtime  | Docker Compose                                                  |
 | CI       | GitHub Actions                                                  |
 | LLM      | Configurable OpenAI-compatible providers, optional local Ollama |
 
 ## Quick start
 
-Coming in P0. The target is:
+You only need [Docker](https://docs.docker.com/get-docker/) (Docker Desktop
+on Windows or macOS).
 
 ```bash
 git clone https://github.com/devbuildswithsam/opspilot-ai.git
 cd opspilot-ai
-cp .env.example .env
+cp .env.example .env          # PowerShell: Copy-Item .env.example .env
 docker compose up --build
 ```
+
+The first build takes a couple of minutes. Then open:
+
+| What | URL |
+|---|---|
+| **OpsPilot AI** (status page) | <http://localhost:8080> |
+| API health | <http://localhost:8080/api/health> |
+| API docs (Swagger) | <http://localhost:8000/docs> |
+
+What happens: Postgres starts, and the backend waits until it's healthy,
+applies database migrations and starts the API. Then nginx serves the
+frontend and forwards `/api` to the backend.
+
+```bash
+docker compose up --build -d   # run in the background
+docker compose ps              # status of each service
+docker compose logs -f backend # follow logs
+docker compose down            # stop (data is kept)
+docker compose down -v         # stop and delete all data
+```
+
+Settings live in `.env` (see the comments in `.env.example`). Empty values use
+local-development defaults. All ports are bound to `127.0.0.1`, so they're only
+reachable from your machine.
 
 The app is designed to run fully locally with mock integrations and synthetic
 data. No paid services are required.

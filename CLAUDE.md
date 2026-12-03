@@ -112,4 +112,5 @@ Statuses are **To Do → In Progress → Done** (no In Review / Dev Complete).
 - When starting a server for a check, stop it afterwards and confirm the port is free
   (match the process command line on `app.main:app --port <port>`).
 - Frontend: `cd frontend` → `npm install` · `npm run dev` · `npm test` · `npm run lint` · `npm run format:check` · `npm run build`
-- Everything: `docker compose up --build`
+- Everything: `docker compose up --build` → <http://localhost:8080> (API docs on :8000/docs).
+  Stop the dev `db` container first if it's running (same ports).
