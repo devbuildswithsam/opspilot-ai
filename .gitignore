@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------
+# Secrets: never commit real environment files.
+# Only .env.example (keys, no values) is tracked.
+# ---------------------------------------------------------------
+.env
+.env.*
+!.env.example
+
+# ---------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+
+# ---------------------------------------------------------------
+# Node / frontend
+# ---------------------------------------------------------------
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# ---------------------------------------------------------------
+# App data: user uploads and local runtime files
+# ---------------------------------------------------------------
+uploads/
+*.log
+
+# ---------------------------------------------------------------
+# Editors and OS
+# ---------------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Claude Code local settings (personal, may hold machine-specific values)
+.claude/settings.local.json
