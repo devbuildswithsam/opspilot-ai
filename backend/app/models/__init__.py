@@ -13,6 +13,7 @@ from app.models.incident import (
     IncidentPriority,
     IncidentStatus,
 )
+from app.models.job import Job, JobStatus, JobStep, StepStatus
 from app.models.llm_call import LlmCall, LlmCallStatus
 from app.models.log_entry import LogEntry, LogLevel
 from app.models.log_file import LogFile, LogFileStatus
@@ -26,6 +27,9 @@ __all__ = [
     "IncidentEnvironment",
     "IncidentPriority",
     "IncidentStatus",
+    "Job",
+    "JobStatus",
+    "JobStep",
     "LlmCall",
     "LlmCallStatus",
     "LogEntry",
@@ -33,5 +37,6 @@ __all__ = [
     "LogFileStatus",
     "LogLevel",
     "MarkerKind",
+    "StepStatus",
     "TimelineMarker",
 ]

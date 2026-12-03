@@ -11,7 +11,7 @@ from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, Integer, Numeric, String, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -54,10 +54,12 @@ class LlmCall(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=1)
     # From the LLM_PRICES setting; None when the model has no price there.
     estimated_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
-    # What the call was for. Plain numbers for now: the investigations and
-    # jobs tables arrive in OPS-27 / OPS-28, which add the foreign keys.
+    # What the call was for. The investigations table arrives in OPS-28,
+    # which adds that foreign key. Deleting a job keeps its calls' records.
     investigation_id: Mapped[int | None] = mapped_column(Integer, index=True)
-    job_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    job_id: Mapped[int | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL"), index=True
+    )
 
     def __repr__(self) -> str:
         return f"<LlmCall {self.id} {self.provider}/{self.model} {self.status}>"

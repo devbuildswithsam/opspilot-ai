@@ -39,6 +39,7 @@ export function LogFileList(props: {
               <tr key={file.id} className={selected ? 'row--selected' : undefined}>
                 <td>
                   <strong>{file.original_name}</strong>
+                  {file.status === 'uploaded' && <p className="muted">Parsing…</p>}
                   {file.status === 'failed' && (
                     <p className="form-error">Could not be parsed: {file.parse_error}</p>
                   )}

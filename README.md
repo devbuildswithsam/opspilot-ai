@@ -112,7 +112,13 @@ cd backend
 uv sync                                   # create .venv and install dependencies
 uv run alembic upgrade head               # create/update the database schema
 uv run uvicorn app.main:app --reload      # start the API on http://127.0.0.1:8000
+uv run python -m app.jobs.worker          # in a second terminal: runs background jobs
 ```
+
+The **worker** runs background jobs: log parsing and, from P3, AI
+investigations. Without it, uploaded files stay "uploaded" (not parsed). Docker
+Compose starts it as the `worker` service. See
+[ADR 0009](docs/decisions/0009-postgres-backed-background-jobs.md).
 
 - Health check: <http://127.0.0.1:8000/api/health> returns
   `{"status": "ok", "version": "0.1.0", "database": "ok"}`. If the database is
@@ -169,7 +175,8 @@ Files are stored under generated names in `UPLOAD_DIR`
 choose where a file is written. See
 [ADR 0007](docs/decisions/0007-python-multipart-for-uploads.md).
 
-Right after the upload, the file is **parsed** into the `log_entries` table: one
+After the upload, a background job (run by the worker) **parses** the file into
+the `log_entries` table: one
 row per log event, in the same shape for every format (timestamp, level, service,
 host, logger, message, trace/request/transaction IDs, stack trace, other fields).
 Each entry keeps its file and line numbers (`line_no` to `end_line_no`, which
@@ -183,11 +190,31 @@ lines. The format is detected from the first 50 lines:
 | `text` | `<time> <LEVEL> [thread] logger [context] - message` | `sample_data/logs/INC-10025/payment-gateway.log` |
 | `raw` | anything else (one entry per line) | |
 
-The upload response then shows `"status": "parsed"`, the `format` and the
-`entry_count`. If parsing fails, the file is kept with `"status": "failed"` and a
-`parse_error`. Parsers live in `backend/app/preprocessing/parsers/`; to add a
+The upload answers at once with `"status": "uploaded"`. When the worker has
+parsed the file, the file list shows `"status": "parsed"`, the `format` and the
+`entry_count`; the Logs tab checks every second until then. If parsing fails,
+the file is kept with `"status": "failed"` and a `parse_error`. Parsers live in `backend/app/preprocessing/parsers/`; to add a
 format, subclass `LogParser` and register it in `detect.py`. The `raw` column
 (the original text) stays in our database and is never sent to an LLM.
+
+### Background jobs
+
+Slow work runs as a **job**: a row in the `jobs` table with one `job_steps` row
+per step. The worker (`python -m app.jobs.worker`) claims queued jobs with
+`SELECT … FOR UPDATE SKIP LOCKED`, so several workers never take the same one.
+It runs each step and records its progress.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/jobs/{id}` | Status, attempts, error and every step (status, start/finish, message). Poll it while the job runs |
+| `GET /api/jobs?incident_id=&limit=` | Recent jobs, newest first |
+| `POST /api/jobs/{id}/retry` | Queue a **failed** job again (202). It continues at the failed step; earlier steps keep their results. 409 if the job didn't fail |
+
+- **Interrupted jobs:** when a worker starts, jobs left "running" with no progress for `JOB_STALE_SECONDS` (default 600) were interrupted by a crash or restart. They're marked failed, so they can be retried.
+- **Try it:**
+  - `uv run python -m app.scripts.demo_job --seconds 5 --fail-at work` queues a slow three-step job whose "work" step fails the first time.
+  - Watch it with `GET /api/jobs/<id>`, then retry it.
+- **Tests:** they run jobs **inline** (`JOB_EXECUTION=inline`, set in `tests/conftest.py`), so no worker is needed.
 
 ### Error groups
 

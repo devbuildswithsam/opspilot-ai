@@ -39,6 +39,10 @@ def _test_database_url() -> URL:
 
 TEST_DATABASE_URL = _test_database_url()
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL.render_as_string(hide_password=False)
+# Background jobs (log parsing, investigations) run at once, inside the
+# request, so tests see their results without a worker process. Tests of the
+# worker itself switch this back to "worker".
+os.environ["JOB_EXECUTION"] = "inline"
 # Forget anything created with the old settings.
 get_settings.cache_clear()
 get_engine.cache_clear()

@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   fetchErrorGroups,
@@ -26,11 +26,41 @@ export const logKeys = {
   timeline: (incidentId: number) => ['incidents', 'logs', incidentId, 'timeline'] as const,
 }
 
+/** While a file waits for the worker to parse it, check the list this often (ms). */
+export const PARSING_POLL_MS = 1000
+
+/**
+ * The incident's log files. Parsing runs in the background worker (OPS-27),
+ * so while a file is still "uploaded" the list is loaded again every second.
+ * When a file finishes, everything built from the entries (error groups,
+ * timeline, facets, entries) and the History are loaded again too.
+ */
 export function useLogFiles(incidentId: number) {
-  return useQuery({
+  const queryClient = useQueryClient()
+  const files = useQuery({
     queryKey: logKeys.files(incidentId),
     queryFn: ({ signal }) => fetchLogFiles(incidentId, signal),
+    refetchInterval: (query) =>
+      query.state.data?.some((file) => file.status === 'uploaded') ? PARSING_POLL_MS : false,
   })
+
+  // IDs of the files that were still waiting the last time we looked.
+  const waiting = useRef<Set<number> | null>(null)
+  useEffect(() => {
+    if (!files.data) return
+    const now = new Set(files.data.filter((f) => f.status === 'uploaded').map((f) => f.id))
+    const before = waiting.current
+    waiting.current = now
+    if (before && [...before].some((id) => !now.has(id))) {
+      void queryClient.invalidateQueries({
+        queryKey: logKeys.all(incidentId),
+        predicate: (query) => query.queryKey[3] !== 'files', // the list is already fresh
+      })
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.audit(incidentId) })
+    }
+  }, [files.data, incidentId, queryClient])
+
+  return files
 }
 
 export function useLogFacets(incidentId: number) {

@@ -80,6 +80,10 @@ export function LogsTab({ incidentId }: { incidentId: number }) {
               <div role="alert" className="panel panel--error">
                 Log file {view.fileId} is not part of this incident.
               </div>
+            ) : selected?.status === 'uploaded' ? (
+              <p role="status" className="muted">
+                Parsing {selected.original_name}… Its entries appear here when it’s done.
+              </p>
             ) : selected !== null ? (
               <LogEntryViewer
                 key={selected.id}
