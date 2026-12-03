@@ -429,3 +429,33 @@ and the rule correctly refused it. Tests now use fixed dates in the past.
 so the manual end-to-end check ran against a throwaway database
 (`CREATE DATABASE opspilot_smoke` → migrate → server on :8001 → calls →
 `DROP DATABASE`), never against dev.
+
+## OPS-13: Synthetic sample incidents and seed command (2026-12-03)
+
+**Idempotent:** running a command once or many times gives the same result.
+The seed looks up which `INC-` codes already exist and skips them, never
+overwriting, so a second run prints `created 0, skipped 15`.
+
+**Validate first, then write:** the JSON file is checked by Pydantic
+(`SampleIncidentFile`) before the database is touched. It catches duplicate
+codes, a Resolved incident without `resolved_at`, unknown priorities, and so
+on. One mistake means nothing is loaded and you get a clear error.
+
+**Sequences don't follow your inserts:** inserting rows with explicit codes
+(INC-10001 … INC-10025) doesn't move the counter. Without a fix, the next API
+create would try INC-10001 again and fail on the unique constraint. After
+seeding, `setval()` moves the counter past the highest existing code, so the
+next new incident is INC-10026. Sequences also ignore rollbacks, which is why
+tests only assert "higher than 10025".
+
+**Seeds are audited too:** every seeded incident has an `incident.created`
+event with actor `seed`, so the audit history starts at the beginning.
+
+**One path for local and Docker:**
+- The `SAMPLE_DATA_DIR` default points to `<repo>/sample_data` from a checkout,
+  and to `/sample_data` inside the container (same `parents[3]` rule).
+- docker-compose mounts the folder there read-only.
+- CI's `compose` job runs the seed twice and checks that the API lists 15.
+
+**Safety:** the command refuses to run with `APP_ENV=production` unless you
+pass `--allow-production`.

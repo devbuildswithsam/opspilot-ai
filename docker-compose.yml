@@ -48,6 +48,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opspilot}
       POSTGRES_DB: ${POSTGRES_DB:-opspilot}
       AUDIT_DEFAULT_ACTOR: ${AUDIT_DEFAULT_ACTOR:-local-engineer}
+      SAMPLE_DATA_DIR: /sample_data
+    volumes:
+      # Synthetic sample data, read-only, for:
+      #   docker compose exec backend python -m app.scripts.seed
+      - ./sample_data:/sample_data:ro
     depends_on:
       db:
         condition: service_healthy # start only once Postgres accepts connections
