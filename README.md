@@ -187,6 +187,42 @@ The upload response then shows `"status": "parsed"`, the `format` and the
 format, subclass `LogParser` and register it in `detect.py`. The `raw` column
 (the original text) stays in our database and is never sent to an LLM.
 
+### Redaction (personal data and secrets)
+
+Before any log or document text goes to an LLM or embedding provider (from P3), it
+passes through `backend/app/preprocessing/redaction.py`. It replaces values with
+placeholders:
+
+| Kind | Example | Becomes |
+|---|---|---|
+| Email | `li.gupta9@example.com` | `<EMAIL_1>` |
+| Phone | `+1-555-0146` | `<PHONE_1>` |
+| Card number (Luhn-checked) | `4111111111111111` | `<CARD_1>` |
+| JWT | `eyJhbGciOi...` | `<JWT_1>` |
+| API key / bearer token | `tok_fake_64a0...`, `Bearer abc123...` | `<TOKEN_1>` |
+| Secret in `key=value` or a flag | `password=hunter2`, `--upload-token x` | `password=<SECRET_1>` |
+| IPv4 address (only if enabled) | `203.0.113.150` | `<IP_1>` |
+
+One `Redactor` gives the same value the same placeholder every time, so the AI can
+follow "customer `<EMAIL_1>`" through an incident without seeing who it is.
+Timestamps, order ids, UUIDs, trace ids and amounts are left alone (the tests
+check many look-alikes).
+
+```python
+from app.preprocessing.redaction import Redactor
+
+redactor = Redactor.from_settings()   # one per investigation
+result = redactor.redact("to=li.gupta9@example.com card=4111111111111111")
+result.text    # 'to=<EMAIL_1> card=<CARD_1>'
+result.counts  # {'email': 1, 'card': 1}
+```
+
+Redaction can't be turned off. Two settings adjust it (see `.env.example`):
+`REDACTION_REDACT_IPS=true` also replaces IPv4 addresses (off by default, because IPs
+are often the evidence), and `REDACTION_CUSTOM_RULES` adds your own patterns as JSON,
+for example `[{"name": "EMPLOYEE_ID", "pattern": "\\bEMP-\\d{6}\\b"}]`. An invalid
+pattern stops the app at startup with a clear error.
+
 Tests:
 
 ```powershell
