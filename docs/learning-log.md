@@ -32,3 +32,32 @@ use the project's own repo, and the outer repo simply sees an untracked folder.
 **MIT licence:** a permissive open-source licence. Anyone may use, change and
 redistribute the code as long as they keep the copyright notice. It also says
 the software comes with no warranty.
+
+---
+
+## OPS-3: Team-style Git workflow (2026-12-03)
+
+**Branch:** a separate line of work. You change files on
+`chore/OPS-3-git-workflow` while `main` stays untouched, until the PR merges.
+
+**Pull request (PR):** a request to merge a branch into `main`. GitHub shows
+the diff, runs checks (CI, from OPS-8), and keeps the discussion. It's the
+single gate every change passes through.
+
+**Squash merge:** all commits on the branch are combined into one commit on
+`main`. One story becomes one commit, so the history stays readable.
+
+**Linear history:** `main` is a straight line of commits with no "merge
+bubbles". Squash merging gives us this automatically.
+
+**Branch protection:** rules GitHub enforces on `main`. Ours: PR required (admins
+included, so the owner can't skip it either), linear history, no force-push, no
+deletion. A rule written only in a doc can be forgotten. A rule GitHub enforces
+can't.
+
+**Conventional Commits:** `type(scope): summary`, e.g.
+`feat(OPS-4): add health endpoint`. The type says *what kind* of change it is,
+and the scope links it to the Jira story.
+
+**PowerShell vs Bash:** Windows PowerShell 5.1 doesn't support `&&`. Run the
+commands on separate lines, or separate them with `;`.

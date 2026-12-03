@@ -30,6 +30,8 @@ with engineers always in control.
 
 ## Git workflow (team style)
 
+Full guide for humans: `docs/git-workflow.md`.
+
 - `main` is protected. **Never commit or push to `main` directly** (OPS-2, the initial commit, is the only exception).
 - One branch per story: `feature/OPS-<n>-short-name` (also `fix/`, `chore/`, `docs/`).
 - Conventional Commits with the Jira key: `feat(OPS-4): add health endpoint`.
@@ -48,9 +50,10 @@ with engineers always in control.
 
 ## Jira workflow
 
-- Starting a story: move it to **In Progress**.
-- PR opened: move it to **In Review**.
-- PR merged: move it to **Dev Complete** and add a comment in this format:
+Statuses are **To Do → In Progress → Done** (no In Review / Dev Complete).
+
+- Starting a story: move it to **In Progress**. It stays there while its PR is open.
+- PR merged: move it to **Done** and add a comment in this format:
 
   **What we did** – bullet list of the actual changes (files, endpoints, tables, commands).
 
