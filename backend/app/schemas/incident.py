@@ -12,7 +12,7 @@ external_ref, created_at can never be set by a client).
 """
 
 from datetime import datetime
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -135,3 +135,54 @@ class IncidentRead(BaseModel):
     resolved_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+# --- Listing ---------------------------------------------------------------
+
+# Columns the list can be sorted by. "-" in front means newest/highest first.
+# Only these exact values are accepted, so user input never reaches SQL as-is.
+IncidentSort = Literal[
+    "created_at",
+    "-created_at",
+    "updated_at",
+    "-updated_at",
+    "started_at",
+    "-started_at",
+    "priority",
+    "-priority",
+    "status",
+    "-status",
+    "title",
+    "-title",
+]
+
+MAX_PAGE_SIZE = 100
+
+
+class IncidentListParams(BaseModel):
+    """Query parameters of GET /api/incidents.
+
+    Example: /api/incidents?q=timeout&status=New&status=On Hold&page=2&sort=-priority
+    Repeating a filter means "any of these" (status is New OR On Hold).
+    """
+
+    # Unknown query parameters (typos like ?stauts=New) are errors, not ignored.
+    model_config = ConfigDict(extra="forbid")
+
+    q: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=200)] = Field(
+        default=None, description="Search text: title, description or INC- code"
+    )
+    status: list[IncidentStatus] = []
+    priority: list[IncidentPriority] = []
+    category: list[IncidentCategory] = []
+    environment: list[IncidentEnvironment] = []
+    page: int = Field(default=1, ge=1, le=10_000)
+    page_size: int = Field(default=20, ge=1, le=MAX_PAGE_SIZE)
+    sort: IncidentSort = "-created_at"
+
+
+class IncidentListResponse(BaseModel):
+    items: list[IncidentRead]
+    total: int  # matching incidents across all pages
+    page: int
+    page_size: int

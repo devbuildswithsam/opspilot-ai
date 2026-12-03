@@ -109,6 +109,21 @@ uv run uvicorn app.main:app --reload      # start the API on http://127.0.0.1:80
   everything with `docker compose down -v`.
 - Database migrations: see [`backend/alembic/README`](backend/alembic/README).
 
+### Incident API
+
+Try every endpoint in the browser at <http://127.0.0.1:8000/docs> ("Try it out").
+
+| Method and path | What it does |
+|---|---|
+| `POST /api/incidents` | Create an incident (starts as **New**, gets the next `INC-` code) → 201 |
+| `GET /api/incidents` | List: `q` (search title, description, code), `status`, `priority`, `category`, `environment` (repeat a filter for "any of"), `page`, `page_size` (max 100), `sort` (e.g. `-created_at`, `priority`) |
+| `GET /api/incidents/{id}` | One incident, or 404 |
+| `PATCH /api/incidents/{id}` | Change only the fields sent. Resolved/Closed fills `resolved_at`; reopening clears it |
+| `GET /api/incidents/{id}/audit` | The incident's history (created, updated, status_changed), oldest first |
+
+Errors: 404 → `{"detail": "Incident 99 not found"}`. 422 → `{"detail": [{"loc", "msg", "type", "input"}]}`,
+the same shape for Pydantic validation and for business rules (e.g. `resolved_at` before `started_at`).
+
 Tests:
 
 ```powershell
