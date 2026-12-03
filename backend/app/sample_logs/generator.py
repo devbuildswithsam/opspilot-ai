@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from app.schemas.sample_data import SampleIncident
 
 DEFAULT_SEED = 42
+# With stop_after_detection: logs end this long after the incident was detected.
+COLLECTED_AFTER = timedelta(minutes=30)
 
 LogFormat = Literal["jsonl", "text", "syslog"]
 Level = Literal["DEBUG", "INFO", "WARN", "ERROR", "FATAL"]
@@ -552,8 +554,15 @@ def generate_logs(
     incidents: Sequence[SampleIncident],
     scenarios: dict[str, Scenario],
     seed: int = DEFAULT_SEED,
+    *,
+    stop_after_detection: bool = False,
 ) -> GeneratedLogs:
-    """Build every incident's log files and the manifest, in memory."""
+    """Build every incident's log files and the manifest, in memory.
+
+    `stop_after_detection=True` ends the logs 30 minutes after the incident
+    was detected, as if they were collected while it was still open. The
+    evaluation scenarios use it, so their logs don't give away the fix.
+    """
     files: dict[str, str] = {}
     manifest_incidents: dict[str, object] = {}
 
@@ -562,6 +571,8 @@ def generate_logs(
         if scenario is None:
             raise ValueError(f"No log scenario for {incident.external_ref} (see scenarios.py)")
         start, first, last = window(incident)
+        if stop_after_detection:
+            last = min(last, max(incident.detected_at or start, start) + COLLECTED_AFTER)
         builder = LogBuilder(scenario, start, seed)
         scenario.plant(builder)
         builder.add_noise(first, last)
@@ -569,6 +580,8 @@ def generate_logs(
         file_entries = []
         for spec in scenario.files:
             events = sorted(builder.events[spec.name], key=lambda event: event.time)
+            if stop_after_detection:
+                events = [event for event in events if event.time <= last]
             lines: list[str] = []
             key_lines: list[int] = []
             for event in events:

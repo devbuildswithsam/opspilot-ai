@@ -1,0 +1,26 @@
+# Ground truth for this evaluation scenario (OPS-34). Written by hand; fictional.
+# Format: docs/evaluation.md
+failure_type: expired_certificate
+root_cause: The internal API gateway's TLS certificate expired at midnight because its renewal job had
+  been disabled.
+acceptable_wordings:
+- The gateway's TLS certificate was not renewed and expired
+- Certificate expiry on gw.internal.abc-tech.example
+match_terms:
+- - certificate
+  - cert
+  - tls
+- - expired
+  - expiry
+  - expire
+  - renew
+key_evidence:
+- file: ops-cron-01-syslog.log
+  contains: cert-renew-internal is disabled
+  why: the renewal job was switched off
+- file: api-gateway.log
+  contains: expires in 30 minutes
+  why: the warning before expiry
+- file: api-gateway.log
+  contains: certificate expired
+  why: TLS handshakes fail after midnight

@@ -469,6 +469,16 @@ draft ──► approved ──► executed
 
 Both writes are audited (`report_feedback.created`, `validated_resolution.saved`) and appear in the History.
 
+### Evaluation scenarios
+
+[`evaluation/scenarios/`](evaluation/scenarios/) holds 16 synthetic incidents with a **known, planted root cause**: disk full, OOM, pool exhaustion, expired certificate, token expiry, queue backlog, DNS, rate limit, date-format change, bad releases, and two deliberately unclear cases. Each has a symptoms-only `incident.json`, generated `logs/` and a hand-written `ground_truth.yaml` (the answer key and a scoring rubric). Details: [docs/evaluation.md](docs/evaluation.md).
+
+```powershell
+cd backend
+uv run python -m app.scripts.generate_eval_logs    # regenerate the scenario logs
+uv run pytest tests/test_evaluation_scenarios.py   # load, validate, and resolve key evidence
+```
+
 Tests:
 
 ```powershell
@@ -561,6 +571,7 @@ Settings are read from environment variables or a `.env` file (see
 - [Product specification (v2.0)](docs/spec/opspilot-spec-v2.md): vision,
   requirements, architecture and roadmap
 - [Decision notes](docs/decisions/): why each major technology was chosen
+- [AI evaluation scenarios](docs/evaluation.md): the answer-key format and rubric
 - [Learning log](docs/learning-log.md): what was learned while building
 
 ## Contributing

@@ -88,6 +88,11 @@ class Settings(BaseSettings):
     # docker-compose.yml mounts the folder at /sample_data.
     sample_data_dir: Path = Path(__file__).resolve().parents[3] / "sample_data"
 
+    # --- Evaluation (OPS-34) ------------------------------------------------
+    # Folder with the evaluation set (evaluation/ in the repo root); the
+    # scenarios are in its scenarios/ subfolder.
+    evaluation_dir: Path = Path(__file__).resolve().parents[3] / "evaluation"
+
     # --- Log uploads -------------------------------------------------------
     # Folder for uploaded log files, one subfolder per incident. Default: the
     # repo's uploads/ (git-ignored). docker-compose.yml uses a volume instead.
