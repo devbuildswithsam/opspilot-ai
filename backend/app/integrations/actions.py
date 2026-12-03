@@ -1,0 +1,100 @@
+"""Executing approved actions in outside systems (OPS-31).
+
+The rule: an external write happens **only** for an approved pending action.
+
+It is enforced by types, not just by an `if`:
+
+- an ActionExecutor's `execute` takes an `ApprovedAction`, not an id or a
+  PendingAction;
+- an `ApprovedAction` can't be built by hand. Its constructor needs a private
+  token that only `ApprovedAction.from_action` has, and `from_action` refuses
+  any action whose status isn't "approved".
+
+So code that wants to write somewhere has to go through the approval check.
+In M1 the only executor is the mock, which writes nothing and returns a fake
+reference. Real ITSM and Jira executors arrive with the integrations (P5).
+"""
+
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from app.models.pending_action import ActionStatus, ActionType, PendingAction
+
+_TOKEN = object()  # only this module can build an ApprovedAction
+
+
+class NotApproved(PermissionError):
+    """Something tried to execute an action that isn't approved."""
+
+
+@dataclass(frozen=True)
+class ApprovedAction:
+    action_id: int
+    incident_id: int
+    type: ActionType
+    target_system: str
+    payload: dict[str, Any]
+    approved_by: str
+    _token: object = field(repr=False, compare=False, default=None)
+
+    def __post_init__(self) -> None:
+        if self._token is not _TOKEN:
+            raise NotApproved("Use ApprovedAction.from_action(): it checks the approval.")
+
+    @classmethod
+    def from_action(cls, action: PendingAction) -> "ApprovedAction":
+        if action.status != ActionStatus.APPROVED or not action.approved_by:
+            raise NotApproved(
+                f"Action {action.id} is {action.status}; only approved actions can be executed."
+            )
+        return cls(
+            action_id=action.id,
+            incident_id=action.incident_id,
+            type=action.type,
+            target_system=action.target_system,
+            payload=dict(action.payload),
+            approved_by=action.approved_by,
+            _token=_TOKEN,
+        )
+
+
+class ActionExecutor(Protocol):
+    name: str
+
+    def execute(self, action: ApprovedAction) -> dict[str, Any]:
+        """Do the write. Return what the outside system answered (stored on the action)."""
+        ...
+
+
+_PREFIX = {
+    ActionType.WORK_NOTE: "WN",
+    ActionType.JIRA_DEFECT: "DEF",
+    ActionType.INCIDENT_UPDATE: "UPD",
+}
+
+
+class MockActionExecutor:
+    """Writes nothing; answers like a real system would. Keeps a list for tests."""
+
+    name = "mock"
+
+    def __init__(self) -> None:
+        self.executed: list[ApprovedAction] = []
+
+    def execute(self, action: ApprovedAction) -> dict[str, Any]:
+        if not isinstance(action, ApprovedAction):  # belt and braces for duck typing
+            raise NotApproved("The executor only accepts an ApprovedAction.")
+        self.executed.append(action)
+        return {
+            "external_ref": f"MOCK-{_PREFIX[action.type]}-{action.action_id}",
+            "target_system": action.target_system,
+            "message": f"Mock {action.target_system}: {action.type} recorded, nothing was sent.",
+        }
+
+
+_mock = MockActionExecutor()
+
+
+def get_executor(target_system: str) -> ActionExecutor:
+    """The executor for a target system. M1: the mock for every system."""
+    return _mock
