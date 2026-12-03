@@ -17,7 +17,13 @@ MOCK_MODEL = "mock-rca-1"
 
 
 def mock_rca_answer(request: StructuredRequest) -> str:
-    """A valid RcaReport (as JSON text) citing evidence IDs from the user messages."""
+    """A valid RcaReport (as JSON text) citing evidence IDs from the user messages.
+
+    Asked for an evaluation verdict (schema "match_verdict", OPS-35) it answers
+    "not the same", so `--judge` runs offline too.
+    """
+    if request.schema_name == "match_verdict":
+        return json.dumps({"same": False, "reason": "Mock judge: no language model was called."})
     prompt = "\n".join(m.content for m in request.messages if m.role == "user")
     ids = find_evidence_ids(prompt)
     report = {
