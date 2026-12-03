@@ -191,8 +191,9 @@ format, subclass `LogParser` and register it in `detect.py`. The `raw` column
 
 ### Error groups
 
-After each upload, the incident's errors are grouped, so you see a short list of
-distinct problems instead of thousands of lines:
+After each upload, and whenever the incident's start or resolve time changes (an
+edit, resolving or reopening), the incident's errors are grouped again, so you see a
+short list of distinct problems instead of thousands of lines:
 
 ```powershell
 curl.exe http://127.0.0.1:8000/api/incidents/1/error-groups
