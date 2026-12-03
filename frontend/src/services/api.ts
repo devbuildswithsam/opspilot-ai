@@ -12,6 +12,14 @@ import type {
   IncidentPage,
   IncidentUpdate,
 } from '../types/incident'
+import type {
+  EntryQuery,
+  ErrorGroup,
+  LogEntryPage,
+  LogFacets,
+  LogFile,
+  TimelineEvent,
+} from '../types/logs'
 
 /** Mirrors HealthResponse in backend/app/api/health.py. */
 export interface HealthResponse {
@@ -44,12 +52,12 @@ interface ValidationDetail {
  * {"detail": "Incident 9 not found"} (404) or
  * {"detail": [{"loc": ["body", "title"], "msg": "..."}]} (422).
  */
-async function toApiError(response: Response, path: string): Promise<ApiError> {
-  const fallback = `Request to ${path} failed with HTTP ${response.status}`
+function errorFromBody(status: number, bodyText: string, path: string): ApiError {
+  const fallback = `Request to ${path} failed with HTTP ${status}`
   try {
-    const body: unknown = await response.json()
+    const body: unknown = JSON.parse(bodyText)
     const detail = (body as { detail?: unknown }).detail
-    if (typeof detail === 'string') return new ApiError(response.status, detail)
+    if (typeof detail === 'string') return new ApiError(status, detail)
     if (Array.isArray(detail)) {
       const fieldErrors: Record<string, string> = {}
       for (const error of detail as ValidationDetail[]) {
@@ -57,12 +65,22 @@ async function toApiError(response: Response, path: string): Promise<ApiError> {
         if (typeof field === 'string' && error.msg) fieldErrors[field] = error.msg
       }
       const message = (detail as ValidationDetail[]).map((e) => e.msg ?? 'Invalid value').join('; ')
-      return new ApiError(response.status, message, fieldErrors)
+      return new ApiError(status, message, fieldErrors)
     }
   } catch {
     // Not JSON (e.g. an HTML error page from a proxy): use the fallback.
   }
-  return new ApiError(response.status, fallback)
+  return new ApiError(status, fallback)
+}
+
+async function toApiError(response: Response, path: string): Promise<ApiError> {
+  let text = ''
+  try {
+    text = await response.text()
+  } catch {
+    // No readable body: errorFromBody uses the fallback message.
+  }
+  return errorFromBody(response.status, text, path)
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -127,4 +145,92 @@ export function createIncident(data: IncidentCreate): Promise<Incident> {
 /** Send only the fields that change (PATCH = partial update). */
 export function updateIncident(id: number, changes: IncidentUpdate): Promise<Incident> {
   return sendJson<Incident>('PATCH', `/api/incidents/${id}`, changes)
+}
+
+// --- Logs ----------------------------------------------------------------------------
+
+export function fetchLogFiles(incidentId: number, signal?: AbortSignal): Promise<LogFile[]> {
+  return getJson<LogFile[]>(`/api/incidents/${incidentId}/logs`, signal)
+}
+
+export function logFileDownloadUrl(incidentId: number, fileId: number): string {
+  return `/api/incidents/${incidentId}/logs/${fileId}/download`
+}
+
+export function fetchLogFacets(incidentId: number, signal?: AbortSignal): Promise<LogFacets> {
+  return getJson<LogFacets>(`/api/incidents/${incidentId}/logs/facets`, signal)
+}
+
+/** Build the entries query string, skipping empty values. Levels repeat: level=WARN&level=ERROR. */
+export function entryQueryString(query: EntryQuery): string {
+  const params = new URLSearchParams()
+  for (const level of query.levels) params.append('level', level)
+  if (query.service) params.set('service', query.service)
+  if (query.host) params.set('host', query.host)
+  if (query.q) params.set('q', query.q)
+  if (query.from) params.set('from', query.from)
+  if (query.to) params.set('to', query.to)
+  params.set('limit', String(query.limit))
+  params.set('offset', String(query.offset))
+  if (query.atLine) params.set('at_line', String(query.atLine))
+  return `?${params.toString()}`
+}
+
+export function fetchLogEntries(
+  incidentId: number,
+  fileId: number,
+  query: EntryQuery,
+  signal?: AbortSignal,
+): Promise<LogEntryPage> {
+  return getJson<LogEntryPage>(
+    `/api/incidents/${incidentId}/logs/${fileId}/entries${entryQueryString(query)}`,
+    signal,
+  )
+}
+
+export function fetchErrorGroups(
+  incidentId: number,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<ErrorGroup[]> {
+  return getJson<ErrorGroup[]>(`/api/incidents/${incidentId}/error-groups?limit=${limit}`, signal)
+}
+
+export function fetchTimeline(incidentId: number, signal?: AbortSignal): Promise<TimelineEvent[]> {
+  return getJson<TimelineEvent[]>(`/api/incidents/${incidentId}/timeline`, signal)
+}
+
+/**
+ * Upload one log file. Uses XMLHttpRequest instead of fetch(), because only
+ * XMLHttpRequest reports upload progress. `onProgress` gets 0..1.
+ */
+export function uploadLogFile(
+  incidentId: number,
+  file: File,
+  onProgress?: (fraction: number) => void,
+): Promise<LogFile> {
+  const path = `/api/incidents/${incidentId}/logs`
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', path)
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) onProgress(event.loaded / event.total)
+    }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as LogFile)
+        } catch {
+          reject(new ApiError(xhr.status, 'The server sent an unreadable answer.'))
+        }
+      } else {
+        reject(errorFromBody(xhr.status, xhr.responseText, path))
+      }
+    }
+    xhr.onerror = () => reject(new ApiError(0, 'Upload failed: the server could not be reached.'))
+    const form = new FormData()
+    form.append('file', file) // the backend reads the form field named "file"
+    xhr.send(form)
+  })
 }

@@ -1,13 +1,51 @@
 """Database queries for log entries. No business rules, no commits."""
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, insert, or_, select
+from sqlalchemy import ColumnElement, delete, func, insert, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.log_entry import LogEntry
+from app.models.log_entry import LogEntry, LogLevel
 from app.models.log_file import LogFile
+
+
+@dataclass(frozen=True)
+class EntryFilters:
+    """Filters for browsing one file's entries. Empty fields mean "any"."""
+
+    start: datetime | None = None  # timestamp >= start
+    end: datetime | None = None  # timestamp <= end
+    levels: tuple[LogLevel, ...] = field(default_factory=tuple)
+    service: str | None = None  # exact match
+    host: str | None = None  # exact match
+    keyword: str | None = None  # in the message or stack trace, any case
+
+    def conditions(self) -> list[ColumnElement[bool]]:
+        found: list[ColumnElement[bool]] = []
+        if self.start is not None:
+            found.append(LogEntry.timestamp >= self.start)
+        if self.end is not None:
+            found.append(LogEntry.timestamp <= self.end)
+        if self.levels:
+            found.append(LogEntry.level.in_(self.levels))
+        if self.service:
+            found.append(LogEntry.service == self.service)
+        if self.host:
+            found.append(LogEntry.host == self.host)
+        if self.keyword:
+            # % and _ are wildcards in LIKE: escape them, so they match themselves.
+            escaped = self.keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{escaped}%"
+            found.append(
+                or_(
+                    LogEntry.message.ilike(pattern, escape="\\"),
+                    LogEntry.stack_trace.ilike(pattern, escape="\\"),
+                )
+            )
+        return found
 
 
 class LogEntryRepository:
@@ -29,6 +67,43 @@ class LogEntryRepository:
             .order_by(LogEntry.line_no)
             .limit(limit)
             .offset(offset)
+        )
+        return list(self.session.scalars(query))
+
+    def search(
+        self, log_file_id: int, filters: EntryFilters, limit: int, offset: int
+    ) -> tuple[list[LogEntry], int]:
+        """One page of a file's entries in line order, plus how many match in total."""
+        where = [LogEntry.log_file_id == log_file_id, *filters.conditions()]
+        total = self.session.scalar(select(func.count()).select_from(LogEntry).where(*where))
+        query = (
+            select(LogEntry).where(*where).order_by(LogEntry.line_no).limit(limit).offset(offset)
+        )
+        return list(self.session.scalars(query)), total or 0
+
+    def count_before(self, log_file_id: int, filters: EntryFilters, line_no: int) -> int:
+        """How many matching entries come before this line (its position in the list)."""
+        query = (
+            select(func.count())
+            .select_from(LogEntry)
+            .where(
+                LogEntry.log_file_id == log_file_id,
+                LogEntry.line_no < line_no,
+                *filters.conditions(),
+            )
+        )
+        return self.session.scalar(query) or 0
+
+    def distinct_values(self, incident_id: int, column: str, limit: int) -> list[str]:
+        """The different services (or hosts) in an incident's logs, sorted."""
+        values = getattr(LogEntry, column)
+        query = (
+            select(values)
+            .join(LogFile, LogFile.id == LogEntry.log_file_id)
+            .where(LogFile.incident_id == incident_id, values.is_not(None))
+            .distinct()
+            .order_by(values)
+            .limit(limit)
         )
         return list(self.session.scalars(query))
 

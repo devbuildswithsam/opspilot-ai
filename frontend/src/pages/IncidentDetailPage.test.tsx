@@ -78,10 +78,20 @@ describe('IncidentDetailPage', () => {
     expect(overview).toHaveAttribute('aria-selected', 'true')
 
     await userEvent.click(screen.getByRole('tab', { name: 'Logs' }))
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('phase 2')
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Upload a log file')
+    expect(screen.getByTestId('location')).toHaveTextContent('/incidents/1?tab=logs')
 
     await userEvent.keyboard('{ArrowRight}')
     expect(screen.getByRole('tab', { name: 'Investigations' })).toHaveFocus()
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('phase 3')
+  })
+
+  it('opens the tab named in the URL', async () => {
+    mockIncident()
+    renderWithProviders(<App />, { route: '/incidents/1?tab=investigations' })
+
+    const tab = await screen.findByRole('tab', { name: 'Investigations' })
+    expect(tab).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tabpanel')).toHaveTextContent('phase 3')
   })
 

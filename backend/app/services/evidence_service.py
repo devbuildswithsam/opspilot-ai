@@ -93,6 +93,11 @@ class EvidenceService:
             raise NotFoundError("Evidence", str(ref))
         return ResolvedEvidence(str(ref), "error_group", group.incident_id, error_group=group)
 
+    def sample_evidence_ids(self, group: ErrorGroup) -> list[str]:
+        """EV-LOG IDs of a group's sample entries."""
+        entries = self.entries.get_many(group.sample_entry_ids)
+        return [entries[i].evidence_id for i in group.sample_entry_ids if i in entries]
+
     # --- Timeline ------------------------------------------------------------------
 
     def timeline(self, incident_id: int) -> list[TimelineEvent]:

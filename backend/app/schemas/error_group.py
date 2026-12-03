@@ -21,6 +21,8 @@ class ErrorGroupRead(BaseModel):
     first_seen: datetime | None
     last_seen: datetime | None
     sample_entry_ids: list[int]
+    # The same samples as EV-LOG IDs (file and line), filled in by the routes.
+    sample_evidence_ids: list[str] = []
     last_entry_id: int | None
     count_before: int
     count_during: int
