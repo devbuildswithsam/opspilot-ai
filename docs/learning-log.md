@@ -930,3 +930,35 @@ enough.
 **Rules as tests:** "`app/ai` must not import FastAPI" was only written in
 CLAUDE.md. Now `tests/test_architecture.py` reads the imports with Python's
 `ast` module and fails if the rule is broken.
+
+## OPS-26: LLM providers and llm_calls (2026-12-03)
+
+**An interface, not a vendor.** The investigation code calls
+`provider.generate_structured(request)` and doesn't know who answers.
+`create_provider(settings)` picks the provider from `.env`:
+
+- the built-in mock, by default
+- one adapter for any OpenAI-compatible API: Gemini, Groq or a local Ollama
+
+Switching providers means changing settings, not code.
+
+**Inject what's slow or random.** The adapter takes its HTTP `transport` and
+its `sleep` function as parameters. Tests pass fakes, so they can script any
+answer (429, 503, timeouts, broken JSON) and check the backoff waits without
+really waiting. One extra test runs a tiny local HTTP server, so the real
+`urllib` code is covered too.
+
+**Retry only what can succeed later.** Rate limits (429), server errors (5xx),
+timeouts and network errors are retried with exponential backoff (1 s, 2 s,
+4 s ...), using the provider's `Retry-After` header when there is one. A
+refused request (401 bad key, 400 bad request) is not retried: it would fail
+the same way.
+
+**Record every call, even failed ones.** All calls go through `LlmService`.
+It writes one `llm_calls` row per call: tokens, latency, attempts, estimated
+cost and the error type. The row is committed at once, so it stays even if
+the investigation fails later. Prompts and answers are not stored there, so
+the table can't leak evidence.
+
+**Money as `Decimal`.** Cost is computed with `Decimal`, not `float`, so
+prices like 0.59 USD per million tokens don't pick up rounding errors.
