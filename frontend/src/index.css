@@ -826,3 +826,158 @@ code {
   border-color: var(--bad-text);
   background: var(--bad-text);
 }
+
+/* Investigations (OPS-32) ------------------------------------------------------ */
+
+.investigations__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.investigations__history {
+  max-width: 40rem;
+}
+
+.steps {
+  list-style: none;
+  padding: 0;
+}
+
+.steps__item {
+  padding: 0.25rem 0;
+}
+
+.steps__item--running {
+  font-weight: 600;
+}
+
+.steps__item--failed {
+  color: #b42318;
+}
+
+.steps__message {
+  margin: 0.1rem 0 0 1.5rem;
+}
+
+.report {
+  border-top: 1px solid #d0d5dd;
+  margin-top: 1rem;
+  padding-top: 0.5rem;
+}
+
+.report__list li,
+.report__causes > li {
+  margin-bottom: 0.5rem;
+}
+
+.report__causes {
+  list-style: none;
+  padding: 0;
+}
+
+.cause {
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  padding: 0.75rem;
+}
+
+.cause__note {
+  font-style: italic;
+}
+
+.cause-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.cause-status .form-field {
+  margin: 0;
+}
+
+.citations {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  font-size: 0.85em;
+}
+
+.citation {
+  font-family: ui-monospace, monospace;
+}
+
+.citation--invalid s {
+  color: #b42318;
+}
+
+.warning {
+  color: #93370d;
+}
+
+.badge--unsupported {
+  background: #fef0c7;
+  color: #93370d;
+}
+
+.badge--cause-suspected {
+  background: #eaecf0;
+  color: #344054;
+}
+
+.badge--cause-under_investigation {
+  background: #d1e9ff;
+  color: #1849a9;
+}
+
+.badge--cause-confirmed,
+.badge--action-executed {
+  background: #d1fadf;
+  color: #05603a;
+}
+
+.badge--cause-rejected,
+.badge--action-rejected,
+.badge--action-failed {
+  background: #fee4e2;
+  color: #912018;
+}
+
+.badge--action-draft {
+  background: #eaecf0;
+  color: #344054;
+}
+
+.badge--action-approved {
+  background: #d1e9ff;
+  color: #1849a9;
+}
+
+.actions-panel {
+  border-top: 1px solid #d0d5dd;
+  margin-top: 1.5rem;
+}
+
+.actions {
+  list-style: none;
+  padding: 0;
+}
+
+.action {
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.action__text {
+  white-space: pre-wrap;
+  background: #f9fafb;
+  padding: 0.5rem;
+  max-height: 16rem;
+  overflow: auto;
+}

@@ -1,0 +1,171 @@
+// Types for AI investigations (P3). They mirror backend/app/schemas/investigation.py,
+// root_cause.py, pending_action.py and backend/app/ai/rca_schema.py / citations.py.
+
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+export type StepStatus = 'pending' | 'running' | 'succeeded' | 'failed'
+
+export interface JobStep {
+  position: number
+  name: string
+  status: StepStatus
+  started_at: string | null
+  finished_at: string | null
+  message: string | null
+}
+
+export type Confidence = 'low' | 'medium' | 'high'
+
+export interface RcaReport {
+  summary: string
+  timeline: { time: string; description: string; evidence_ids: string[] }[]
+  findings: { statement: string; evidence_ids: string[] }[]
+  suspected_causes: {
+    title: string
+    explanation: string
+    confidence: Confidence
+    status: 'suspected'
+    evidence_ids: string[]
+  }[]
+  missing_evidence: { description: string; how_to_get: string | null }[]
+  recommended_checks: { action: string; reason: string | null; evidence_ids: string[] }[]
+}
+
+export type ReportSection = 'timeline' | 'findings' | 'suspected_causes' | 'recommended_checks'
+
+export interface CitationItem {
+  section: ReportSection
+  index: number
+  valid_ids: string[]
+  invalid: { evidence_id: string; reason: string }[]
+  supported: boolean
+}
+
+export interface CitationCheck {
+  score: number | null
+  total_citations: number
+  valid_citations: number
+  claims: number
+  unsupported_claims: number
+  items: CitationItem[]
+}
+
+export interface RcaReportRecord {
+  id: number
+  schema_version: string
+  prompt_version: string
+  provider: string
+  model: string
+  evidence_hash: string
+  repaired: boolean
+  created_at: string
+  content: RcaReport
+  citation_score: number | null
+  citation_check: CitationCheck | null
+}
+
+export const ROOT_CAUSE_STATUSES = [
+  'suspected',
+  'under_investigation',
+  'confirmed',
+  'rejected',
+] as const
+export type RootCauseStatus = (typeof ROOT_CAUSE_STATUSES)[number]
+
+export const ROOT_CAUSE_STATUS_LABELS: Record<RootCauseStatus, string> = {
+  suspected: 'Suspected',
+  under_investigation: 'Under investigation',
+  confirmed: 'Confirmed',
+  rejected: 'Rejected',
+}
+
+/** Same table as ALLOWED in backend/app/services/root_cause_service.py. */
+export const ROOT_CAUSE_TRANSITIONS: Record<RootCauseStatus, RootCauseStatus[]> = {
+  suspected: ['under_investigation', 'confirmed', 'rejected'],
+  under_investigation: ['suspected', 'confirmed', 'rejected'],
+  confirmed: ['under_investigation'],
+  rejected: ['under_investigation'],
+}
+
+/** Confirming or rejecting needs a note (the backend checks too). */
+export const NOTE_REQUIRED: RootCauseStatus[] = ['confirmed', 'rejected']
+
+export interface RootCause {
+  id: number
+  incident_id: number
+  investigation_id: number | null
+  report_index: number | null
+  title: string
+  description: string
+  confidence: string | null
+  source: 'ai' | 'engineer'
+  status: RootCauseStatus
+  evidence_ids: string[]
+  unsupported: boolean
+  status_note: string | null
+  status_changed_by: string | null
+  status_changed_at: string | null
+  created_by: string
+  created_at: string
+}
+
+export interface Investigation {
+  id: number
+  incident_id: number
+  created_by: string
+  created_at: string
+  prompt_version: string
+  provider: string | null
+  model: string | null
+  evidence_hash: string | null
+  evidence_chars: number | null
+  evidence_truncated: boolean | null
+  job_id: number | null
+  status: JobStatus | null
+  error: string | null
+  steps: JobStep[]
+  report: RcaReportRecord | null
+  root_causes: RootCause[]
+}
+
+export type ActionType = 'work_note' | 'jira_defect' | 'incident_update'
+export type ActionStatus = 'draft' | 'approved' | 'rejected' | 'executed' | 'failed'
+
+export const ACTION_TYPE_LABELS: Record<ActionType, string> = {
+  work_note: 'Work note',
+  jira_defect: 'Jira defect',
+  incident_update: 'Incident update',
+}
+
+export interface WorkNotePayload {
+  text: string
+}
+
+export interface JiraDefectPayload {
+  summary: string
+  description: string
+  priority?: string | null
+  labels?: string[]
+}
+
+export interface PendingAction {
+  id: number
+  incident_id: number
+  investigation_id: number | null
+  type: ActionType
+  target_system: string
+  payload: Record<string, unknown>
+  status: ActionStatus
+  created_by: string
+  created_at: string
+  updated_at: string
+  approved_by: string | null
+  approved_at: string | null
+  rejected_by: string | null
+  rejected_at: string | null
+  rejection_note: string | null
+  executed_by: string | null
+  executed_at: string | null
+  executor: string | null
+  result: Record<string, unknown> | null
+  error: string | null
+}

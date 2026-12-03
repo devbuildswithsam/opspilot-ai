@@ -1,4 +1,10 @@
 import type { AuditEvent } from '../types/incident'
+import {
+  ACTION_TYPE_LABELS,
+  ROOT_CAUSE_STATUS_LABELS,
+  type ActionType,
+  type RootCauseStatus,
+} from '../types/investigation'
 import { MARKER_KIND_LABELS, type MarkerKind } from '../types/logs'
 import { formatTime } from '../utils/format'
 import { formatBytes } from './logs/logFiles'
@@ -76,7 +82,7 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-/** A label and a short summary for log file and marker events; null for the incident's own. */
+/** A label and a short summary for related records' events; null for the incident's own. */
 function describeRelated(
   event: AuditEvent,
   fileNames: Map<string, string>,
@@ -113,9 +119,55 @@ function describeRelated(
           .join(' · '),
       }
     }
+    case 'investigation.started':
+      return {
+        label: `Started AI investigation #${event.entity_id}`,
+        summary: `prompt ${text(after.prompt_version)}`,
+      }
+    case 'root_cause.created':
+      return {
+        label: `AI suggested a cause: ${text(after.title)}`,
+        summary: 'Status: Suspected',
+      }
+    case 'root_cause.status_changed': {
+      const before = event.before ?? {}
+      return {
+        label: `Root cause #${event.entity_id}: ${causeStatus(before.status)} → ${causeStatus(after.status)}`,
+      }
+    }
+    case 'pending_action.drafted':
+    case 'pending_action.edited':
+    case 'pending_action.approved':
+    case 'pending_action.rejected':
+    case 'pending_action.executed':
+    case 'pending_action.failed': {
+      const verb = ACTION_VERBS[event.action.split('.')[1]]
+      const kind = ACTION_TYPE_LABELS[text(after.type) as ActionType] ?? 'action'
+      const ref =
+        after.result && typeof after.result === 'object'
+          ? (after.result as Record<string, unknown>).external_ref
+          : undefined
+      return {
+        label: `${verb} ${kind.toLowerCase()} #${event.entity_id}`,
+        summary: typeof ref === 'string' ? ref : undefined,
+      }
+    }
     default:
       return null
   }
+}
+
+const ACTION_VERBS: Record<string, string> = {
+  drafted: 'Drafted',
+  edited: 'Edited',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  executed: 'Sent',
+  failed: 'Failed to send',
+}
+
+function causeStatus(value: unknown): string {
+  return ROOT_CAUSE_STATUS_LABELS[text(value) as RootCauseStatus] ?? text(value)
 }
 
 function Changes({ event }: { event: AuditEvent }) {
