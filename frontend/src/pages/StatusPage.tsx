@@ -47,9 +47,8 @@ export function StatusPage() {
   }
 
   return (
-    <main className="page">
-      <h1>OpsPilot AI</h1>
-      <h2>System status</h2>
+    <section className="narrow">
+      <h1>System status</h1>
 
       {state.kind === 'loading' && <p role="status">Checking…</p>}
 
@@ -82,6 +81,6 @@ export function StatusPage() {
       <button type="button" onClick={refresh} disabled={state.kind === 'loading'}>
         Refresh
       </button>
-    </main>
+    </section>
   )
 }

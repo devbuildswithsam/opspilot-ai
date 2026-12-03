@@ -459,3 +459,46 @@ event with actor `seed`, so the audit history starts at the beginning.
 
 **Safety:** the command refuses to run with `APP_ENV=production` unless you
 pass `--allow-production`.
+
+## OPS-14: Incident list page (2026-12-03)
+
+**Routing (React Router):** `<Routes>` maps URLs to pages. `<Layout>` draws
+the top bar, and `<Outlet />` is where the current page appears. `NavLink`
+highlights the active section. `BrowserRouter` lives in `main.tsx`, so tests
+can use `MemoryRouter` (a URL kept in memory) instead.
+
+**The URL as the single source of truth:** search, filters, sort and page are
+read from `?q=…&status=…&page=…` with `useSearchParams`. Reload, the back
+button and shared links therefore show the same view. Unknown values in the
+URL are ignored, never sent to the API.
+
+**Server data (TanStack Query):**
+- `useQuery({ queryKey, queryFn })` fetches and caches.
+- The key includes the filters, so each combination is its own cache entry.
+- It gives us `isPending` / `isError` / `isSuccess` and `refetch()` (the Retry
+  button).
+- It cancels outdated requests through `signal`.
+- `keepPreviousData` keeps the old rows visible (dimmed via `aria-busy`) while
+  the next page loads.
+
+**Debouncing:** the search box waits 300 ms after the last key press before
+updating the URL, so "pos" sends one request instead of three. The timer lives
+in a `useRef`. No effect is needed, because typing is an event.
+
+**Types mirror the API:** `src/types/incident.ts` copies the backend schemas.
+`as const` lists (`STATUSES`, …) drive both the TypeScript types and the
+filter dropdowns, so they can't drift apart.
+
+**Testing pages with providers:**
+- `renderWithProviders` wraps a page in a `MemoryRouter` and a fresh
+  `QueryClient` (no retries).
+- `mockBackend` fakes `fetch` per URL.
+- A small `LocationDisplay` shows the current URL, so tests can assert that
+  filters reach it.
+- Gotcha: `<output>` has the ARIA role "status", which clashed with the
+  "Loading…" status message. Hence a plain `<div>`.
+
+**Windows gotcha:** the Vite dev server listened on `localhost` (IPv6 `::1`),
+so `127.0.0.1:5173` refused connections. Use <http://localhost:5173>.
+
+**Decision note:** [0005: React Router and TanStack Query](decisions/0005-react-router-and-tanstack-query.md).

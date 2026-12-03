@@ -14,9 +14,10 @@ Engineers stay in control. The AI can only *suggest* root causes (status
 **Suspected**). Only an engineer can confirm or reject a root cause, and
 nothing is written to an external system without an approved action.
 
-> **Status:** early development. Phase **P0 – Foundation** is complete: the
-> app runs with one command and shows backend and database health. Incident
-> management (P1) is next.
+> **Status:** early development. **P0 – Foundation** is complete. **P1 –
+> Incident management** is in progress: the incident API (with audit log),
+> sample data and the incident list page are done; the detail and edit pages
+> are next.
 
 ## Planned features (Milestone 1)
 
@@ -55,7 +56,7 @@ The first build takes a couple of minutes. Then open:
 
 | What | URL |
 |---|---|
-| **OpsPilot AI** (status page) | <http://localhost:8080> |
+| **OpsPilot AI** (incident list) | <http://localhost:8080> |
 | API health | <http://localhost:8080/api/health> |
 | API docs (Swagger) | <http://localhost:8000/docs> |
 
@@ -154,7 +155,7 @@ hand in `psql`, wrap them in `BEGIN; ... ROLLBACK;` so no test rows stay behind.
 
 ## Frontend (local development)
 
-Requires Node.js 22+. Start the database and backend first (see above), then
+Requires Node.js 22.22+. Start the database and backend first (see above), then
 in a second terminal:
 
 ```powershell
@@ -163,8 +164,13 @@ npm install                               # first time only
 npm run dev                               # http://localhost:5173
 ```
 
-The status page shows API, database and overall health, with a Refresh
-button. The dev server forwards `/api/...` to the backend, so no CORS setup is
+Pages:
+- **Incidents** (`/incidents`): search, filters (status, priority, category,
+  environment), sort and pages. They live in the URL, so reload and back keep
+  your view. Load the sample data first (`uv run python -m app.scripts.seed`).
+- **System status** (`/status`): API, database and overall health.
+
+See [`frontend/README.md`](frontend/README.md). The dev server forwards `/api/...` to the backend, so no CORS setup is
 needed. Set `API_PROXY_TARGET` to point it at a different backend (default
 `http://127.0.0.1:8000`).
 
