@@ -9,6 +9,7 @@ from app.ai.rca_schema import RcaReport
 from app.models.investigation import Investigation
 from app.models.job import JobStatus
 from app.schemas.job import JobStepRead
+from app.schemas.root_cause import RootCauseRead
 
 
 class RcaReportRead(BaseModel):
@@ -46,6 +47,7 @@ class InvestigationRead(BaseModel):
     error: str | None
     steps: list[JobStepRead]
     report: RcaReportRead | None
+    root_causes: list[RootCauseRead]
 
     @classmethod
     def from_model(cls, investigation: Investigation) -> "InvestigationRead":
@@ -67,4 +69,5 @@ class InvestigationRead(BaseModel):
             error=job.error if job else None,
             steps=[JobStepRead.model_validate(step) for step in job.steps] if job else [],
             report=RcaReportRead.model_validate(report) if report else None,
+            root_causes=[RootCauseRead.model_validate(c) for c in investigation.root_causes],
         )

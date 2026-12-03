@@ -387,6 +387,33 @@ with five steps:
   - The AI can only produce causes with status `suspected`.
 - **Try it:** with the API and worker running, `POST /api/incidents/1/investigations`. Then poll `GET /api/investigations/<id>`. With `LLM_PROVIDER=mock` the report is a clearly labelled placeholder.
 
+### Root causes (engineers decide)
+
+Each suspected cause in a report becomes a **root cause** with:
+- status `suspected`
+- source `ai`
+- its evidence IDs
+- `unsupported: true` if none of its citations checked out
+
+The AI can't set any other status: no code path does it, and the service refuses one.
+
+Engineers move causes through these statuses:
+
+| From | To |
+|---|---|
+| `suspected` | `under_investigation`, `confirmed`, `rejected` |
+| `under_investigation` | `suspected`, `confirmed`, `rejected` |
+| `confirmed`, `rejected` | `under_investigation` (reopen) |
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/incidents/{id}/root-causes` | The incident's root causes |
+| `GET /api/root-causes/{id}` | One root cause |
+| `PATCH /api/root-causes/{id}/status` | `{"status": "confirmed", "note": "why"}`. **Confirmed and Rejected need a note** (422 without one). 409 for the same status or a transition that isn't allowed |
+
+- Every change is in the audit log (`root_cause.status_changed`: who, when, from → to, note).
+- Investigations also list their root causes (`root_causes` in `GET /api/investigations/{id}`).
+
 Tests:
 
 ```powershell

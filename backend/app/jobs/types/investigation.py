@@ -7,7 +7,8 @@ Payload: {"investigation_id": 5}. Five steps:
     analyse     one LLM call with the versioned prompt
     validate    parse the answer as an RcaReport (one repair call if it's
                 invalid), then check every citation against the evidence pack
-    report      save the validated report
+    report      save the validated report and one "suspected" root cause per
+                suspected cause (engineers change the status, OPS-30)
 
 Each step keeps its output in `context.state`, so a retry after a failed
 "analyse" (say, a rate limit) doesn't rebuild the evidence.
@@ -208,7 +209,22 @@ def save_report(context: JobContext) -> str:
     else:  # a retry after this step was interrupted: overwrite, don't duplicate
         for key, value in values.items():
             setattr(investigation.report, key, value)
-    return f"Report saved with prompt {investigation.prompt_version} and model {values['model']}."
+
+    # One root cause per suspected cause, always with status "suspected" (OPS-30).
+    from app.services.root_cause_service import RootCauseService
+
+    unsupported = {
+        item["index"]
+        for item in context.state["citation_check"]["items"]
+        if item["section"] == "suspected_causes" and not item["supported"]
+    }
+    causes = RootCauseService(context.session).create_from_report(
+        investigation.incident_id, investigation.id, content["suspected_causes"], unsupported
+    )
+    return (
+        f"Report saved with prompt {investigation.prompt_version} and model {values['model']}; "
+        f"{len(causes)} suspected root cause(s) added."
+    )
 
 
 register(
