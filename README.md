@@ -57,6 +57,12 @@ data. No paid services are required.
 - [Decision notes](docs/decisions/): why each major technology was chosen
 - [Learning log](docs/learning-log.md): what was learned while building
 
+## Contributing
+
+Every change goes through a branch and a pull request; `main` is protected.
+See the [Git workflow](docs/git-workflow.md) for branch names, commit format
+and the PR flow.
+
 ## Data notice
 
 All companies, incidents, logs, documents and customers in this repository are
