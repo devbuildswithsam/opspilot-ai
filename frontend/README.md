@@ -21,7 +21,7 @@ Pages:
 | `/`                   | redirects to `/incidents`                                                                                                 |
 | `/incidents`          | incident list: search, filters, sort, pages. All of them live in the URL, e.g. `/incidents?status=New&priority=P1`        |
 | `/incidents/new`      | create an incident                                                                                                        |
-| `/incidents/:id`      | incident detail: fields, status change, audit history; `?tab=logs` / `?tab=timeline` open those tabs (P3: Investigations) |
+| `/incidents/:id`      | incident detail: fields, status change, audit history (incl. log uploads and markers); `?tab=logs` / `?tab=timeline` open those tabs (P3: Investigations) |
 | `/incidents/:id/edit` | edit an incident (sends only the changed fields)                                                                          |
 | `/status`             | system status (backend and database health)                                                                               |
 

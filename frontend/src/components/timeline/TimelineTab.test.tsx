@@ -43,6 +43,7 @@ function mockTimelineBackend(initial: TimelineEvent[] = [DEPLOYED, STARTED, ERRO
     if (path === '/api/incidents/1') return jsonResponse(makeIncident())
     if (path === '/api/incidents/1/logs') return jsonResponse([makeLogFile()])
     if (path === '/api/incidents/1/timeline') return jsonResponse(events)
+    if (path === '/api/incidents/1/audit') return jsonResponse([])
     if (path === '/api/incidents/1/markers' && init.method === 'POST') {
       const body = JSON.parse(String(init.body)) as MarkerCreate
       if (body.title === 'bad title') {
@@ -136,6 +137,27 @@ describe('Timeline tab', () => {
     )
     expect(screen.getByText('EV-MRK-6', { selector: 'li code' })).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Add a marker' })).not.toBeInTheDocument()
+  })
+
+  it('refreshes the incident History after adding a marker', async () => {
+    const fetchMock = mockTimelineBackend()
+    // As in the app, data younger than 30 s counts as fresh and is not reloaded.
+    renderWithProviders(<App />, { route: '/incidents/1', staleTime: 30_000 })
+    const historyLoads = () => requestedUrls(fetchMock).filter((url) => url.endsWith('/audit'))
+    await waitFor(() => expect(historyLoads()).toHaveLength(1))
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }))
+    await timelineList()
+    await userEvent.click(screen.getByRole('button', { name: 'Add marker' }))
+    const form = screen.getByRole('form', { name: 'Add a marker' })
+    await userEvent.type(within(form).getByLabelText('When (your local time)'), '2026-11-28T09:40')
+    await userEvent.type(within(form).getByLabelText('What changed'), 'Deployed v3.2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Add marker' }))
+    await screen.findByRole('status')
+
+    // Without the refresh, the History (loaded seconds ago) would not be asked for again.
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }))
+    await waitFor(() => expect(historyLoads()).toHaveLength(2))
   })
 
   it('checks the form before sending anything', async () => {
