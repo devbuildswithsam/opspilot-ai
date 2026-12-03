@@ -37,6 +37,8 @@ uploads/
 *.log
 # ...except the synthetic sample logs, which are committed test data (OPS-17).
 !sample_data/logs/**/*.log
+# ...and the evaluation scenarios' generated logs (OPS-34).
+!evaluation/scenarios/*/logs/*.log
 
 # ---------------------------------------------------------------
 # Editors and OS
