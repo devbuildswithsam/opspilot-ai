@@ -5,6 +5,7 @@ the handlers below translate them into HTTP responses in one place:
 
 - NotFoundError  -> 404  {"detail": "Incident 99 not found"}
 - RuleViolation  -> 422  {"detail": [{"type", "loc", "msg", "input"}]}
+- RequestRejected -> its own status (409, 413, 415, 422) {"detail": "..."}
 
 The 422 shape matches FastAPI's own validation errors, so the frontend
 handles every "invalid input" error the same way, whether Pydantic or one of
@@ -35,10 +36,24 @@ class RuleViolation(Exception):
         super().__init__(f"{field}: {message}")
 
 
+class RequestRejected(Exception):
+    """A request we refuse for a specific reason, with a matching HTTP status:
+    413 too large, 415 wrong file type, 409 duplicate, 422 not text, ..."""
+
+    def __init__(self, status_code: int, message: str) -> None:
+        self.status_code = status_code
+        self.message = message
+        super().__init__(message)
+
+
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(NotFoundError)
     def _not_found(_request: Request, exc: NotFoundError) -> JSONResponse:
         return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": exc.message})
+
+    @app.exception_handler(RequestRejected)
+    def _rejected(_request: Request, exc: RequestRejected) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
     @app.exception_handler(RuleViolation)
     def _rule_violation(_request: Request, exc: RuleViolation) -> JSONResponse:

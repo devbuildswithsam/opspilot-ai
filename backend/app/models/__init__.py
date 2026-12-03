@@ -12,6 +12,7 @@ from app.models.incident import (
     IncidentPriority,
     IncidentStatus,
 )
+from app.models.log_file import LogFile, LogFileStatus
 
 __all__ = [
     "AuditEvent",
@@ -20,4 +21,6 @@ __all__ = [
     "IncidentEnvironment",
     "IncidentPriority",
     "IncidentStatus",
+    "LogFile",
+    "LogFileStatus",
 ]

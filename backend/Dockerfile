@@ -26,8 +26,12 @@ COPY alembic ./alembic
 COPY app ./app
 
 # Run as an unprivileged user, not root.
+# /data/uploads belongs to that user, so it can store uploaded log files
+# (docker-compose.yml mounts a volume there; a new volume copies this owner).
 RUN useradd --create-home --uid 10001 opspilot \
-    && chmod +x docker-entrypoint.sh
+    && chmod +x docker-entrypoint.sh \
+    && mkdir -p /data/uploads \
+    && chown opspilot:opspilot /data/uploads
 USER opspilot
 
 ENV PATH="/app/.venv/bin:$PATH"

@@ -66,6 +66,13 @@ class Settings(BaseSettings):
     # docker-compose.yml mounts the folder at /sample_data.
     sample_data_dir: Path = Path(__file__).resolve().parents[3] / "sample_data"
 
+    # --- Log uploads -------------------------------------------------------
+    # Folder for uploaded log files, one subfolder per incident. Default: the
+    # repo's uploads/ (git-ignored). docker-compose.yml uses a volume instead.
+    upload_dir: Path = Path(__file__).resolve().parents[3] / "uploads"
+    # Largest accepted log file, in bytes. Default 20 MB.
+    log_upload_max_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+
     @model_validator(mode="after")
     def _require_database_url_in_production(self) -> Self:
         if self.app_env == "production" and not self.database_url:

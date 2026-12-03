@@ -49,10 +49,14 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-opspilot}
       AUDIT_DEFAULT_ACTOR: ${AUDIT_DEFAULT_ACTOR:-local-engineer}
       SAMPLE_DATA_DIR: /sample_data
+      UPLOAD_DIR: /data/uploads
+      LOG_UPLOAD_MAX_BYTES: ${LOG_UPLOAD_MAX_BYTES:-20971520}
     volumes:
       # Synthetic sample data, read-only, for:
       #   docker compose exec backend python -m app.scripts.seed
       - ./sample_data:/sample_data:ro
+      # Uploaded log files, kept across restarts (deleted by `down -v`).
+      - uploads:/data/uploads
     depends_on:
       db:
         condition: service_healthy # start only once Postgres accepts connections
@@ -87,3 +91,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:

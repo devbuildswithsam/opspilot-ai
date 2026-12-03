@@ -17,7 +17,7 @@ nothing is written to an external system without an approved action.
 > **Status:** early development. **P0 – Foundation** and **P1 – Incident
 > management** are complete: incident API with audit log, sample data, and the
 > list, detail, create and edit pages. **P2 – Logs** is in progress: synthetic
-> sample logs for every sample incident are ready (`sample_data/logs/`).
+> sample logs (`sample_data/logs/`) and the log upload API are done.
 
 ## Planned features (Milestone 1)
 
@@ -137,6 +137,35 @@ Try every endpoint in the browser at <http://127.0.0.1:8000/docs> ("Try it out")
 Errors: 404 → `{"detail": "Incident 99 not found"}`. 422 → `{"detail": [{"loc", "msg", "type", "input"}]}`,
 the same shape for Pydantic validation and for business rules (e.g. `resolved_at` before `started_at`).
 Times (`started_at`, `detected_at`, `resolved_at`) may not be more than 5 minutes in the future.
+
+### Log files API
+
+| Method and path | What it does |
+|---|---|
+| `POST /api/incidents/{id}/logs` | Upload one log file (multipart form field `file`) → 201 |
+| `GET /api/incidents/{id}/logs` | The incident's log files (name, size, SHA-256, type, status), oldest first |
+| `GET /api/incidents/{id}/logs/{log_id}/download` | The file exactly as uploaded, as a download |
+
+Try it with a sample log (incident 1 must exist):
+
+```powershell
+curl.exe -F "file=@sample_data/logs/INC-10025/payment-gateway.log" http://127.0.0.1:8000/api/incidents/1/logs
+```
+
+Only `.log`, `.txt`, `.json` and `.jsonl` files containing UTF-8 text are accepted, up to
+`LOG_UPLOAD_MAX_BYTES` (default 20 MB). Rejections have clear messages:
+
+| Problem | Status |
+|---|---|
+| Wrong extension | 415 |
+| Too large | 413 |
+| Empty, binary or not UTF-8 | 422 |
+| Same content already uploaded to the incident | 409 |
+
+Files are stored under generated names in `UPLOAD_DIR`
+(default `uploads/`, git-ignored; a Docker volume in Compose), so a file name can never
+choose where a file is written. See
+[ADR 0007](docs/decisions/0007-python-multipart-for-uploads.md).
 
 Tests:
 
