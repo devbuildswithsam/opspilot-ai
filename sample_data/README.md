@@ -60,6 +60,10 @@ warning signs, the failure itself and, for resolved incidents, the fix.
 | Text (Logback style, `.log`) | `INC-10025/payment-gateway.log` | `2026-11-28 10:03:52,138 ERROR [http-nio-8080-exec-4] c.a.payments.AcquirerClient [trace=… req=…] - Authorisation … timed out …`, often followed by a Java stack trace |
 | Syslog (`*-syslog.log`, router and database logs) | `INC-10024/s114-till-03-syslog.log` | `2026-11-27T09:09:01.573134+00:00 s114-till-03 printerd[14622]: receipt …: header truncated` |
 
+The log parser (OPS-19) is tested against every file here: each must be
+detected as the format in `manifest.json`, and every key line must start a
+parsed entry (`backend/tests/test_parsers.py`).
+
 **Fake personal data, on purpose.** The logs contain emails, phone numbers,
 card numbers, tokens and IP addresses, so the PII redaction step (P2) has
 something to catch. All of it is fictional:

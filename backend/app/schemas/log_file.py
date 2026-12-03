@@ -19,4 +19,8 @@ class LogFileRead(BaseModel):
     sha256: str
     content_type: str
     status: LogFileStatus
+    # Filled in by parsing: "jsonl", "text", "syslog" or "raw".
+    format: str | None
+    entry_count: int | None
+    parse_error: str | None
     uploaded_at: datetime

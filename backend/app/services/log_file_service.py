@@ -9,6 +9,9 @@ An upload is checked in this order, each problem with its own clear error:
 5. the content is UTF-8 text without NUL bytes  -> 422
 6. the same content isn't already uploaded      -> 409
 
+Once stored, the file is parsed into log entries (LogParsingService). A file
+that can't be parsed is still kept: it's marked "failed", not rejected.
+
 Uploaded files are untrusted data. They're stored under a name we generate
 (`<incident id>/<random>.log`), never under the name the user sent, so a name
 like `../../etc/passwd.log` can't choose where a file is written.
@@ -28,6 +31,7 @@ from app.models.log_file import LogFile, LogFileStatus
 from app.repositories.incident_repository import IncidentRepository
 from app.repositories.log_file_repository import LogFileRepository
 from app.services.audit_service import AuditService, snapshot
+from app.services.log_parsing_service import LogParsingService
 
 ENTITY = "log_file"
 
@@ -161,7 +165,10 @@ class LogFileService:
         except BaseException:
             stored.unlink(missing_ok=True)
             raise
-        return log_file
+
+        # The upload is saved. Parsing is a separate step with its own
+        # outcome (parsed or failed); it never deletes the stored file.
+        return LogParsingService(self.session, self.audit).parse(log_file, stored)
 
     # --- Internals ---------------------------------------------------------------
 

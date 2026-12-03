@@ -1,0 +1,147 @@
+"""Parse a stored log file into normalised `log_entries` rows.
+
+Runs right after an upload (synchronously for now; in P3 it moves to a
+background job, which is why it's its own service).
+
+    1. read the first 50 lines and pick a parser (jsonl, syslog, text or raw)
+    2. parse the whole file, inserting entries 1,000 at a time
+    3. mark the file "parsed", with its format and entry count
+
+If anything goes wrong, the entries inserted so far are rolled back and the
+file is marked "failed" with the reason. The uploaded file itself is kept, so
+it can be downloaded, and parsed again once the problem is fixed.
+"""
+
+import math
+from collections.abc import Iterator
+from itertools import islice
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.models.log_file import LogFile, LogFileStatus
+from app.preprocessing.parsers import LogParser, ParsedEntry, detect_parser
+from app.repositories.log_entry_repository import LogEntryRepository
+from app.services.audit_service import AuditService
+
+ENTITY = "log_file"
+BATCH_SIZE = 1000
+MAX_ERROR_LENGTH = 1000
+
+# Column -> its maximum length, so an overly long value is cut, not rejected.
+MAX_LENGTHS = {
+    "service": 200,
+    "host": 200,
+    "logger": 300,
+    "trace_id": 100,
+    "request_id": 100,
+    "transaction_id": 100,
+}
+
+
+def _clip(value: str | None, limit: int) -> str | None:
+    return value[:limit] if value is not None else None
+
+
+def _storable(value: Any) -> Any:
+    """Make parsed values safe for PostgreSQL.
+
+    PostgreSQL text can't contain NUL characters, and its JSON type has no
+    NaN or Infinity. A JSON log line can produce both ("\\u0000", NaN), so
+    NULs are removed and NaN/Infinity become text.
+    """
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {_storable(str(key)): _storable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_storable(item) for item in value]
+    return value
+
+
+def to_row(log_file_id: int, entry: ParsedEntry) -> dict[str, Any]:
+    """A parsed entry as a `log_entries` row."""
+    row: dict[str, Any] = {
+        "log_file_id": log_file_id,
+        "line_no": entry.line_no,
+        "end_line_no": entry.end_line_no,
+        "timestamp": entry.timestamp,
+        "level": entry.level,
+        "message": entry.message,
+        "stack_trace": entry.stack_trace,
+        "attributes": entry.attributes,
+        "raw": entry.raw,
+    }
+    for column, limit in MAX_LENGTHS.items():
+        row[column] = _clip(getattr(entry, column), limit)
+    return _storable(row)
+
+
+def _batches(rows: Iterator[dict[str, Any]], size: int) -> Iterator[list[dict[str, Any]]]:
+    while batch := list(islice(rows, size)):
+        yield batch
+
+
+class LogParsingService:
+    def __init__(self, session: Session, audit: AuditService | None = None) -> None:
+        self.session = session
+        self.entries = LogEntryRepository(session)
+        self.audit = audit or AuditService(session)
+
+    def parse(self, log_file: LogFile, path: Path) -> LogFile:
+        """Parse `path` (the stored copy of `log_file`) and commit the result.
+
+        Never raises for a bad file: the outcome is in `log_file.status`.
+        """
+        log_file_id = log_file.id
+        try:
+            parser = self._detect(path)
+            count = self._store_entries(log_file_id, parser, path)
+            log_file.status = LogFileStatus.PARSED
+            log_file.format = parser.name
+            log_file.entry_count = count
+            log_file.parse_error = None
+            action = "log_file.parsed"
+        except Exception as error:  # any problem: keep the file, record the failure
+            self.session.rollback()  # drops the half-inserted entries
+            log_file.status = LogFileStatus.FAILED
+            log_file.format = None
+            log_file.entry_count = None
+            log_file.parse_error = f"{type(error).__name__}: {error}"[:MAX_ERROR_LENGTH]
+            action = "log_file.parse_failed"
+
+        # The audit event says what happened, never the file's content (an
+        # error message could quote a log line, so it's not included).
+        self.audit.record(
+            action=action,
+            entity_type=ENTITY,
+            entity_id=log_file_id,
+            after={
+                "status": log_file.status.value,
+                "format": log_file.format,
+                "entry_count": log_file.entry_count,
+            },
+        )
+        self.session.commit()
+        return log_file
+
+    # --- Internals ---------------------------------------------------------------
+
+    @staticmethod
+    def _detect(path: Path) -> LogParser:
+        # utf-8-sig also accepts files that start with a byte-order mark.
+        with path.open(encoding="utf-8-sig") as lines:
+            return detect_parser(lines)
+
+    def _store_entries(self, log_file_id: int, parser: LogParser, path: Path) -> int:
+        self.entries.delete_for_file(log_file_id)  # parsing again replaces old entries
+        count = 0
+        with path.open(encoding="utf-8-sig") as lines:
+            rows = (to_row(log_file_id, entry) for entry in parser.parse(lines))
+            for batch in _batches(rows, BATCH_SIZE):
+                self.entries.add_many(batch)
+                count += len(batch)
+        return count

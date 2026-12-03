@@ -638,3 +638,50 @@ file as a web page.
   then `down -v --rmi local`. The dev data was never touched.
 
 **Decision note:** [0007: python-multipart for uploads](decisions/0007-python-multipart-for-uploads.md).
+
+## OPS-19: Log parser and normaliser (2026-12-03)
+
+**Normalising:** apps log in different formats (JSON lines, Java-style text,
+syslog). Every later feature (search, timelines, RCA evidence) would have to
+understand all of them, so we convert each event once into **one shape**: the
+`log_entries` table. Each parser only knows its own format; everything after
+it works on the common columns.
+
+**Pluggable parsers:** a small base class (`LogParser`) holds the shared loop.
+Each format only implements `parse_line(line)`, returning an entry or "not
+mine". Adding a format means one new class, not changes everywhere.
+
+**Detecting the format:** each parser scores the first 50 lines (the share of
+lines it recognises). The best score wins if it's at least 50%; otherwise the
+`raw` fallback keeps every line as its own entry. Nothing is ever dropped.
+
+**Multi-line events:** a Java exception is one event spread over many lines
+(`java.io.IOException: ...`, `\tat ...`, `Caused by: ...`). In text and syslog
+files, a line that doesn't start a new event is attached to the one before it,
+and the entry records `line_no` to `end_line_no`. In JSON lines every line is
+its own event (the stack trace is inside the JSON).
+
+**Traceable evidence:** every entry stores its file id and line numbers, plus
+the original text (`raw`). The tests check, for all 25 sample logs, that the
+entries cover exactly the file's lines and that every planted "key line"
+starts an entry. Later, when the AI cites evidence, it can point at real lines.
+
+**Be strict about the database, lenient about logs:** odd values must not
+break parsing. Unknown levels become `NULL` (kept in `attributes`), bad
+timestamps become `NULL`, too-long values are cut to the column size, and
+characters PostgreSQL can't store (NUL, JSON `NaN`) are cleaned.
+
+**Bulk inserts:** entries are inserted 1,000 at a time with one `INSERT`
+statement per batch, instead of one object per row. Much faster for big files.
+
+**Failure keeps the file:** if parsing breaks halfway, `rollback()` removes the
+entries inserted so far, and the file is marked `failed` with the reason. The
+upload itself was already committed, so it stays downloadable. Parsing again
+first deletes old entries, so it can safely be repeated.
+
+**Changing a CHECK rule in a migration:** the status column is VARCHAR + CHECK.
+Alembic's autogenerate doesn't notice when the allowed values change, so
+migration 0005 drops and recreates `ck_log_files_status` by hand. `conv()`
+marks the name as final, so the naming convention doesn't rename it again.
+`alembic check` confirmed the models and migrations agree.
+

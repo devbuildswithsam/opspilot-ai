@@ -9,16 +9,26 @@ shown to people and used when downloading.
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, DateTime, Enum, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
 
 class LogFileStatus(StrEnum):
-    # Stored, not processed yet. Parsing (later in P2) adds more statuses;
-    # it's VARCHAR + CHECK, so that's a one-line migration.
-    UPLOADED = "uploaded"
+    UPLOADED = "uploaded"  # stored, not parsed yet
+    PARSED = "parsed"  # its events are in log_entries
+    FAILED = "failed"  # parsing went wrong; the file is kept, see parse_error
 
 
 class LogFile(Base):
@@ -52,6 +62,11 @@ class LogFile(Base):
         ),
         default=LogFileStatus.UPLOADED,
     )
+    # Set by parsing: which parser read it ("jsonl", "text", "syslog", "raw"),
+    # how many entries it produced, or what went wrong.
+    format: Mapped[str | None] = mapped_column(String(20))
+    entry_count: Mapped[int | None] = mapped_column(Integer)
+    parse_error: Mapped[str | None] = mapped_column(Text)
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
