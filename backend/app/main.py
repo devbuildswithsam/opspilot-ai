@@ -6,7 +6,7 @@ Run locally:  uv run uvicorn app.main:app --reload
 from fastapi import FastAPI
 
 from app import __version__
-from app.api import health, incidents
+from app.api import health, incidents, logs
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 
@@ -23,8 +23,9 @@ def create_app() -> FastAPI:
     # Every route lives under /api so the frontend can proxy one prefix.
     app.include_router(health.router, prefix="/api")
     app.include_router(incidents.router, prefix="/api")
+    app.include_router(logs.router, prefix="/api")
 
-    # Turn service errors (NotFoundError, RuleViolation) into 404 / 422.
+    # Turn service errors (NotFoundError, RuleViolation, RequestRejected) into responses.
     register_error_handlers(app)
 
     return app

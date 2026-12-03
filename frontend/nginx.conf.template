@@ -18,6 +18,9 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 60s;
+        # nginx allows only 1 MB per request by default. Log uploads may be
+        # up to LOG_UPLOAD_MAX_BYTES (20 MB) plus the form wrapping.
+        client_max_body_size 21m;
     }
 
     # Built JS/CSS files have a content hash in their name, so they can be

@@ -585,3 +585,56 @@ to anyone.
 **Gotcha:** wrapping a long f-string over two lines and forgetting the `f` on
 the second part leaves `{fk.store()}` in the output. A test now checks that
 no placeholder is left in the logs.
+
+## OPS-18: Log file upload API (2026-12-03)
+
+**Uploads are untrusted input.** Everything about an uploaded file can lie:
+its name, its type and its size. So:
+- the **name** is only for display. We store the file as
+  `<incident id>/<random hex>.log`, so `../../etc/passwd.log` can't choose
+  where it lands ("path traversal"). The shown name keeps only the last part
+  and drops control characters.
+- the **type** comes from the extension (an allow-list) and from checking the
+  content: no NUL bytes, valid UTF-8. The browser's `Content-Type` is ignored.
+- the **size** is counted while copying in 64 KB chunks. The
+  `Content-Length` header is only used to refuse obviously huge requests
+  early. A missing or false header can't get a file past the limit.
+
+**Streaming instead of loading:** reading a 20 MB file into memory for each
+upload doesn't scale. We copy in chunks, and on the way: count bytes, hash
+(SHA-256) and decode UTF-8 piece by piece. The *incremental* decoder handles
+a multi-byte character (such as €) split across two chunks.
+
+**Clean up on every failure:** the copy goes to a temporary file first. Any
+rejection, or a database error, deletes it (`try/except` + `unlink`), so no
+half-uploaded files pile up. The tests check that the folder stays empty.
+
+**Duplicates:** the SHA-256 hash is a fingerprint of the content. A unique
+rule (incident_id, sha256) in the database stops the same file being
+uploaded twice to an incident (409), even when two uploads race.
+
+**Status codes say what's wrong:** 413 too large, 415 wrong type, 422 not text
+or empty, 409 duplicate, 404 unknown incident. One small `RequestRejected`
+exception carries the status and message, and one handler turns it into
+`{"detail": "..."}`.
+
+**Async route, sync work:** the upload route is `async` (it awaits the form),
+but the database and disk work is synchronous, so it runs in a worker thread
+(`run_in_threadpool`). Otherwise one slow upload would block every other
+request.
+
+**Safe downloads:** `Content-Disposition: attachment` plus
+`X-Content-Type-Options: nosniff`, so a browser never displays an uploaded
+file as a web page.
+
+**Docker gotchas found by a real end-to-end check:**
+- nginx allows only **1 MB** per request by default, so the proxy would have
+  rejected bigger logs. `client_max_body_size 21m` fixes it.
+- The backend container runs as a non-root user. The upload folder is created
+  and given to that user in the Dockerfile, so the new volume inherits that
+  owner and writes work.
+- The check ran as a separate Compose project
+  (`docker compose -p opspilot-smoke ...`), with its own database and volumes,
+  then `down -v --rmi local`. The dev data was never touched.
+
+**Decision note:** [0007: python-multipart for uploads](decisions/0007-python-multipart-for-uploads.md).
