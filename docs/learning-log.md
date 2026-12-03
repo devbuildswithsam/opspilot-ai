@@ -381,3 +381,51 @@ table. Manual checks on append-only tables belong inside
 `BEGIN; ... ROLLBACK;`.
 
 **Decision note:** [0004: Audit log from day one](decisions/0004-audit-log-from-day-one.md).
+
+## OPS-12: Incident API (2026-12-03)
+
+**The three layers in action:**
+- `api/incidents.py` only does HTTP: parse input, call the service, convert
+  the result to a schema.
+- `services/incident_service.py` holds the rules (status ↔ `resolved_at`,
+  time checks, audit) and commits once per action.
+- `repositories/incident_repository.py` builds the SQL (search, filters,
+  sorting, paging).
+
+**Dependency injection:** `Depends(get_db)` gives each request its own session,
+and `Depends(get_incident_service)` builds the service from it. Tests swap
+`get_db` for the rolled-back test session (`dependency_overrides`), so API
+tests hit a real database and leave nothing behind.
+
+**Errors without HTTP in the service:** the service raises `NotFoundError` or
+`RuleViolation` (plain Python). Handlers in `core/errors.py` turn them into
+404 and 422 in one place. Our 422 uses the same shape as FastAPI's own
+validation errors, so the UI needs one error handler.
+
+**PATCH = partial update:** `model_dump(exclude_unset=True)` gives only the
+fields the client sent. Rules then check the *final* values (sent + stored),
+e.g. a new `resolved_at` against the stored `started_at`.
+
+**Safe search and sort:**
+- Search uses bound parameters (no SQL injection).
+- `%` and `_` are escaped, so searching "50%" finds "50%" and not "50 anything".
+- Sorting only accepts a fixed list of names (`Literal`), so URL text never
+  becomes SQL.
+- A tie-breaker on `id` keeps paging stable.
+
+**Query parameter model:** `Annotated[IncidentListParams, Query()]` turns a
+Pydantic model into query parameters. `extra="forbid"` makes a typo like
+`?stauts=New` a 422 instead of being silently ignored.
+
+**Python gotcha:** a method named `list` inside a class hides the built-in
+`list` for later type hints in that class body (`list[Incident]` →
+"'function' object is not subscriptable"). We renamed it to `search`.
+
+**Time-dependent tests:** a test incident "started" at 09:58 UTC *today*, while
+it was only 08:40 UTC. Resolving it set `resolved_at = now`, before the start,
+and the rule correctly refused it. Tests now use fixed dates in the past.
+
+**Smoke test without leaving data behind:** the audit log can't be cleaned,
+so the manual end-to-end check ran against a throwaway database
+(`CREATE DATABASE opspilot_smoke` → migrate → server on :8001 → calls →
+`DROP DATABASE`), never against dev.
