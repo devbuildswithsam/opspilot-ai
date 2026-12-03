@@ -16,14 +16,14 @@ npm run build        # type check + production build into dist/
 
 Pages:
 
-| URL                   | Page                                                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `/`                   | redirects to `/incidents`                                                                                                 |
-| `/incidents`          | incident list: search, filters, sort, pages. All of them live in the URL, e.g. `/incidents?status=New&priority=P1`        |
-| `/incidents/new`      | create an incident                                                                                                        |
+| URL                   | Page                                                                                                                                                      |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                   | redirects to `/incidents`                                                                                                                                 |
+| `/incidents`          | incident list: search, filters, sort, pages. All of them live in the URL, e.g. `/incidents?status=New&priority=P1`                                        |
+| `/incidents/new`      | create an incident                                                                                                                                        |
 | `/incidents/:id`      | incident detail: fields, status change, audit history (incl. log uploads and markers); `?tab=logs` / `?tab=timeline` open those tabs (P3: Investigations) |
-| `/incidents/:id/edit` | edit an incident (sends only the changed fields)                                                                          |
-| `/status`             | system status (backend and database health)                                                                               |
+| `/incidents/:id/edit` | edit an incident (sends only the changed fields)                                                                                                          |
+| `/status`             | system status (backend and database health)                                                                                                               |
 
 Layout:
 
