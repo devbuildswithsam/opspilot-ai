@@ -377,6 +377,10 @@ with five steps:
 | `GET /api/investigations/{id}` | Status and steps (from its job) and, once it succeeded, the report |
 
 - **What a report records:** schema version, prompt version, provider, model, evidence hash, and whether it needed the repair. Two reports with the same evidence hash came from the same evidence.
+- **Citation check** (in the "validate" step): every cited evidence ID must be in the evidence pack the model was shown.
+  - Invalid IDs get a reason: "doesn't exist", "belongs to another incident", or "not in the evidence pack (the model wasn't shown it)".
+  - A timeline item, finding or suspected cause without a valid citation is marked **unsupported**. It is kept and shown with a warning, not hidden. Recommended checks may go without citations.
+  - The report stores `citation_score` (valid citations ÷ all citations; `null` if nothing was cited) and `citation_check` (the result per item). The validate step's message sums it up, e.g. "5 of 6 citations valid; 1 of 4 claims unsupported."
 - **Safety:**
   - The model only ever sees the redacted summary.
   - The evidence sits inside `<evidence>` tags. The prompt tells the model it's data, not instructions, and any `<evidence>` tags inside the logs are removed so they can't close the block early.

@@ -108,6 +108,10 @@ RcaReport
 4. Cited IDs are de-duplicated and kept in their original order.
 5. Valid types in P3: `EV-LOG-<file>:<line>`, `EV-GRP-<incident>-<fp>`,
    `EV-MRK-<id>`. P4 adds documents and past incidents (`EV-DOC`, `EV-INC`).
+6. (OPS-29) "Exists and belongs to this incident" is checked strictly: the ID
+   must be in the evidence pack the model was shown. The report stores a
+   citation score (valid citations / all citations) and the result per item
+   (`app/ai/citations.py`).
    New types are added to `app/evidence/ids.py`, and the schema picks them up
    from there.
 6. In the UI every ID becomes a link to the evidence (already possible through

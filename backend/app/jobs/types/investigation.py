@@ -5,7 +5,8 @@ Payload: {"investigation_id": 5}. Five steps:
     collect     the incident and what we know about it
     preprocess  the redacted evidence summary (P2), and its hash
     analyse     one LLM call with the versioned prompt
-    validate    parse the answer as an RcaReport; one repair call if it's invalid
+    validate    parse the answer as an RcaReport (one repair call if it's
+                invalid), then check every citation against the evidence pack
     report      save the validated report
 
 Each step keeps its output in `context.state`, so a retry after a failed
@@ -15,11 +16,14 @@ Each step keeps its output in `context.state`, so a retry after a failed
 import hashlib
 from collections.abc import Callable
 
+from app.ai.citations import NOT_IN_PACK, as_json, check_citations, describe
 from app.ai.prompts import rca_v1
 from app.ai.providers import LLMProvider, StructuredRequest, create_provider
 from app.ai.rca_parsing import InvalidRcaAnswer, parse_rca_answer
 from app.ai.rca_schema import RCA_SCHEMA_VERSION, RcaReport
 from app.core.config import get_settings
+from app.core.errors import NotFoundError, RequestRejected
+from app.evidence.ids import find_evidence_ids
 from app.jobs.registry import JobContext, JobStepDef, JobType, register
 from app.models.investigation import Investigation, RcaReportRecord
 from app.models.log_file import LogFileStatus
@@ -146,13 +150,40 @@ def validate(context: JobContext) -> str:
             ) from second
         repaired = True
         context.state["model"] = response.model
+    check = check_citations(
+        report,
+        find_evidence_ids(context.state["evidence"]),
+        explain=_citation_explainer(context),
+    )
     context.state["report"] = report.model_dump(mode="json")
     context.state["repaired"] = repaired
+    context.state["citation_check"] = as_json(check)
     fixed = " after one repair" if repaired else ""
     return (
         f"Valid RCA report{fixed}: {len(report.findings)} finding(s), "
-        f"{len(report.suspected_causes)} suspected cause(s)."
+        f"{len(report.suspected_causes)} suspected cause(s). {describe(check)}"
     )
+
+
+def _citation_explainer(context: JobContext):
+    """Why an ID outside the evidence pack doesn't count, in plain words."""
+    from app.services.evidence_service import EvidenceService
+
+    evidence = EvidenceService(context.session)
+    incident_id = context.state["incident_id"]
+
+    def explain(evidence_id: str) -> str:
+        try:
+            resolved = evidence.resolve(evidence_id)
+        except NotFoundError:
+            return "doesn't exist"
+        except RequestRejected:
+            return "not a valid evidence ID"
+        if resolved.incident_id != incident_id:
+            return "belongs to another incident"
+        return f"{NOT_IN_PACK} (the model wasn't shown it)"
+
+    return explain
 
 
 def save_report(context: JobContext) -> str:
@@ -167,6 +198,8 @@ def save_report(context: JobContext) -> str:
         "evidence_hash": context.state["evidence_hash"],
         "content": content,
         "repaired": context.state["repaired"],
+        "citation_score": context.state["citation_check"]["score"],
+        "citation_check": context.state["citation_check"],
     }
     if investigation.report is None:
         InvestigationRepository(context.session).add_report(

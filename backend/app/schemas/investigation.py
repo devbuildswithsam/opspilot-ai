@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from app.ai.citations import CitationCheck
 from app.ai.rca_schema import RcaReport
 from app.models.investigation import Investigation
 from app.models.job import JobStatus
@@ -22,6 +23,9 @@ class RcaReportRead(BaseModel):
     repaired: bool
     created_at: datetime
     content: RcaReport
+    # Share of cited IDs found in the evidence pack, and which claims are unsupported.
+    citation_score: float | None
+    citation_check: CitationCheck | None
 
 
 class InvestigationRead(BaseModel):
