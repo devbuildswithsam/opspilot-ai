@@ -204,3 +204,50 @@ checks then talked to the stale server. Now we confirm that the port is free
 after stopping.
 
 **Decision note:** [0001: sync SQLAlchemy with psycopg 3](decisions/0001-sync-sqlalchemy-with-psycopg.md).
+
+---
+
+## OPS-6: Frontend status page (2026-12-03)
+
+**Vite:** the dev server and build tool. `npm run dev` serves the app with
+instant reload on save. `npm run build` type-checks with TypeScript and bundles
+everything into small static files in `dist/`.
+
+**React component:** a function that returns what to show (JSX, i.e.
+HTML-like syntax in TypeScript). `StatusPage` is a component, and so is
+`Badge`. Components receive inputs as *props*: `<Badge ok label="ok" />`.
+
+**State (`useState`):** data that, when it changes, makes React re-draw the
+component. We keep **one** state value that is `loading`, `success` or `error`
+(a "discriminated union"), so the page can never be "loading and failed" at
+the same time.
+
+**Effects (`useEffect`):** code that syncs the component with the outside
+world, like fetching data when the page appears. The cleanup function
+(`controller.abort()`) cancels the request if the page disappears first.
+oxlint's `set-state-in-effect` rule caught us setting state *synchronously*
+inside the effect, which causes an extra render. The fix: set state only when
+the answer arrives, and set "loading" from the Refresh click (an event).
+
+**Dev proxy:** the browser only talks to `localhost:5173`, and Vite forwards
+`/api/...` to the backend. Same origin means no CORS configuration, and the
+backend address lives in config (`API_PROXY_TARGET`), not in browser code.
+
+**API client (`src/services/api.ts`):** the one place that knows URLs and
+response types. `HealthResponse` mirrors the backend's Pydantic model, so
+TypeScript catches mismatches.
+
+**Testing components:** React Testing Library renders a component into a fake
+browser (jsdom) and finds things *the way a user would*: by text or role
+(`getByRole('button', { name: 'Refresh' })`). `vi.stubGlobal('fetch', ...)`
+replaces the network with a fake, so we can test "backend down" or "HTTP 502"
+without a backend.
+
+**Lint vs format vs type check:** oxlint finds likely bugs, Prettier only
+fixes layout (quotes, line breaks), and `tsc` (in `npm run build`) checks
+types. CI runs all three.
+
+**Templates change:** the Vite template now ships TypeScript 7 and oxlint,
+and the ESLint TypeScript plugin doesn't support TS 7 yet. When a planned tool
+doesn't fit, record why in a decision note:
+[0002: oxlint instead of ESLint](decisions/0002-oxlint-instead-of-eslint.md).
