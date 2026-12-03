@@ -5,6 +5,7 @@ Import every model here, so `import app.models` registers all tables on
 """
 
 from app.models.audit_event import AuditEvent
+from app.models.error_group import ErrorGroup
 from app.models.incident import (
     Incident,
     IncidentCategory,
@@ -17,6 +18,7 @@ from app.models.log_file import LogFile, LogFileStatus
 
 __all__ = [
     "AuditEvent",
+    "ErrorGroup",
     "Incident",
     "IncidentCategory",
     "IncidentEnvironment",
