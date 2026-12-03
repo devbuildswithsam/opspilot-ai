@@ -9,8 +9,9 @@ An upload is checked in this order, each problem with its own clear error:
 5. the content is UTF-8 text without NUL bytes  -> 422
 6. the same content isn't already uploaded      -> 409
 
-Once stored, the file is parsed into log entries (LogParsingService). A file
-that can't be parsed is still kept: it's marked "failed", not rejected.
+Once stored, a background job ("parse_log_file", OPS-27) parses it into log
+entries (LogParsingService). Until then the file is "uploaded". A file that
+can't be parsed is still kept: it's marked "failed", not rejected.
 
 Uploaded files are untrusted data. They're stored under a name we generate
 (`<incident id>/<random>.log`), never under the name the user sent, so a name
@@ -27,11 +28,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError, RequestRejected
+from app.jobs.types.parse_log_file import NAME as PARSE_JOB
 from app.models.log_file import LogFile, LogFileStatus
 from app.repositories.incident_repository import IncidentRepository
 from app.repositories.log_file_repository import LogFileRepository
 from app.services.audit_service import AuditService, snapshot
-from app.services.log_parsing_service import LogParsingService
+from app.services.job_service import JobService
 
 ENTITY = "log_file"
 
@@ -166,9 +168,16 @@ class LogFileService:
             stored.unlink(missing_ok=True)
             raise
 
-        # The upload is saved. Parsing is a separate step with its own
-        # outcome (parsed or failed); it never deletes the stored file.
-        return LogParsingService(self.session, self.audit).parse(log_file, stored)
+        # The upload is saved. Parsing runs as a background job (OPS-27): the
+        # file stays "uploaded" until the worker has parsed it (or "failed").
+        # It never deletes the stored file.
+        JobService(self.session, self.audit).enqueue(
+            PARSE_JOB,
+            {"log_file_id": log_file.id, "upload_dir": str(self.upload_dir.resolve())},
+            incident_id=incident_id,
+        )
+        self.session.refresh(log_file)  # parsed already if JOB_EXECUTION=inline
+        return log_file
 
     # --- Internals ---------------------------------------------------------------
 

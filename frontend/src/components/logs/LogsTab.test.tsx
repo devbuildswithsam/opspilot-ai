@@ -290,6 +290,43 @@ describe('Log upload', () => {
     expect(requestedUrls(fetchMock).filter((u) => u === '/api/incidents/1/logs')).toHaveLength(2)
   })
 
+  it('waits for the background parsing, then shows the parsed file', async () => {
+    const waiting = makeLogFile({ status: 'uploaded', format: null, entry_count: null })
+    const { fetchMock, setFiles } = mockLogsBackend([])
+    const requests = installFakeXhr()
+    renderWithProviders(<App />, { route: '/incidents/1?tab=logs' })
+    await screen.findByText(/No log files yet/)
+
+    await userEvent.upload(screen.getByLabelText('Upload a log file'), file('pos-gateway.log'))
+    await userEvent.click(screen.getByRole('button', { name: 'Upload' }))
+    setFiles([waiting])
+    requests[0].respond(201, waiting)
+
+    expect(
+      await screen.findByText('Uploaded pos-gateway.log. Parsing it in the background…'),
+    ).toBeInTheDocument()
+    expect(await screen.findByText('Parsing…')).toBeInTheDocument()
+    // The new file is selected (the URL updates a moment later).
+    expect(await screen.findByText(/Its entries appear here when it’s done/)).toBeInTheDocument()
+    const groupLoads = () =>
+      requestedUrls(fetchMock).filter((u) => u.startsWith('/api/incidents/1/error-groups')).length
+    const loadsWhileWaiting = groupLoads()
+
+    // The worker finishes: the next poll of the file list sees it parsed.
+    setFiles([PARSED])
+
+    expect(
+      await screen.findByText(
+        'Uploaded pos-gateway.log: text format, 250 entries.',
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Parsing…')).not.toBeInTheDocument()
+    // The error groups (built from the entries) were loaded again.
+    await waitFor(() => expect(groupLoads()).toBeGreaterThan(loadsWhileWaiting))
+  })
+
   it('refuses a file type the backend would refuse, without uploading', async () => {
     mockLogsBackend([])
     const requests = installFakeXhr()

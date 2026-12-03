@@ -132,6 +132,17 @@ class Settings(BaseSettings):
     # and unknown models count as 0.
     llm_prices: dict[str, LlmPrice] = Field(default_factory=dict)
 
+    # --- Background jobs (ADR 0009) ------------------------------------------
+    # "worker": jobs wait in the jobs table until the worker process
+    # (python -m app.jobs.worker) runs them. "inline": run them at once,
+    # inside the request; for tests and quick experiments only.
+    job_execution: Literal["worker", "inline"] = "worker"
+    # How often an idle worker checks for new jobs, in seconds.
+    job_poll_seconds: float = Field(default=1.0, gt=0, le=60)
+    # A running job whose heartbeat is older than this (seconds) is treated as
+    # interrupted when a worker starts, and marked failed so it can be retried.
+    job_stale_seconds: int = Field(default=600, ge=30)
+
     @model_validator(mode="after")
     def _require_llm_endpoint(self) -> Self:
         if self.llm_provider == "openai_compatible" and not (self.llm_base_url and self.llm_model):

@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 
-import { useUploadLogFile } from '../../hooks/useLogs'
+import { useLogFiles, useUploadLogFile } from '../../hooks/useLogs'
 import { LOG_EXTENSIONS, type LogFile } from '../../types/logs'
 import { checkLogFile } from './logFiles'
 
@@ -11,6 +11,7 @@ import { checkLogFile } from './logFiles'
  */
 export function LogUpload(props: { incidentId: number; onUploaded: (file: LogFile) => void }) {
   const upload = useUploadLogFile(props.incidentId)
+  const files = useLogFiles(props.incidentId)
   const [file, setFile] = useState<File | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [result, setResult] = useState<LogFile | null>(null)
@@ -74,12 +75,22 @@ export function LogUpload(props: { incidentId: number; onUploaded: (file: LogFil
           Upload failed: {upload.error.message}
         </p>
       )}
-      {result && <UploadResult file={result} />}
+      {result && (
+        // The latest state from the file list: it changes when parsing finishes.
+        <UploadResult file={files.data?.find((f) => f.id === result.id) ?? result} />
+      )}
     </form>
   )
 }
 
 function UploadResult({ file }: { file: LogFile }) {
+  if (file.status === 'uploaded') {
+    return (
+      <p role="status" className="log-upload__done">
+        Uploaded {file.original_name}. Parsing it in the background…
+      </p>
+    )
+  }
   if (file.status === 'failed') {
     return (
       <p role="alert" className="form-error">

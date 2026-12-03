@@ -962,3 +962,40 @@ the table can't leak evidence.
 
 **Money as `Decimal`.** Cost is computed with `Decimal`, not `float`, so
 prices like 0.59 USD per million tokens don't pick up rounding errors.
+
+## OPS-27: Background jobs in Postgres (2026-12-03)
+
+**A queue can be a table.** A job is a row with a status. Workers ask for
+"the oldest queued job" with `SELECT … FOR UPDATE SKIP LOCKED`:
+
+- `FOR UPDATE` locks the row, so nobody else changes it meanwhile.
+- `SKIP LOCKED` makes a second worker skip a row that's already locked, instead of waiting for it.
+
+So each job goes to exactly one worker. A test proves it with two real
+database connections.
+
+**Commit progress as you go.** The API and the worker are separate
+processes, and the API only sees committed data. So the runner commits after
+every step change, and the UI can show "step 2 of 3, running".
+
+**Retry from where it failed.** Each step's result is saved in the job's
+`result` after the step succeeds. A retry skips the finished steps and
+reuses their results.
+
+**Crashes leave clues.** A job still "running" with an old heartbeat when a
+worker starts must have been interrupted. It's marked failed, so it can be
+retried instead of looking busy forever.
+
+**Inline mode for tests.** With `JOB_EXECUTION=inline` a job runs inside the
+request, so the hundreds of existing upload tests still see parsed files at
+once. Separate tests check the real queued path.
+
+**A test that passed for the wrong reason, then failed by chance.** The new
+"parsing in the background" UI test was flaky at first: it checked text that
+only appears after an async URL update, with `getByText` instead of
+`findByText`. Five clean runs in a row after the fix.
+
+**Prove it end to end.** A smoke script started the real API and worker
+against a throwaway database. It watched a demo job report progress, fail
+on purpose, get retried and finish, and saw an upload parsed by the worker.
+CI now runs a demo job through the Docker worker too.

@@ -146,6 +146,18 @@ jobs:
           echo
           grep -q '"total":15' incidents.json
 
+      - name: The worker runs background jobs
+        run: |
+          docker compose exec -T backend python -m app.scripts.demo_job --seconds 0 | tee demo.txt
+          job_id=$(grep -o 'demo job [0-9]*' demo.txt | grep -o '[0-9]*$')
+          for i in $(seq 1 30); do
+            curl --fail --silent "http://127.0.0.1:8080/api/jobs/${job_id}" > job.json
+            status=$(python3 -c "import json; print(json.load(open('job.json'))['status'])")
+            if [ "$status" = "succeeded" ]; then cat job.json; echo; exit 0; fi
+            sleep 1
+          done
+          echo "Job ${job_id} did not finish:"; cat job.json; exit 1
+
       - name: Show logs (only if something failed)
         if: failure()
         run: docker compose logs

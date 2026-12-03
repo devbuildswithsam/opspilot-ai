@@ -5,7 +5,7 @@
 #
 #   docker compose up -d db            only the database (for local development)
 #   docker compose ps                  status (wait for "healthy")
-#   docker compose logs -f backend     follow a service's logs
+#   docker compose logs -f backend     follow a service's logs (or: worker)
 #   docker compose down                stop everything (data is kept)
 #   docker compose down -v             stop and DELETE all data
 #
@@ -36,7 +36,7 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
-    environment:
+    environment: &backend-environment
       APP_ENV: ${APP_ENV:-development}
       APP_NAME: ${APP_NAME:-OpsPilot AI}
       # Connect to the "db" service by its name on the Compose network.
@@ -51,6 +51,17 @@ services:
       SAMPLE_DATA_DIR: /sample_data
       UPLOAD_DIR: /data/uploads
       LOG_UPLOAD_MAX_BYTES: ${LOG_UPLOAD_MAX_BYTES:-20971520}
+      REDACTION_REDACT_IPS: ${REDACTION_REDACT_IPS:-false}
+      EVIDENCE_SUMMARY_MAX_CHARS: ${EVIDENCE_SUMMARY_MAX_CHARS:-12000}
+      # LLM provider (ADR 0008). Empty values mean the built-in mock.
+      # For a local Ollama use http://host.docker.internal:11434/v1: inside a
+      # container, "localhost" is the container itself.
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_JSON_MODE: ${LLM_JSON_MODE:-json_schema}
+      JOB_EXECUTION: worker
     volumes:
       # Synthetic sample data, read-only, for:
       #   docker compose exec backend python -m app.scripts.seed
@@ -72,6 +83,20 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+
+  # Runs background jobs (log parsing, AI investigations): same image and
+  # settings as the backend, different command (ADR 0009).
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    environment: *backend-environment
+    # The backend container applies the migrations; start once it's healthy.
+    entrypoint: ["python", "-m", "app.jobs.worker"]
+    volumes:
+      - uploads:/data/uploads # the uploaded files it parses
+    depends_on:
+      backend:
+        condition: service_healthy
 
   frontend:
     build: ./frontend
