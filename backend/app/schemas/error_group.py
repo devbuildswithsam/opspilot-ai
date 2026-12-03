@@ -12,6 +12,7 @@ class ErrorGroupRead(BaseModel):
 
     id: int
     incident_id: int
+    evidence_id: str  # EV-GRP-<incident>-<fingerprint>
     rank: int
     template: str
     service: str | None
@@ -20,6 +21,7 @@ class ErrorGroupRead(BaseModel):
     first_seen: datetime | None
     last_seen: datetime | None
     sample_entry_ids: list[int]
+    last_entry_id: int | None
     count_before: int
     count_during: int
     is_spike: bool

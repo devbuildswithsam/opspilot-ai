@@ -25,6 +25,12 @@ class ErrorGroupRepository:
         )
         return list(self.session.scalars(query))
 
+    def get_by_fingerprint(self, incident_id: int, fingerprint: str) -> ErrorGroup | None:
+        query = select(ErrorGroup).where(
+            ErrorGroup.incident_id == incident_id, ErrorGroup.fingerprint == fingerprint
+        )
+        return self.session.scalars(query).first()
+
     def replace_for_incident(self, incident_id: int, groups: Sequence[ErrorGroup]) -> None:
         self.session.execute(delete(ErrorGroup).where(ErrorGroup.incident_id == incident_id))
         self.session.add_all(groups)
