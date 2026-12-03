@@ -71,6 +71,15 @@ docker compose down            # stop (data is kept)
 docker compose down -v         # stop and delete all data
 ```
 
+**Load the sample incidents** (15 fictional incidents, safe to run again):
+
+```bash
+docker compose exec backend python -m app.scripts.seed
+```
+
+See [`sample_data/README.md`](sample_data/README.md). Locally without Docker:
+`cd backend` then `uv run python -m app.scripts.seed`.
+
 Settings live in `.env` (see the comments in `.env.example`). Empty values use
 local-development defaults. All ports are bound to `127.0.0.1`, so they're only
 reachable from your machine.

@@ -30,7 +30,7 @@ SystemName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 Description = Annotated[str, Field(max_length=10_000)]
 
 
-def _check_time_order(
+def check_time_order(
     started_at: datetime | None,
     detected_at: datetime | None,
     resolved_at: datetime | None,
@@ -63,7 +63,7 @@ class IncidentCreate(BaseModel):
 
     @model_validator(mode="after")
     def _times_in_order(self) -> Self:
-        _check_time_order(self.started_at, self.detected_at, None)
+        check_time_order(self.started_at, self.detected_at, None)
         return self
 
 
@@ -113,7 +113,7 @@ class IncidentUpdate(BaseModel):
         # Only checks the times sent together in this update. The service
         # (OPS-12) also checks them against the incident's stored times, and
         # the database CHECK constraints catch anything that slips through.
-        _check_time_order(self.started_at, self.detected_at, self.resolved_at)
+        check_time_order(self.started_at, self.detected_at, self.resolved_at)
         return self
 
 

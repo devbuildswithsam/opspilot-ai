@@ -135,6 +135,17 @@ jobs:
           grep -q '"database":"ok"' health.json
           curl --fail --silent http://127.0.0.1:8080/ | grep -q '<title>OpsPilot AI</title>'
 
+      - name: Seed sample data (twice) and list it through the frontend
+        run: |
+          docker compose exec -T backend python -m app.scripts.seed | tee seed1.txt
+          grep -q 'created 15, skipped 0' seed1.txt
+          # Running it again must change nothing.
+          docker compose exec -T backend python -m app.scripts.seed | tee seed2.txt
+          grep -q 'created 0, skipped 15' seed2.txt
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/incidents | tee incidents.json
+          echo
+          grep -q '"total":15' incidents.json
+
       - name: Show logs (only if something failed)
         if: failure()
         run: docker compose logs

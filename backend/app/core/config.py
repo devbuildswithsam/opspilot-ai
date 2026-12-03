@@ -10,6 +10,7 @@ Never hard-code secrets or URLs anywhere else. Add them here as settings.
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
@@ -57,6 +58,13 @@ class Settings(BaseSettings):
     # --- Audit log ---------------------------------------------------------
     # Name recorded as the "actor" of every change until user login exists.
     audit_default_actor: str = Field(default="local-engineer", min_length=1, max_length=100)
+
+    # --- Sample data -------------------------------------------------------
+    # Folder with the synthetic sample data (sample_data/ in the repo root).
+    # The default works both from a checkout (backend/app/core/config.py ->
+    # repo root) and in the Docker image (/app/app/core/config.py -> /), where
+    # docker-compose.yml mounts the folder at /sample_data.
+    sample_data_dir: Path = Path(__file__).resolve().parents[3] / "sample_data"
 
     @model_validator(mode="after")
     def _require_database_url_in_production(self) -> Self:
