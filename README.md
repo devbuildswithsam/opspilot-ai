@@ -86,6 +86,29 @@ uv run uvicorn app.main:app --reload      # start the API on http://127.0.0.1:80
 The real-database tests are skipped when no database is running. In CI they
 always run (`REQUIRE_DB=1`).
 
+## Frontend (local development)
+
+Requires Node.js 22+. Start the database and backend first (see above), then
+in a second terminal:
+
+```powershell
+cd frontend
+npm install                               # first time only
+npm run dev                               # http://localhost:5173
+```
+
+The status page shows API, database and overall health, with a Refresh
+button. The dev server forwards `/api/...` to the backend, so no CORS setup is
+needed. Set `API_PROXY_TARGET` to point it at a different backend (default
+`http://127.0.0.1:8000`).
+
+```powershell
+npm test                    # Vitest + React Testing Library
+npm run lint                # oxlint
+npm run format:check        # Prettier (npm run format to fix)
+npm run build               # type check + production build
+```
+
 Tests and code quality:
 
 ```powershell

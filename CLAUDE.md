@@ -76,7 +76,7 @@ Statuses are **To Do → In Progress → Done** (no In Review / Dev Complete).
 
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2.x, Alembic, Pydantic v2 / pydantic-settings, `uv`, `ruff`, `pytest`
 - Database: PostgreSQL 16 using the `pgvector/pgvector` image
-- Frontend: React + Vite + TypeScript, ESLint, Prettier, Vitest + React Testing Library
+- Frontend: React + Vite + TypeScript 7, oxlint (not ESLint, see ADR 0002), Prettier, Vitest + React Testing Library
   (React Router, TanStack Query, React Hook Form + Zod when needed)
 - Containers: Docker + Docker Compose. CI: GitHub Actions. GitHub CLI: `gh`.
 - LLM (from P3): our own provider interface; OpenAI-compatible providers (Groq/Gemini), optional Ollama.
@@ -111,5 +111,5 @@ Statuses are **To Do → In Progress → Done** (no In Review / Dev Complete).
 - Backend: `cd backend` → `uv run uvicorn app.main:app --reload` · `uv run pytest` · `uv run ruff check .`
 - When starting a server for a check, stop it afterwards and confirm the port is free
   (match the process command line on `app.main:app --port <port>`).
-- Frontend: `cd frontend` → `npm run dev` · `npm test` · `npm run lint`
+- Frontend: `cd frontend` → `npm install` · `npm run dev` · `npm test` · `npm run lint` · `npm run format:check` · `npm run build`
 - Everything: `docker compose up --build`

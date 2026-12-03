@@ -147,9 +147,9 @@ These are set on GitHub (Settings → Branches / General):
 - **Conversations resolved.** Every review comment thread on the PR must be
   marked resolved before merging.
 - **Squash merge only**, and the branch is deleted automatically after merge.
-- **Required status check `backend`:** the CI job in `.github/workflows/ci.yml`
-  (ruff lint, ruff format check, pytest) must pass. The branch must also be up
-  to date with `main`. The frontend job joins in OPS-6.
+- **Required status checks `backend` and `frontend`:** both CI jobs in
+  `.github/workflows/ci.yml` must pass. The branch must also be up to date
+  with `main`.
 - **Auto-merge enabled:** a PR with auto-merge on merges itself the moment its
   checks pass.
 
@@ -160,6 +160,7 @@ These are set on GitHub (Settings → Branches / General):
 | Job       | Steps                                                                      |
 |-----------|----------------------------------------------------------------------------|
 | `backend` | Postgres service container → install uv → `uv sync --locked` → `ruff check` → `ruff format --check` → `alembic upgrade head` → `pytest` (real-DB tests required via `REQUIRE_DB=1`) |
+| `frontend` | Node 22 → `npm ci` → `npm run lint` (oxlint) → `npm run format:check` → `npm test` → `npm run build` |
 
 See runs: the **Actions** tab on GitHub, or `gh run list` / `gh run view <id> --log-failed`.
 
