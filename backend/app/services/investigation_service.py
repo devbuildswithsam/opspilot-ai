@@ -29,7 +29,12 @@ class InvestigationService:
         self.investigations = InvestigationRepository(session)
         self.audit = audit or AuditService(session)
 
-    def start(self, incident_id: int) -> Investigation:
+    def start(self, incident_id: int, prompt_version: str | None = None) -> Investigation:
+        """Queue an investigation. `prompt_version` (default: the current prompt) is
+        only chosen by the evaluation runner; the API always uses the current one."""
+        version = prompt_version or CURRENT_RCA_PROMPT.VERSION
+        if version not in investigation_job.PROMPTS:
+            raise RequestRejected(422, f"Unknown prompt version {version!r}.")
         self._require_incident(incident_id)
         running = self.investigations.active_for_incident(incident_id)
         if running is not None:
@@ -43,7 +48,7 @@ class InvestigationService:
                 incident_id=incident_id,
                 # Until users log in, the configured default actor started it.
                 created_by=self.audit.actor,
-                prompt_version=CURRENT_RCA_PROMPT.VERSION,
+                prompt_version=version,
             )
         )
         self.session.flush()

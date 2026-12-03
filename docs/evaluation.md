@@ -113,3 +113,52 @@ The scenarios folder comes from the `EVALUATION_DIR` setting (default:
 3. Run `generate_eval_logs`.
 4. Write `ground_truth.yaml` and run the tests. The loader names the folder
    and the problem if anything is wrong.
+
+## Running the evaluation
+
+```powershell
+docker compose up -d db                              # from the repo root
+cd backend
+uv run python -m app.ai.evaluation.run               # all scenarios, saved
+uv run python -m app.ai.evaluation.run --judge       # + LLM-as-judge for rubric misses
+uv run python -m app.ai.evaluation.run --scenario 01-disk-full --no-save
+uv run python -m app.ai.evaluation.run --prompt-version rca_v1
+```
+
+For each scenario the runner does what an engineer would do: it creates the
+incident, uploads the logs (parsed, grouped and redacted as usual) and
+starts an investigation with the **configured** LLM provider: the offline
+mock unless `LLM_PROVIDER` is set in `.env`. Then it scores the report.
+
+- **Nothing is kept in the database.** Everything runs in one transaction
+  that is rolled back at the end. Only the incident-number counter moves on
+  (database sequences ignore rollbacks). Uploads go to a temporary folder.
+- **Results:** `evaluation/results/<run id>.json` (everything, including
+  each cause's score and the judge's decisions) and `<run id>.md` (the
+  scorecard). The run id is the UTC time, e.g. `20261203-203011`.
+- **Comparison:** each run is compared with the newest earlier run in
+  `evaluation/results/`. The Markdown shows what changed in the settings
+  (prompt version, provider, model, judge), the change of every metric, and
+  which scenarios flipped (e.g. top-1 ❌ → ✅).
+
+### The metrics
+
+| Metric | What it means |
+|---|---|
+| Root cause hit, top-1 / top-3 | The first (or one of the first three) suspected causes matches the planted cause: `match_terms` rubric first, then the judge if `--judge`. Only scenarios with a known cause; a failed run counts as a miss. |
+| Citation validity | Mean citation score (OPS-29): the share of cited IDs that are in the evidence pack. |
+| Key evidence recall | Share of key evidence lines the report cites, directly or through their error group (the `EV-GRP-…` ID or another line of the same group). |
+| Key evidence in the evidence pack | Share of key lines that were in what the model saw. A low value is preprocessing's fault, not the model's. |
+| No hypothesis labelled confirmed | Share of reports whose causes are all *suspected* (must be 100%). |
+| Insufficient-evidence handling | Unclear scenarios only: no high-confidence cause, and every expected missing item is mentioned. |
+| Latency, tokens, cost | Wall time of the investigation, and the recorded LLM calls (judge calls not included). Cost is `n/a` when a model has no price in `LLM_PRICES`. |
+
+### The LLM judge (`--judge`)
+
+The keyword rubric is strict. With `--judge`, each top-3 cause the rubric
+rejected is shown to the LLM next to the known answer, and the LLM says
+whether both describe the same mechanism. Only model-written text and the
+hand-written ground truth are sent, never logs. The candidate is fenced as
+data. Every verdict is saved under *LLM judge decisions* for a human to
+spot-check. A wrong judge is a reason to tighten the rubric or the judge
+prompt.

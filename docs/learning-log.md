@@ -1180,3 +1180,37 @@ exact line it found.
 **YAML, safely.** PyYAML was already installed (uvicorn needs it). I declared
 it directly and only use `safe_load`, which can't build Python objects from a
 file ([ADR 0010](decisions/0010-pyyaml-for-evaluation-ground-truth.md)).
+
+## OPS-35: Evaluation runner and scorecard (2026-12-04)
+
+**Measure the real pipeline, not a copy.** The runner does what an engineer
+does: it creates the incident, uploads the logs and presses Investigate,
+through the same services. Then it scores the saved report. A shortcut
+("feed the logs straight to the prompt") would measure something we don't
+ship.
+
+**Evaluate without leaving a mess.** Everything runs in one database
+transaction that is rolled back at the end, the same trick the tests use.
+The incident-number counter still moves on, because database sequences
+ignore rollbacks.
+
+**Separate "the model missed it" from "the model never saw it".** Key
+evidence recall alone can't tell the two apart, so the runner also checks
+which key lines were in the evidence pack. The first baseline shows that
+29% weren't, mostly INFO lines such as "Started payment-gateway 2.4.0". That's
+a preprocessing finding the AI can't fix.
+
+**A judge needs a judge.** An LLM can accept wordings the keyword rubric
+misses, but it can also be wrong. So the rubric decides first, the judge only
+reviews rubric misses, and every verdict is saved for a human to check.
+
+**Test the tester.** An "oracle" fake LLM that knows the answer must score
+full marks, and the mock must score zero. When a metric's code was broken on
+purpose (group-based recall turned off), a test failed. And a test runs two
+prompt versions back to back and checks that the comparison shows the
+difference.
+
+**A shell gotcha, again.** A backup for that mutation check went to `$TMP`,
+not where I restored from, so the restore failed silently. I found the real
+backup and checked the file before moving on. Lesson: always check that a
+backup exists *before* changing the original.

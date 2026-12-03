@@ -479,6 +479,29 @@ uv run python -m app.scripts.generate_eval_logs    # regenerate the scenario log
 uv run pytest tests/test_evaluation_scenarios.py   # load, validate, and resolve key evidence
 ```
 
+**Run the evaluation** (needs the database; uses the LLM provider from `.env`, the offline mock by default):
+
+```powershell
+uv run python -m app.ai.evaluation.run           # all scenarios -> evaluation/results/<run id>.json + .md
+uv run python -m app.ai.evaluation.run --judge   # also ask the LLM to review rubric misses
+```
+
+Nothing is left in the database. Each run is compared with the previous one: setting changes (e.g. the prompt version), metric deltas and flipped scenarios.
+
+**Latest scores** (run `20261203-203011`, prompt `rca_v1`, **offline mock provider**, 16 scenarios):
+
+| Metric | Score |
+|---|---|
+| Root cause hit, top-1 / top-3 | 0% / 0% |
+| Citation validity | 100% |
+| Key evidence recall | 21% |
+| Key evidence in the evidence pack | 71% |
+| No hypothesis labelled confirmed | 100% |
+| Insufficient-evidence handling | 0% |
+| Latency (mean) | 272 ms |
+
+The mock doesn't analyse anything (it cites the first IDs it sees), so these are the floor: they show that the measuring works. Real-model scores come once an LLM provider is configured. One finding already: 29% of the key evidence lines never reach the evidence pack the model sees. These are mostly INFO-level change lines such as a new version starting.
+
 Tests:
 
 ```powershell

@@ -1,0 +1,390 @@
+"""Run the investigation pipeline on every evaluation scenario and score it (OPS-35).
+
+    uv run python -m app.ai.evaluation.run                 # all scenarios
+    uv run python -m app.ai.evaluation.run --judge         # + LLM-as-judge
+    uv run python -m app.ai.evaluation.run --prompt-version rca_v1
+    uv run python -m app.ai.evaluation.run --scenario 01-disk-full --no-save
+
+For each scenario it does what an engineer would do: create the incident,
+upload the logs (they are parsed, grouped and redacted as usual), and start
+an investigation with the configured LLM provider (the offline mock unless
+LLM_PROVIDER is set). Then it scores the report (see metrics.py).
+
+Everything runs inside one database transaction that is rolled back at the
+end, so the database is left as it was. (Only the incident number counter
+moves on: database sequences ignore rollbacks.) Uploaded files go to a
+temporary folder. The results are written to evaluation/results/:
+<run id>.json (everything) and <run id>.md (the scorecard, compared with the
+previous run).
+"""
+
+import argparse
+import json
+import tempfile
+import time
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.ai.evaluation import judge
+from app.ai.evaluation.metrics import (
+    TOP_K,
+    JudgeDecision,
+    ScenarioResult,
+    apply_hits,
+    compare,
+    insufficient_handled,
+    markdown,
+    result_to_dict,
+    score_causes,
+    scorecard,
+)
+from app.ai.evaluation.scenarios import EvaluationScenario, load_scenarios
+from app.ai.prompts import CURRENT_RCA_PROMPT
+from app.ai.providers import create_provider
+from app.ai.providers.base import LLMError, LLMProvider
+from app.ai.rca_schema import RCA_SCHEMA_VERSION, RcaReport
+from app.core.config import get_settings
+from app.db.session import get_engine
+from app.evidence.ids import (
+    GroupEvidence,
+    InvalidEvidenceId,
+    LogEvidence,
+    find_evidence_ids,
+    log_evidence_id,
+    parse_evidence_id,
+)
+from app.jobs.runner import run_job
+from app.jobs.types import investigation as investigation_job
+from app.models.job import JobStatus
+from app.models.llm_call import LlmCall
+from app.models.root_cause import RootCause, RootCauseStatus
+from app.preprocessing.grouping import fingerprint
+from app.preprocessing.templates import message_template
+from app.repositories.log_entry_repository import LogEntryRepository
+from app.schemas.incident import IncidentCreate
+from app.services.evidence_service import EvidenceService
+from app.services.incident_service import IncidentService
+from app.services.investigation_service import InvestigationService
+from app.services.job_service import JobService
+from app.services.llm_service import CallContext, LlmService
+from app.services.log_file_service import LogFileService
+
+JUDGE_PURPOSE = "eval_judge"
+
+
+def make_judge_provider() -> LLMProvider:
+    """The judge uses the configured provider (tests replace this function)."""
+    return create_provider(get_settings())
+
+
+# --- one scenario -------------------------------------------------------------------
+
+
+class ScenarioRun:
+    """Runs one scenario in `session` and scores it."""
+
+    def __init__(
+        self,
+        session: Session,
+        scenario: EvaluationScenario,
+        upload_dir: Path,
+        prompt_version: str,
+        judge_provider: LLMProvider | None,
+    ) -> None:
+        self.session = session
+        self.scenario = scenario
+        self.truth = scenario.ground_truth
+        self.upload_dir = upload_dir
+        self.prompt_version = prompt_version
+        self.judge_provider = judge_provider
+        self.entries = LogEntryRepository(session)
+        self.decisions: list[JudgeDecision] = []
+        self.meta: dict[str, str] = {}
+
+    def run(self) -> ScenarioResult:
+        result = ScenarioResult(
+            name=self.scenario.name,
+            external_ref=self.scenario.incident.external_ref,
+            failure_type=self.truth.failure_type.value,
+            insufficient_evidence=self.truth.insufficient_evidence,
+            key_evidence_total=len(self.scenario.key_lines),
+        )
+        incident_id = self._create_incident()
+        file_ids = self._upload_logs(incident_id)
+
+        started = time.perf_counter()
+        investigation = InvestigationService(self.session).start(incident_id, self.prompt_version)
+        self._run_queued_jobs(incident_id)
+        self.session.refresh(investigation)
+        result.latency_ms = round((time.perf_counter() - started) * 1000)
+        self._add_llm_usage(result, investigation.id)
+
+        report = investigation.report
+        if report is None:
+            result.status = "failed"
+            result.error = (investigation.job.error if investigation.job else None) or "no report"
+            apply_hits(result)
+            return result
+        self.meta = {"provider": report.provider, "model": report.model}
+
+        content = report.content
+        causes = content.get("suspected_causes", [])
+        result.causes = score_causes(self.truth, causes)
+        if self.judge_provider is not None and not self.truth.insufficient_evidence:
+            self._judge(result, causes, investigation.id)
+        apply_hits(result)
+
+        cited = RcaReport.model_validate(content).cited_evidence_ids()
+        result.citation_score = report.citation_score
+        result.citations_total = len(cited)
+        self._key_evidence(result, incident_id, file_ids, cited)
+
+        saved = self.session.scalars(
+            select(RootCause.status).where(RootCause.investigation_id == investigation.id)
+        ).all()
+        result.no_confirmed = all(
+            c.get("status", "suspected") == "suspected" for c in causes
+        ) and all(status == RootCauseStatus.SUSPECTED for status in saved)
+        if self.truth.insufficient_evidence:
+            result.insufficient_handled = insufficient_handled(
+                self.truth, causes, content.get("missing_evidence", [])
+            )
+        return result
+
+    # -- steps --
+
+    def _create_incident(self) -> int:
+        incident = self.scenario.incident
+        data = IncidentCreate(
+            title=incident.title,
+            description=incident.description,
+            priority=incident.priority,
+            category=incident.category,
+            affected_system=incident.affected_system,
+            environment=incident.environment,
+            started_at=incident.started_at,
+            detected_at=incident.detected_at,
+        )
+        return IncidentService(self.session).create(data).id
+
+    def _upload_logs(self, incident_id: int) -> dict[str, int]:
+        settings = get_settings()
+        service = LogFileService(self.session, self.upload_dir, settings.log_upload_max_bytes)
+        file_ids = {}
+        for path in self.scenario.log_files:
+            with path.open("rb") as source:
+                file_ids[path.name] = service.upload(incident_id, path.name, source).id
+        self._run_queued_jobs(incident_id)
+        return file_ids
+
+    def _run_queued_jobs(self, incident_id: int) -> None:
+        """Run this incident's queued jobs here (with JOB_EXECUTION=inline they already ran).
+
+        Only this incident's jobs: a worker's queue is never touched.
+        """
+        jobs = JobService(self.session).list_recent(incident_id, limit=100)
+        for job in sorted(jobs, key=lambda job: job.id):
+            if job.status == JobStatus.QUEUED:
+                run_job(self.session, job)
+
+    def _judge(self, result: ScenarioResult, causes: list[dict], investigation_id: int) -> None:
+        assert self.judge_provider is not None
+        service = LlmService(self.session, self.judge_provider)
+        for score, cause in zip(result.causes[:TOP_K], causes, strict=False):
+            if score.rubric:
+                continue
+            try:
+                response = service.generate_structured(
+                    judge.build_request(self.truth, cause),
+                    CallContext(purpose=JUDGE_PURPOSE, investigation_id=investigation_id),
+                )
+                same, reason = judge.parse_verdict(response.text)
+                model = response.model
+            except LLMError as error:
+                same, reason, model = None, f"Judge call failed: {error}", self.judge_provider.model
+            score.judge = same
+            self.decisions.append(
+                JudgeDecision(self.scenario.name, score.rank, score.title, same, reason, model)
+            )
+
+    def _key_evidence(
+        self, result: ScenarioResult, incident_id: int, file_ids: dict[str, int], cited: list[str]
+    ) -> None:
+        """Count key lines cited (directly or via their group) and present in the pack."""
+        pack = find_evidence_ids(EvidenceService(self.session).summary(incident_id).text)
+        cited_ids, cited_groups = set(cited), self._groups_of(cited)
+        pack_ids, pack_groups = set(pack), self._groups_of(pack)
+        for key in self.scenario.key_lines:
+            evidence_id = log_evidence_id(file_ids[key.file], key.line_no)
+            group = self._group_of_line(file_ids[key.file], key.line_no)
+            if evidence_id in cited_ids or (group is not None and group in cited_groups):
+                result.key_evidence_cited += 1
+            if evidence_id in pack_ids or (group is not None and group in pack_groups):
+                result.key_evidence_available += 1
+
+    def _groups_of(self, evidence_ids: list[str]) -> set[str]:
+        """The group fingerprints that a list of evidence IDs points at."""
+        groups = set()
+        for evidence_id in evidence_ids:
+            try:
+                ref = parse_evidence_id(evidence_id)
+            except InvalidEvidenceId:
+                continue
+            if isinstance(ref, GroupEvidence):
+                groups.add(ref.fingerprint)
+            elif isinstance(ref, LogEvidence):
+                group = self._group_of_line(ref.log_file_id, ref.line_no)
+                if group is not None:
+                    groups.add(group)
+        return groups
+
+    def _group_of_line(self, log_file_id: int, line_no: int) -> str | None:
+        """The fingerprint an entry would have as an error group (same template,
+        service and level), so citing any line of that group counts."""
+        entry = self.entries.find_at_line(log_file_id, line_no)
+        if entry is None:
+            return None
+        level = entry.level.value if entry.level is not None else None
+        return fingerprint(message_template(entry.message), entry.service, level)
+
+    def _add_llm_usage(self, result: ScenarioResult, investigation_id: int) -> None:
+        """Calls, tokens and cost of the investigation (judge calls don't count)."""
+        calls = self.session.scalars(
+            select(LlmCall).where(
+                LlmCall.investigation_id == investigation_id, LlmCall.purpose != JUDGE_PURPOSE
+            )
+        ).all()
+        result.llm_calls = len(calls)
+        result.input_tokens = sum(call.input_tokens or 0 for call in calls)
+        result.output_tokens = sum(call.output_tokens or 0 for call in calls)
+        costs = [call.estimated_cost_usd for call in calls]
+        result.cost_usd = (
+            float(sum(costs)) if costs and all(c is not None for c in costs) else None  # type: ignore[arg-type]
+        )
+
+
+# --- the whole run --------------------------------------------------------------------
+
+
+def run_scenarios(
+    session: Session,
+    scenarios: Sequence[EvaluationScenario],
+    prompt_version: str,
+    use_judge: bool = False,
+    log=print,
+) -> dict[str, Any]:
+    """Run and score every scenario in `session`. Returns the run (without comparison)."""
+    judge_provider = make_judge_provider() if use_judge else None
+    results, decisions, meta = [], [], {}
+    with tempfile.TemporaryDirectory(prefix="opspilot-eval-") as upload_dir:
+        for number, scenario in enumerate(scenarios, start=1):
+            log(f"[{number}/{len(scenarios)}] {scenario.name} …")
+            runner = ScenarioRun(
+                session, scenario, Path(upload_dir), prompt_version, judge_provider
+            )
+            try:
+                result = runner.run()
+            except Exception as error:  # one broken scenario shouldn't stop the run
+                session.rollback()
+                result = ScenarioResult(
+                    name=scenario.name,
+                    external_ref=scenario.incident.external_ref,
+                    failure_type=scenario.ground_truth.failure_type.value,
+                    insufficient_evidence=scenario.ground_truth.insufficient_evidence,
+                    key_evidence_total=len(scenario.key_lines),
+                    status="failed",
+                    error=f"{type(error).__name__}: {error}"[:300],
+                )
+                apply_hits(result)
+            results.append(result)
+            decisions += runner.decisions
+            meta = meta or runner.meta
+
+    configured = investigation_job.make_provider()
+    return {
+        "run_id": datetime.now(UTC).strftime("%Y%m%d-%H%M%S"),
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "prompt_version": prompt_version,
+        "provider": meta.get("provider", configured.name),
+        "model": meta.get("model", configured.model),
+        "schema_version": RCA_SCHEMA_VERSION,
+        "judge": use_judge,
+        "metrics": scorecard(results),
+        "scenarios": [result_to_dict(result) for result in results],
+        "judge_decisions": [vars(decision) for decision in decisions],
+    }
+
+
+def previous_run(results_dir: Path, before: str) -> dict[str, Any] | None:
+    """The newest saved run older than `before` (run ids sort by time)."""
+    if not results_dir.is_dir():
+        return None
+    older = sorted(p for p in results_dir.glob("*.json") if p.stem < before)
+    return json.loads(older[-1].read_text(encoding="utf-8")) if older else None
+
+
+def finish(run: dict[str, Any], results_dir: Path, save: bool = True) -> str:
+    """Add the comparison with the previous run, save, and return the Markdown."""
+    previous = previous_run(results_dir, run["run_id"])
+    run["comparison"] = compare(run, previous)
+    run["previous_metrics"] = previous["metrics"] if previous else None
+    text = markdown(run)
+    if save:
+        results_dir.mkdir(parents=True, exist_ok=True)
+        (results_dir / f"{run['run_id']}.json").write_text(
+            json.dumps(run, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
+        )
+        (results_dir / f"{run['run_id']}.md").write_text(text, encoding="utf-8", newline="\n")
+    return text
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    settings = get_settings()
+    parser = argparse.ArgumentParser(
+        prog="python -m app.ai.evaluation.run",
+        description="Investigate every evaluation scenario and score the reports.",
+    )
+    parser.add_argument("--judge", action="store_true", help="ask the LLM to review rubric misses")
+    parser.add_argument(
+        "--prompt-version",
+        choices=sorted(investigation_job.PROMPTS),
+        default=CURRENT_RCA_PROMPT.VERSION,
+        help="RCA prompt to evaluate (default: the current one)",
+    )
+    parser.add_argument(
+        "--scenario", action="append", default=[], metavar="NAME", help="only this scenario"
+    )
+    parser.add_argument("--no-save", action="store_true", help="print the scorecard only")
+    parser.add_argument("--root", type=Path, default=settings.evaluation_dir / "scenarios")
+    parser.add_argument("--results", type=Path, default=settings.evaluation_dir / "results")
+    args = parser.parse_args(argv)
+
+    scenarios = load_scenarios(args.root)
+    if args.scenario:
+        unknown = set(args.scenario) - {s.name for s in scenarios}
+        if unknown:
+            parser.error(f"unknown scenario(s): {', '.join(sorted(unknown))}")
+        scenarios = [s for s in scenarios if s.name in args.scenario]
+
+    with get_engine().connect() as connection:
+        transaction = connection.begin()
+        session = Session(bind=connection, join_transaction_mode="create_savepoint")
+        try:
+            run = run_scenarios(session, scenarios, args.prompt_version, args.judge)
+        finally:
+            session.close()
+            transaction.rollback()  # leave the database as it was
+
+    print(finish(run, args.results, save=not args.no_save))
+    if not args.no_save:
+        print(f"Saved {args.results / run['run_id']}.json and .md")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
