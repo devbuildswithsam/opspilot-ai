@@ -13,7 +13,9 @@ from sqlalchemy.orm import Session
 from app.core.errors import NotFoundError, RuleViolation
 from app.models.audit_event import AuditEvent
 from app.models.incident import Incident, IncidentStatus
+from app.repositories.audit_repository import AuditRepository
 from app.repositories.incident_repository import IncidentRepository
+from app.repositories.log_file_repository import LogFileRepository
 from app.schemas.incident import IncidentCreate, IncidentListParams, IncidentUpdate
 from app.services.audit_service import AuditService, snapshot
 from app.services.error_grouping_service import ErrorGroupingService
@@ -61,8 +63,11 @@ class IncidentService:
         return self.incidents.search(params)
 
     def history(self, incident_id: int) -> list[AuditEvent]:
+        """The incident's own changes plus its log files' and markers' events
+        (uploads, parse results, markers added or deleted), oldest first."""
         self.get(incident_id)  # 404 for an unknown incident, not an empty list
-        return self.audit.history(ENTITY, incident_id)
+        files = LogFileRepository(self.session).list_for_incident(incident_id)
+        return AuditRepository(self.session).list_for_incident(incident_id, [f.id for f in files])
 
     # --- Writing -------------------------------------------------------------
 

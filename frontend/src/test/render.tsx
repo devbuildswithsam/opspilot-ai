@@ -10,10 +10,11 @@ import { vi } from 'vitest'
 
 import { LocationDisplay } from './LocationDisplay'
 
-export function renderWithProviders(ui: ReactElement, { route = '/' } = {}) {
+export function renderWithProviders(ui: ReactElement, { route = '/', staleTime = 0 } = {}) {
   const queryClient = new QueryClient({
-    // No retries in tests: an error should show immediately.
-    defaultOptions: { queries: { retry: false } },
+    // No retries in tests: an error should show immediately. `staleTime` like
+    // the app's (30 s) lets a test check that a change refreshes cached data.
+    defaultOptions: { queries: { retry: false, staleTime } },
   })
   return render(
     <QueryClientProvider client={queryClient}>

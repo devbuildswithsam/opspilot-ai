@@ -877,3 +877,20 @@ found it.
 **Reuse before you write.** The incident form already had helpers to turn a
 `datetime-local` value into UTC and back; the marker form uses them instead
 of a second copy.
+
+## OPS-54: Uploads and markers in the incident History (2026-12-03)
+
+**Related records, one history.** Log files and markers are audited as their
+own records (`log_file`, `timeline_marker`), so the incident's History didn't
+show them. The History query now also picks up the events of the incident's
+log files (found by their IDs) and of its markers.
+
+**Deleted records still have a history.** A deleted marker is gone from its
+table, so you can't look it up there. Its audit events still say which
+incident it belonged to (`incident_id` in the saved values), so the query
+reads that from the JSON. That's why audit events keep full snapshots.
+
+**A test must be able to fail (again).** The "History refreshes after adding a
+marker" test passed even without the fix: the test setup treated all cached
+data as stale, so switching tabs always reloaded it. With the app's real
+30-second `staleTime` the test fails without the fix and passes with it.

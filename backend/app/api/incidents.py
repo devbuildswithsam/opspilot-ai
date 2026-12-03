@@ -71,5 +71,6 @@ def update_incident(
 
 @router.get("/{incident_id}/audit", response_model=list[AuditEventRead], responses=NOT_FOUND)
 def get_incident_audit(incident_id: IncidentId, service: Service) -> list[AuditEventRead]:
-    """Everything that happened to this incident, oldest first."""
+    """Everything that happened to this incident, oldest first: its own changes,
+    log uploads and parse results, and timeline markers added or deleted."""
     return [AuditEventRead.model_validate(event) for event in service.history(incident_id)]
