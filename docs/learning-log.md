@@ -542,3 +542,46 @@ screen readers (and our tests) find fields by their label.
   what a POST/PATCH sent (`sentBodies`).
 
 **Decision note:** [0006: React Hook Form and Zod](decisions/0006-react-hook-form-and-zod.md).
+
+## OPS-17: Synthetic log generator (2026-12-03)
+
+**Why fake logs?** Real logs are private and may contain real personal data.
+For P2 (parsing, redaction, error grouping) we need realistic logs whose
+"correct answer" we know. So we generate them, and plant the root cause from
+each sample incident's description.
+
+**Deterministic randomness:** `random.Random("42/INC-10025")` is a random
+generator with its own seed. The same seed always produces the same sequence
+of numbers, so the same files. Two more rules make this hold:
+- never use "now": all times come from the incident's `started_at`;
+- give each file's background noise its own generator, so adding one planted
+  event doesn't reshuffle everything else.
+
+A test regenerates everything and compares it byte for byte with the committed
+files ("golden files"). If someone changes the generator but forgets to
+regenerate, CI fails with a hint.
+
+**Line endings on Windows:** git could turn `\n` into `\r\n` on checkout,
+which would break the byte comparison. The repo's `.gitattributes`
+(`* text=auto eol=lf`) and `write_text(..., newline="\n")` keep LF everywhere.
+
+**Planting evidence:** a scenario says what happened and when, in minutes
+relative to the incident start: the warning signs, the failure (marked `key`)
+and the fix. The generator records the line numbers of key events in
+`manifest.json`: these are the "evidence lines" a good investigation should
+cite (spec section 8).
+
+**Realistic details that will matter later:**
+- Java stack traces span several lines; one event can be many lines.
+- Related lines share a `trace_id` (one order's emails in INC-10017).
+- Harmless warnings and errors are mixed in ("red herrings").
+- A crashed service goes quiet (`silence()`), as in INC-10006.
+
+**Fiction that looks real:** reserved domains (`example.com`, `.example`), the
+555-01xx phone range, public test card numbers and documentation IP ranges.
+They look real enough to exercise redaction, and are guaranteed not to belong
+to anyone.
+
+**Gotcha:** wrapping a long f-string over two lines and forgetting the `f` on
+the second part leaves `{fk.store()}` in the output. A test now checks that
+no placeholder is left in the logs.
