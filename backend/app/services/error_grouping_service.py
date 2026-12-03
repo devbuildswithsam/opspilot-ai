@@ -41,6 +41,7 @@ class ErrorGroupingService:
         rows = [
             ErrorGroup(
                 incident_id=incident_id,
+                fingerprint=group.fingerprint,
                 rank=rank,
                 template=group.template,
                 service=group.service,
@@ -49,6 +50,7 @@ class ErrorGroupingService:
                 first_seen=group.first_seen,
                 last_seen=group.last_seen,
                 sample_entry_ids=group.sample_entry_ids,
+                last_entry_id=group.last_entry_id,
                 count_before=group.count_before,
                 count_during=group.count_during,
                 is_spike=group.is_spike,

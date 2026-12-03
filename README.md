@@ -212,6 +212,29 @@ curl.exe http://127.0.0.1:8000/api/incidents/1/error-groups
 
 The rules are in `backend/app/preprocessing/templates.py` and `grouping.py`.
 
+### Evidence: IDs, timeline and summary
+
+Every fact the AI will use (from P3) has an **evidence ID** an engineer can open:
+
+| ID | Points to |
+|---|---|
+| `EV-LOG-12:47` | log file 12, the entry covering line 47 (a line inside a stack trace finds its entry) |
+| `EV-GRP-7-3f2a9c01b4de` | incident 7's error group with that fingerprint (stable when groups are recomputed) |
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/evidence/{id}` | The record behind an ID (422 if malformed, 404 if unknown) |
+| `GET /api/incidents/{id}/timeline` | Incident times, first occurrence of the top errors, spikes and when they stopped, changes found in the logs (deployments, config reloads, `DROP INDEX`, jobs disabled...) |
+| `GET /api/incidents/{id}/evidence-summary` | The compact pack P3 sends to the LLM: incident, timeline, top error groups with sample lines, every fact with its ID |
+
+The summary is **redacted** (one Redactor per pack, so `<EMAIL_1>` is the same person
+everywhere) and **size-limited** by `EVIDENCE_SUMMARY_MAX_CHARS` (default 12,000
+characters, about 3,000 tokens). The timeline gets at most 40% of the limit, then error
+groups are added by rank, each one whole or not at all, so an ID is never cut. The
+response also lists every `evidence_ids` used in the text. The timeline and the summary
+are built on request, never stored. The lookup endpoint returns the original `raw` line
+for engineers; it is not meant for the LLM.
+
 ### Redaction (personal data and secrets)
 
 Before any log or document text goes to an LLM or embedding provider (from P3), it

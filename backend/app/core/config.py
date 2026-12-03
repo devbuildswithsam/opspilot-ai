@@ -96,6 +96,11 @@ class Settings(BaseSettings):
     # Extra rules, as JSON: [{"name": "EMPLOYEE_ID", "pattern": "\\bEMP-\\d{6}\\b"}]
     redaction_custom_rules: list[RedactionRuleSetting] = Field(default_factory=list)
 
+    # --- Evidence summary --------------------------------------------------
+    # Largest evidence summary (the pack sent to the LLM from P3), in
+    # characters. Roughly 4 characters per token: 12,000 is about 3,000 tokens.
+    evidence_summary_max_chars: int = Field(default=12_000, ge=2_000, le=200_000)
+
     @model_validator(mode="after")
     def _require_database_url_in_production(self) -> Self:
         if self.app_env == "production" and not self.database_url:

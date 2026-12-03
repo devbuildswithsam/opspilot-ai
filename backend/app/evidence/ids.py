@@ -1,0 +1,74 @@
+"""Evidence IDs: short, stable names for one piece of evidence.
+
+    EV-LOG-12:47           log file 12, the log entry starting at line 47
+    EV-GRP-7-3f2a9c01b4de  incident 7's error group with that fingerprint
+
+Later stories add EV-DOC-..., EV-MET-..., EV-INC-... The IDs are plain text,
+so they survive being written into a prompt and copied back by an LLM, and
+`find_evidence_ids` can pick them out of any answer to check them.
+"""
+
+import re
+from dataclasses import dataclass
+
+from app.preprocessing.grouping import FINGERPRINT_LENGTH
+
+
+class InvalidEvidenceId(ValueError):
+    """The text isn't an evidence ID we know how to read."""
+
+
+@dataclass(frozen=True)
+class LogEvidence:
+    log_file_id: int
+    line_no: int
+
+    def __str__(self) -> str:
+        return f"EV-LOG-{self.log_file_id}:{self.line_no}"
+
+
+@dataclass(frozen=True)
+class GroupEvidence:
+    incident_id: int
+    fingerprint: str
+
+    def __str__(self) -> str:
+        return f"EV-GRP-{self.incident_id}-{self.fingerprint}"
+
+
+EvidenceRef = LogEvidence | GroupEvidence
+
+_NUMBER = r"[1-9]\d{0,9}"  # no leading zeros, so each ID has exactly one spelling
+_LOG = rf"EV-LOG-(?P<file>{_NUMBER}):(?P<line>{_NUMBER})"
+_GROUP = rf"EV-GRP-(?P<incident>{_NUMBER})-(?P<fingerprint>[0-9a-f]{{{FINGERPRINT_LENGTH}}})"
+_ANY = re.compile(rf"(?<![\w-])(?:{_LOG}|{_GROUP})(?![\w:-])")
+MAX_INT = 2_147_483_647  # the database's integer limit
+
+
+def log_evidence_id(log_file_id: int, line_no: int) -> str:
+    return str(LogEvidence(log_file_id, line_no))
+
+
+def group_evidence_id(incident_id: int, fingerprint: str) -> str:
+    return str(GroupEvidence(incident_id, fingerprint))
+
+
+def parse_evidence_id(text: str) -> EvidenceRef:
+    """'EV-LOG-12:47' -> LogEvidence(12, 47). Raises InvalidEvidenceId."""
+    match = _ANY.fullmatch(text.strip())
+    if match is None:
+        raise InvalidEvidenceId(f"'{text[:60]}' is not a valid evidence ID.")
+    if match["file"] is not None:
+        ref: EvidenceRef = LogEvidence(int(match["file"]), int(match["line"]))
+        numbers = (ref.log_file_id, ref.line_no)
+    else:
+        ref = GroupEvidence(int(match["incident"]), match["fingerprint"])
+        numbers = (ref.incident_id,)
+    if any(number > MAX_INT for number in numbers):
+        raise InvalidEvidenceId(f"'{text[:60]}' is not a valid evidence ID.")
+    return ref
+
+
+def find_evidence_ids(text: str) -> list[str]:
+    """Every evidence ID in a text, in order of appearance, without repeats."""
+    return list(dict.fromkeys(match.group(0) for match in _ANY.finditer(text)))

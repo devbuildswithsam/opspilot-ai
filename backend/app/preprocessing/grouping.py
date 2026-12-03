@@ -17,6 +17,7 @@ Pure Python (no database), so the rules are easy to test and explain:
 5. Ranking: spikes first, then the most frequent.
 """
 
+import hashlib
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -36,6 +37,16 @@ ERROR_WORDS = re.compile(
 SAMPLE_SIZE = 5
 SPIKE_MIN_COUNT = 3
 SPIKE_RATIO = 3.0
+FINGERPRINT_LENGTH = 12
+
+
+def fingerprint(template: str, service: str | None, level: str | None) -> str:
+    """A short, stable name for a group: the same template, service and level
+    always give the same 12 hex characters, however often groups are rebuilt.
+    (Migration 0007 computes the same value in SQL: keep the two in step.)
+    """
+    key = "\x1f".join((template, service or "", level or ""))
+    return hashlib.sha256(key.encode()).hexdigest()[:FINGERPRINT_LENGTH]
 
 
 @dataclass(frozen=True)
@@ -66,9 +77,14 @@ class Group:
     first_seen: datetime | None = None
     last_seen: datetime | None = None
     sample_entry_ids: list[int] = field(default_factory=list)
+    last_entry_id: int | None = None  # the entry at last_seen (when it stopped)
     count_before: int = 0  # occurrences before the incident started
     count_during: int = 0  # occurrences during the incident
     is_spike: bool = False
+
+    @property
+    def fingerprint(self) -> str:
+        return fingerprint(self.template, self.service, self.level)
 
     def add(self, entry: EntryInfo) -> None:
         self.count += 1
@@ -77,8 +93,9 @@ class Group:
         if entry.timestamp is not None:
             if self.first_seen is None or entry.timestamp < self.first_seen:
                 self.first_seen = entry.timestamp
-            if self.last_seen is None or entry.timestamp > self.last_seen:
+            if self.last_seen is None or entry.timestamp >= self.last_seen:
                 self.last_seen = entry.timestamp
+                self.last_entry_id = entry.id
 
 
 def counts_as_error(entry: EntryInfo) -> bool:

@@ -766,3 +766,40 @@ test checks that the planted failure is the #1 group, with the exact count and
 time range. The expected values are computed straight from the files with a
 regular expression, not with the grouping code, so a bug can't confirm itself.
 
+## OPS-22: Timeline, evidence IDs and the evidence summary (2026-12-03)
+
+**Evidence IDs make AI answers checkable.** An LLM can sound sure and still be
+wrong. If every claim must cite an ID like `EV-LOG-12:47`, an engineer can
+open that line and check it, and code can verify that every cited ID exists.
+The IDs are plain text on purpose: they survive being put into a prompt and
+copied back in an answer.
+
+**Stable IDs need stable keys.** Error group rows are deleted and recreated
+after each upload, so their database `id` changes. The evidence ID uses a
+**fingerprint** instead: a short hash of template + service + level. The same
+group always gets the same fingerprint. Migration 0007 fills it in for
+existing rows with the same formula written in SQL, and a test checks that
+the SQL and the Python versions agree.
+
+**One spelling per ID:** no leading zeros, lowercase hex. Otherwise
+`EV-LOG-012:47` and `EV-LOG-12:47` would be two names for one thing.
+
+**Timeline from facts, not guesses:** incident times, the first time each top
+error appeared, when spikes stopped, and log lines that look like changes. On
+the samples, the change detector found several planted root causes by itself:
+log rotation disabled (INC-10001), a `DROP INDEX` (INC-10008), a disabled
+certificate renewal job (INC-10015).
+
+**False positives teach you about your data:** the first version matched
+"deploy" and flagged hundreds of routine lines, because on servers "deploy"
+is often a *user name* ("Started Session 4 of User deploy"). Only the verb and
+noun forms (deployed, deploying, deployment) count now.
+
+**Size limits without breaking things:** the summary adds parts in order of
+importance and leaves a part out *whole* if it doesn't fit, so an ID is never
+cut in half. A test found that a long timeline could use up the whole budget
+and leave no room for the error groups, so the timeline now gets at most 40%.
+
+**Computed, not stored:** the timeline and the summary are rebuilt on each
+request from the current data. No extra tables, and never out of date.
+
