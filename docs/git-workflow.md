@@ -159,7 +159,7 @@ These are set on GitHub (Settings → Branches / General):
 
 | Job       | Steps                                                                      |
 |-----------|----------------------------------------------------------------------------|
-| `backend` | install uv → `uv sync --locked` → `ruff check` → `ruff format --check` → `pytest` |
+| `backend` | Postgres service container → install uv → `uv sync --locked` → `ruff check` → `ruff format --check` → `alembic upgrade head` → `pytest` (real-DB tests required via `REQUIRE_DB=1`) |
 
 See runs: the **Actions** tab on GitHub, or `gh run list` / `gh run view <id> --log-failed`.
 
