@@ -1027,3 +1027,28 @@ rebuild the evidence; it starts again at "analyse".
 `MockProvider` that answers from a script: a valid report, then garbage then a
 fix, or garbage twice. That covers the happy path, the repair and the failure
 without a network or a key.
+
+## OPS-29: Checking the AI's citations (2026-12-03)
+
+**Well-formed isn't the same as true.** The schema (OPS-25) already rejects
+IDs that don't look like evidence IDs. But a model can write a perfectly
+shaped `EV-LOG-999999:1` that doesn't exist, or copy an ID from another
+incident. So after parsing, every ID is compared with the **evidence pack**:
+the IDs that really appeared in the redacted summary the model was shown.
+
+**Flag, don't hide.** A claim without valid support stays in the report,
+marked `unsupported`. Silently dropping it would hide that the AI made
+something up, and the engineer should see that.
+
+**One number, plus the details.** The citation score (valid ÷ all citations)
+is easy to compare between prompts and models (evaluation, OPS-35). The
+per-item result says exactly which claim is weak and why.
+
+**Keep the AI code pure.** `app/ai/citations.py` doesn't touch the database:
+it gets the pack IDs and an optional `explain()` function. The job passes one
+that looks the ID up, to say *why* it's invalid. So the checker is tested with
+plain sets of strings, and the job is tested end to end.
+
+**A test assumption that was wrong.** I expected a WARN line to stay out of
+the evidence pack. It didn't: WARN lines form error groups too, so their
+samples are in the pack. An INFO line was the right "real but unseen" example.

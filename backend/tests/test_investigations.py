@@ -40,11 +40,15 @@ LOG = (
 def scripted(monkeypatch):
     """Replace the job's LLM provider with a MockProvider answering from a script."""
 
-    def use(*answers: str) -> MockProvider:
+    def use(*answers) -> MockProvider:
+        """Each answer is a text, or a function of the request returning one."""
         queue = list(answers)
 
         def responder(request: StructuredRequest) -> str:
-            return queue.pop(0) if queue else mock_rca_answer(request)
+            if not queue:
+                return mock_rca_answer(request)
+            answer = queue.pop(0)
+            return answer(request) if callable(answer) else answer
 
         provider = MockProvider(responder)
         monkeypatch.setattr(investigation_job, "make_provider", lambda: provider)
