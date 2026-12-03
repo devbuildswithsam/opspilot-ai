@@ -12,6 +12,7 @@ from app.models.incident import (
     IncidentPriority,
     IncidentStatus,
 )
+from app.models.log_entry import LogEntry, LogLevel
 from app.models.log_file import LogFile, LogFileStatus
 
 __all__ = [
@@ -21,6 +22,8 @@ __all__ = [
     "IncidentEnvironment",
     "IncidentPriority",
     "IncidentStatus",
+    "LogEntry",
     "LogFile",
     "LogFileStatus",
+    "LogLevel",
 ]

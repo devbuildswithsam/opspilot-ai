@@ -143,7 +143,7 @@ Times (`started_at`, `detected_at`, `resolved_at`) may not be more than 5 minute
 | Method and path | What it does |
 |---|---|
 | `POST /api/incidents/{id}/logs` | Upload one log file (multipart form field `file`) → 201 |
-| `GET /api/incidents/{id}/logs` | The incident's log files (name, size, SHA-256, type, status), oldest first |
+| `GET /api/incidents/{id}/logs` | The incident's log files (name, size, SHA-256, type, parse status, format, entry count), oldest first |
 | `GET /api/incidents/{id}/logs/{log_id}/download` | The file exactly as uploaded, as a download |
 
 Try it with a sample log (incident 1 must exist):
@@ -166,6 +166,26 @@ Files are stored under generated names in `UPLOAD_DIR`
 (default `uploads/`, git-ignored; a Docker volume in Compose), so a file name can never
 choose where a file is written. See
 [ADR 0007](docs/decisions/0007-python-multipart-for-uploads.md).
+
+Right after the upload, the file is **parsed** into the `log_entries` table: one
+row per log event, in the same shape for every format (timestamp, level, service,
+host, logger, message, trace/request/transaction IDs, stack trace, other fields).
+Each entry keeps its file and line numbers (`line_no` to `end_line_no`, which
+covers a Java stack trace), so it can always be traced back to the original
+lines. The format is detected from the first 50 lines:
+
+| Format | Recognised by | Example |
+|---|---|---|
+| `jsonl` | one JSON object per line | `sample_data/logs/INC-10025/pos-terminals.jsonl` |
+| `syslog` | `<ISO time> <host> <program>[pid]: ...` | `sample_data/logs/INC-10001/rpt-db-02-syslog.log` |
+| `text` | `<time> <LEVEL> [thread] logger [context] - message` | `sample_data/logs/INC-10025/payment-gateway.log` |
+| `raw` | anything else (one entry per line) | |
+
+The upload response then shows `"status": "parsed"`, the `format` and the
+`entry_count`. If parsing fails, the file is kept with `"status": "failed"` and a
+`parse_error`. Parsers live in `backend/app/preprocessing/parsers/`; to add a
+format, subclass `LogParser` and register it in `detect.py`. The `raw` column
+(the original text) stays in our database and is never sent to an LLM.
 
 Tests:
 

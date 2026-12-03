@@ -75,7 +75,10 @@ def test_upload_a_text_log(api, upload_dir):
     assert body["size_bytes"] == len(content)
     assert body["sha256"] == hashlib.sha256(content).hexdigest()
     assert body["content_type"] == "text/plain"  # decided by us, not the browser
-    assert body["status"] == "uploaded"
+    assert body["status"] == "parsed"  # parsed right after the upload (OPS-19)
+    assert body["format"] == "text"
+    assert body["entry_count"] > 0
+    assert body["parse_error"] is None
     assert "storage_path" not in body  # internal
 
     [stored] = stored_files(upload_dir)
@@ -105,8 +108,9 @@ def test_upload_is_recorded_in_the_audit_log(api, db_session):
     incident_id = create_incident(api)
     log_id = upload(api, incident_id, "app.txt", b"2026-11-28 10:02:00 ERROR boom\n").json()["id"]
 
-    [event] = AuditService(db_session).history("log_file", log_id)
+    event, parsed = AuditService(db_session).history("log_file", log_id)
     assert event.action == "log_file.uploaded"
+    assert parsed.action == "log_file.parsed"  # OPS-19
     assert event.after is not None
     assert event.after["original_name"] == "app.txt"
     assert event.after["incident_id"] == incident_id
