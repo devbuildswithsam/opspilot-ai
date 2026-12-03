@@ -74,6 +74,9 @@ something to catch. All of it is fictional:
 - IP addresses come from documentation ranges (`203.0.113.x`, `198.51.100.x`) or private `10.x`
 - tokens are random (`tok_fake_…`, or JWT-shaped strings)
 
+The redaction tests (`backend/tests/test_redaction.py`, OPS-20) check that all of
+this planted data is replaced in every file, and that nothing else is.
+
 **manifest.json** records, for each incident, the planted root cause, a
 signature phrase, the time window and, for each file, the line numbers of the
 evidence lines ("key lines"). Later stories use it to check whether an

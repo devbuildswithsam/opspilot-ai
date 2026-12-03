@@ -13,9 +13,24 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
+
+
+class RedactionRuleSetting(BaseModel):
+    """A custom redaction rule. Checked at startup, so a typo fails fast."""
+
+    name: str
+    pattern: str
+
+    @model_validator(mode="after")
+    def _valid_rule(self) -> Self:
+        # Imported here: the redaction module is the one place that knows the rules.
+        from app.preprocessing.redaction import custom_rule
+
+        custom_rule(self.name, self.pattern)  # raises ValueError if invalid
+        return self
 
 
 class Settings(BaseSettings):
@@ -72,6 +87,14 @@ class Settings(BaseSettings):
     upload_dir: Path = Path(__file__).resolve().parents[3] / "uploads"
     # Largest accepted log file, in bytes. Default 20 MB.
     log_upload_max_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+
+    # --- Redaction ---------------------------------------------------------
+    # Redaction always runs before text goes to an LLM or embedding provider;
+    # there is deliberately no setting to turn it off.
+    # Also replace IPv4 addresses? Off by default: IPs are often the evidence.
+    redaction_redact_ips: bool = False
+    # Extra rules, as JSON: [{"name": "EMPLOYEE_ID", "pattern": "\\bEMP-\\d{6}\\b"}]
+    redaction_custom_rules: list[RedactionRuleSetting] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _require_database_url_in_production(self) -> Self:

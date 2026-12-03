@@ -685,3 +685,46 @@ migration 0005 drops and recreates `ck_log_files_status` by hand. `conv()`
 marks the name as final, so the naming convention doesn't rename it again.
 `alembic check` confirmed the models and migrations agree.
 
+## OPS-20: Redaction of personal data and secrets (2026-12-03)
+
+**Why before any AI:** logs are full of customer emails, phone numbers, card
+numbers and tokens. Once text is sent to an external LLM it's out of our
+hands, so the rule is: nothing leaves without redaction. Building and testing
+this before the first LLM call (P3) means there is never a "temporary" gap.
+
+**Regular expressions, not a big NLP library:** log data is machine-written
+and regular, so patterns work well. Tools like Microsoft Presidio add language
+models and many dependencies for little gain here.
+
+**Look-alikes are the hard part.** A 16-digit number isn't always a card, and
+"2026-11-28" looks like digits with dashes, like a phone number. Each rule has
+guards:
+- cards must start with a real card prefix (4 Visa, 51-55 Mastercard, ...) and
+  pass the **Luhn checksum**, which every real card number satisfies. Epoch
+  timestamps (17..., 18...) and random numbers are left alone.
+- phone numbers need a `+` country code or the 3-3-4 shape and 7-15 digits, so
+  dates, times, UUIDs and "+05:30" time-zone offsets don't qualify.
+- `\b` and look-arounds such as `(?<![\w-])` make sure we only match whole
+  values, never a piece of a trace id or order id.
+
+**Order matters:** secrets first (a JWT can contain text that looks like an
+email), then emails, cards, phones. Rules never touch an existing placeholder,
+so nothing is redacted twice.
+
+**Keep the label, hide the value:** `password=hunter2` becomes
+`password=<SECRET_1>`. The AI still knows a password was there, which can
+matter for the diagnosis, without seeing it. A named group `(?P<value>...)` in
+the pattern marks the part to replace.
+
+**Consistent placeholders:** one `Redactor` remembers which value got which
+placeholder, so the same customer is `<EMAIL_1>` in every line. The mapping
+(`originals()`) stays local, so engineers can see real values in our UI later.
+
+**Fail fast on bad settings:** custom rules are compiled when the settings
+load. A typo in a pattern stops the app at startup with a clear message,
+instead of silently not redacting.
+
+**Testing with planted data:** the sample logs were generated with known fake
+PII (OPS-17). The tests redact all 25 files and check that none of it is
+left, and that every replaced value *was* planted PII (no false positives).
+
