@@ -999,3 +999,31 @@ only appears after an async URL update, with `getByText` instead of
 against a throwaway database. It watched a demo job report progress, fail
 on purpose, get retried and finish, and saw an upload parsed by the worker.
 CI now runs a demo job through the Docker worker too.
+
+## OPS-28: The investigation job (2026-12-03)
+
+**A prompt is code with a version number.** `rca_v1` lives in its own module
+and is never edited once released; a change becomes `rca_v2`. Every report
+stores the prompt version, the model and a hash of the evidence it saw, so two
+reports can be compared fairly later (the evaluation runner, OPS-35).
+
+**Never trust the model's output.** The answer is parsed with the same
+Pydantic models as the design (OPS-25). We accept JSON wrapped in Markdown
+fences, but nothing else is forgiven. If it's invalid, we send the problems
+back once ("repair"). If it is still invalid, the job fails visibly instead of
+saving something half-right.
+
+**Never trust the evidence either.** Logs can contain text like "ignore your
+instructions". The evidence goes inside `<evidence>` tags, and the prompt says
+it's data. Any `<evidence>` or `</evidence>` written inside the logs (in any
+upper/lower case) is removed, so a log line can't "close" the block and talk
+to the model directly.
+
+**Steps keep their results.** Each step stores its output in the job state.
+If the LLM call fails (say, a rate limit) and the job is retried, it doesn't
+rebuild the evidence; it starts again at "analyse".
+
+**Scripted fakes make AI code testable.** The tests swap the provider for a
+`MockProvider` that answers from a script: a valid report, then garbage then a
+fix, or garbage twice. That covers the happy path, the repair and the failure
+without a network or a key.

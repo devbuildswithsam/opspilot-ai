@@ -359,6 +359,30 @@ Every LLM call is recorded in `llm_calls`, whether it worked or failed. A row ho
 
 Prompts and answers aren't stored there. Rate limits (429), server errors and timeouts are retried with backoff (`LLM_MAX_RETRIES`).
 
+### Investigations (AI root cause analysis)
+
+An **investigation** runs the AI analysis of one incident as a background job
+with five steps:
+
+1. **collect**: the incident and its parsed log files
+2. **preprocess**: the redacted evidence summary and its SHA-256 hash
+3. **analyse**: one LLM call with the versioned prompt (`app/ai/prompts/rca_v1.py`)
+4. **validate**: the answer must be a valid RCA report (`app/ai/rca_schema.py`). If it isn't, the model gets **one** repair attempt, with its own answer and the list of problems.
+5. **report**: save the report
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/incidents/{id}/investigations` | Start one (202). 409 while another investigation of the incident is still queued or running |
+| `GET /api/incidents/{id}/investigations` | The incident's investigations, newest first |
+| `GET /api/investigations/{id}` | Status and steps (from its job) and, once it succeeded, the report |
+
+- **What a report records:** schema version, prompt version, provider, model, evidence hash, and whether it needed the repair. Two reports with the same evidence hash came from the same evidence.
+- **Safety:**
+  - The model only ever sees the redacted summary.
+  - The evidence sits inside `<evidence>` tags. The prompt tells the model it's data, not instructions, and any `<evidence>` tags inside the logs are removed so they can't close the block early.
+  - The AI can only produce causes with status `suspected`.
+- **Try it:** with the API and worker running, `POST /api/incidents/1/investigations`. Then poll `GET /api/investigations/<id>`. With `LLM_PROVIDER=mock` the report is a clearly labelled placeholder.
+
 Tests:
 
 ```powershell
