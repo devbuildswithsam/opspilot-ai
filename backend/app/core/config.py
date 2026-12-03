@@ -33,6 +33,13 @@ class RedactionRuleSetting(BaseModel):
         return self
 
 
+class LlmPrice(BaseModel):
+    """Price of one model, in USD per million tokens."""
+
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         # Look for .env in the current folder and in the repo root, so it works
@@ -100,6 +107,38 @@ class Settings(BaseSettings):
     # Largest evidence summary (the pack sent to the LLM from P3), in
     # characters. Roughly 4 characters per token: 12,000 is about 3,000 tokens.
     evidence_summary_max_chars: int = Field(default=12_000, ge=2_000, le=200_000)
+
+    # --- LLM provider (ADR 0008) --------------------------------------------
+    # "mock" needs no key or network: a built-in fake that answers in the right
+    # format. "openai_compatible" talks to any OpenAI-style Chat Completions
+    # API: Gemini, Groq, a local Ollama, ... chosen by the base URL below.
+    llm_provider: Literal["mock", "openai_compatible"] = "mock"
+    # e.g. https://generativelanguage.googleapis.com/v1beta/openai
+    #      https://api.groq.com/openai/v1  ·  http://localhost:11434/v1 (Ollama)
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    # Not needed for a local Ollama. Kept on the backend only, never logged.
+    llm_api_key: SecretStr | None = None
+    # How to ask for JSON: "json_schema" (the provider enforces our schema),
+    # "json_object" (any JSON; the schema goes into the prompt) or "none".
+    llm_json_mode: Literal["json_schema", "json_object", "none"] = "json_schema"
+    llm_timeout_seconds: float = Field(default=60, gt=0, le=600)
+    # Extra attempts after a rate limit (429), server error (5xx) or timeout.
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_temperature: float = Field(default=0.0, ge=0, le=2)
+    llm_max_output_tokens: int = Field(default=4096, ge=256, le=65_536)
+    # Prices to estimate cost, in USD per million tokens, by model name:
+    # {"llama-3.3-70b-versatile": {"input": 0.59, "output": 0.79}}. Free tiers
+    # and unknown models count as 0.
+    llm_prices: dict[str, LlmPrice] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _require_llm_endpoint(self) -> Self:
+        if self.llm_provider == "openai_compatible" and not (self.llm_base_url and self.llm_model):
+            raise ValueError(
+                "LLM_BASE_URL and LLM_MODEL must be set when LLM_PROVIDER=openai_compatible."
+            )
+        return self
 
     @model_validator(mode="after")
     def _require_database_url_in_production(self) -> Self:

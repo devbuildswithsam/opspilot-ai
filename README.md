@@ -304,6 +304,34 @@ pattern stops the app at startup with a clear error.
 Only redacted evidence is ever sent to an LLM, and the AI can only propose
 **Suspected** root causes.
 
+**LLM provider.** Set in `.env` (see `.env.example`):
+
+- `LLM_PROVIDER=mock` (the default) works offline with no key.
+- To use a real model, set `LLM_PROVIDER=openai_compatible`, plus `LLM_BASE_URL`, `LLM_MODEL` and, for hosted providers, `LLM_API_KEY`:
+
+| Provider       | `LLM_BASE_URL`                                            | Key                                    |
+| -------------- | --------------------------------------------------------- | -------------------------------------- |
+| Gemini         | `https://generativelanguage.googleapis.com/v1beta/openai` | from Google AI Studio (free tier)      |
+| Groq           | `https://api.groq.com/openai/v1`                          | from the Groq console (free tier)      |
+| Ollama (local) | `http://localhost:11434/v1`                               | none; run `ollama pull <model>` first  |
+
+Try the configured provider with a small synthetic incident:
+
+```powershell
+cd backend
+uv run python -m app.scripts.try_llm              # records the call in llm_calls
+uv run python -m app.scripts.try_llm --no-record  # without the database
+```
+
+Every LLM call is recorded in `llm_calls`, whether it worked or failed. A row holds:
+
+- provider, model and prompt version
+- tokens used and latency
+- estimated cost, from `LLM_PRICES`
+- the outcome and the number of attempts
+
+Prompts and answers aren't stored there. Rate limits (429), server errors and timeouts are retried with backoff (`LLM_MAX_RETRIES`).
+
 Tests:
 
 ```powershell
