@@ -1,0 +1,66 @@
+"""Pydantic schemas for investigations and RCA reports returned by the API (OPS-28)."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
+
+from app.ai.rca_schema import RcaReport
+from app.models.investigation import Investigation
+from app.models.job import JobStatus
+from app.schemas.job import JobStepRead
+
+
+class RcaReportRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    schema_version: str
+    prompt_version: str
+    provider: str
+    model: str
+    evidence_hash: str
+    repaired: bool
+    created_at: datetime
+    content: RcaReport
+
+
+class InvestigationRead(BaseModel):
+    """An investigation, its progress (from its job) and, once done, its report."""
+
+    id: int
+    incident_id: int
+    created_by: str
+    created_at: datetime
+    prompt_version: str
+    provider: str | None
+    model: str | None
+    evidence_hash: str | None
+    evidence_chars: int | None
+    evidence_truncated: bool | None
+    job_id: int | None
+    status: JobStatus | None
+    error: str | None
+    steps: list[JobStepRead]
+    report: RcaReportRead | None
+
+    @classmethod
+    def from_model(cls, investigation: Investigation) -> "InvestigationRead":
+        job = investigation.job
+        report = investigation.report
+        return cls(
+            id=investigation.id,
+            incident_id=investigation.incident_id,
+            created_by=investigation.created_by,
+            created_at=investigation.created_at,
+            prompt_version=investigation.prompt_version,
+            provider=investigation.provider,
+            model=investigation.model,
+            evidence_hash=investigation.evidence_hash,
+            evidence_chars=investigation.evidence_chars,
+            evidence_truncated=investigation.evidence_truncated,
+            job_id=investigation.job_id,
+            status=job.status if job else None,
+            error=job.error if job else None,
+            steps=[JobStepRead.model_validate(step) for step in job.steps] if job else [],
+            report=RcaReportRead.model_validate(report) if report else None,
+        )

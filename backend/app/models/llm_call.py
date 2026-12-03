@@ -54,9 +54,11 @@ class LlmCall(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=1)
     # From the LLM_PRICES setting; None when the model has no price there.
     estimated_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
-    # What the call was for. The investigations table arrives in OPS-28,
-    # which adds that foreign key. Deleting a job keeps its calls' records.
-    investigation_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    # What the call was for. Deleting an investigation or a job keeps the
+    # record of what its calls cost.
+    investigation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("investigations.id", ondelete="SET NULL"), index=True
+    )
     job_id: Mapped[int | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL"), index=True
     )

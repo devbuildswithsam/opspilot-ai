@@ -10,13 +10,15 @@ from sqlalchemy.orm import Session
 
 from app.ai.providers import LLMRateLimited, Message, MockProvider, StructuredRequest
 from app.core.config import LlmPrice
+from app.models.investigation import Investigation
 from app.models.job import Job
 from app.models.llm_call import LlmCall, LlmCallStatus
 from app.scripts import try_llm
 from app.services.llm_service import CallContext, LlmService, estimate_cost
+from tests.test_incident_model import make_incident
 
 REQUEST = StructuredRequest([Message("user", "Evidence: EV-LOG-1:2")], {"type": "object"}, "x")
-CONTEXT = CallContext(purpose="rca", prompt_version="rca-v1", investigation_id=7)
+CONTEXT = CallContext(purpose="rca", prompt_version="rca-v1")
 PRICES = {"mock-rca-1": LlmPrice(input=0.5, output=1.5)}
 
 
@@ -52,12 +54,19 @@ def test_unknown_models_have_no_cost_estimate():
 
 @pytest.mark.usefixtures("require_database")
 def test_a_successful_call_is_recorded(db_session):
+    incident = make_incident()
     job = Job(type="demo", payload={})
-    db_session.add(job)
+    db_session.add_all([incident, job])
+    db_session.flush()
+    investigation = Investigation(
+        incident_id=incident.id, job_id=job.id, created_by="test", prompt_version="rca-v1"
+    )
+    db_session.add(investigation)
     db_session.flush()
     service = LlmService(db_session, MockProvider(), prices=PRICES)
+    context = replace(CONTEXT, investigation_id=investigation.id, job_id=job.id)
 
-    response = service.generate_structured(REQUEST, replace(CONTEXT, job_id=job.id))
+    response = service.generate_structured(REQUEST, context)
 
     [call] = calls(db_session)
     assert call.status == LlmCallStatus.OK
@@ -74,7 +83,7 @@ def test_a_successful_call_is_recorded(db_session):
     assert call.estimated_cost_usd == estimate_cost(
         PRICES, "mock-rca-1", response.input_tokens, response.output_tokens
     )
-    assert (call.investigation_id, call.job_id, call.attempts) == (7, job.id, 1)
+    assert (call.investigation_id, call.job_id, call.attempts) == (investigation.id, job.id, 1)
     assert call.latency_ms >= 0
     assert call.error_kind is None and call.error_message is None
     assert call.created_at is not None
