@@ -24,3 +24,15 @@ key_evidence:
 - file: api-gateway.log
   contains: certificate expired
   why: TLS handshakes fail after midnight
+
+# Retrieval ground truth (OPS-45): what the knowledge search and the similar-incident
+# search should find, judged by reading the sample documents and incidents.
+# SOP-NET-04 covers the symptoms, the check and the renewal. INC-10015 is the same failure.
+expected_documents:
+- file: sop-tls-certificate-renewal.md
+  sections:
+  - Symptoms of an expired certificate
+  - Check the certificate
+  - Renew
+expected_incidents:
+- INC-10015

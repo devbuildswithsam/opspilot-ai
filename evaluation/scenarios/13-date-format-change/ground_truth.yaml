@@ -25,3 +25,9 @@ key_evidence:
 - file: price-import.log
   contains: 0 of 4812 rows loaded
   why: nothing was imported
+
+# Retrieval ground truth (OPS-45): what the knowledge search and the similar-incident
+# search should find, judged by reading the sample documents and incidents.
+# Nothing relevant: no sample incident or document is about price imports or date formats.
+expected_documents: []
+expected_incidents: []

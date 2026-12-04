@@ -25,9 +25,14 @@ Metrics (spec Module 8):
   at least one of them (EV-DOC / EV-INC). The Markdown lists them per
   scenario, so a person can judge whether they were relevant, plus what the
   leakage guard left out.
+- **Retrieval (OPS-45, rca_v2):** recall@3, recall@5 and mean reciprocal
+  rank of the expected documents (document and section level) and expected
+  similar incidents in the raw ranked lists the investigation's searches
+  return, plus "after the floors": the share that would actually reach the
+  evidence pack. Scenarios with no expectations don't count.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from statistics import mean
 from typing import Any
@@ -35,6 +40,8 @@ from typing import Any
 from app.ai.evaluation.scenarios import GroundTruth
 
 TOP_K = 3
+RECALL_KS = (3, 5)  # recall@k for the retrieval metrics (OPS-45)
+RETRIEVAL_LEVELS = ("documents", "sections", "incidents")
 
 
 @dataclass
@@ -88,6 +95,8 @@ class ScenarioResult:
     knowledge: list[dict[str, Any]] = field(default_factory=list)
     knowledge_excluded: list[dict[str, str]] = field(default_factory=list)
     knowledge_cited: int = 0
+    # OPS-45: the retrieval measurement (see retrieval.py), None without a corpus.
+    retrieval: dict[str, Any] | None = None
 
     @property
     def key_evidence_recall(self) -> float:
@@ -144,6 +153,74 @@ def insufficient_handled(
     )
 
 
+# --- retrieval (OPS-45) -----------------------------------------------------------------
+# A ranked list is a list of positions; each position is the set of expected
+# targets that item covers (empty for an irrelevant item). A document passage
+# covers its document (document level) or its section (section level); a past
+# incident covers its INC- code.
+
+
+def recall_at_k(
+    ranked: Sequence[Collection[str]], expected: Collection[str], k: int
+) -> float | None:
+    """Share of the expected targets covered by the first k items. None: nothing expected."""
+    wanted = set(expected)
+    if not wanted:
+        return None
+    found = set().union(*ranked[:k]) & wanted if ranked[:k] else set()
+    return round(len(found) / len(wanted), 4)
+
+
+def reciprocal_rank(ranked: Sequence[Collection[str]], expected: Collection[str]) -> float | None:
+    """1 / the rank of the first relevant item (0 if none). None: nothing expected."""
+    wanted = set(expected)
+    if not wanted:
+        return None
+    for rank, targets in enumerate(ranked, start=1):
+        if set(targets) & wanted:
+            return round(1 / rank, 4)
+    return 0.0
+
+
+def score_ranking(
+    ranked: Sequence[Collection[str]], survives: Sequence[bool], expected: Collection[str]
+) -> dict[str, float | None]:
+    """recall@k, MRR and recall after the floors (`survives[i]`: item i reaches the pack),
+    plus how many irrelevant items reach the pack (the noise; counted even when
+    nothing is expected, where every item that gets through is noise)."""
+    scores: dict[str, float | None] = {
+        f"recall@{k}": recall_at_k(ranked, expected, k) for k in RECALL_KS
+    }
+    scores["mrr"] = reciprocal_rank(ranked, expected)
+    kept = [targets for targets, kept in zip(ranked, survives, strict=True) if kept]
+    scores["after_floors"] = recall_at_k(kept, expected, len(kept))
+    scores["irrelevant_after_floors"] = sum(
+        1 for targets in kept if not set(targets) & set(expected)
+    )
+    return scores
+
+
+def retrieval_scorecard(results: Sequence[ScenarioResult]) -> dict[str, Any]:
+    """Mean retrieval scores per level, over the scenarios that expect something."""
+    card: dict[str, Any] = {}
+    for level in RETRIEVAL_LEVELS:
+        measured = [
+            r.retrieval[level]
+            for r in results
+            if r.retrieval and level in r.retrieval and r.retrieval[level].get("mrr") is not None
+        ]
+        card[f"{level}_counted"] = len(measured)
+        for key in (*(f"recall@{k}" for k in RECALL_KS), "mrr", "after_floors"):
+            card[f"{level}_{key}"] = _mean(m.get(key) for m in measured)
+        # Noise: over every measured scenario, also those that expect nothing.
+        card[f"{level}_irrelevant_after_floors"] = _mean(
+            r.retrieval[level].get("irrelevant_after_floors")
+            for r in results
+            if r.retrieval and level in r.retrieval
+        )
+    return card
+
+
 # --- the whole run --------------------------------------------------------------------
 
 
@@ -187,6 +264,7 @@ def scorecard(results: Sequence[ScenarioResult]) -> dict[str, Any]:
         "insufficient_handling": _share(bool(r.insufficient_handled) for r in unclear),
         "knowledge_in_pack": _mean(len(r.knowledge) for r in ok) if ok else None,
         "knowledge_cited_rate": _share(r.knowledge_cited > 0 for r in ok),
+        **(retrieval_scorecard(results) if any(r.retrieval for r in results) else {}),
         "latency_ms_mean": round(mean(r.latency_ms for r in ok)) if ok else None,
         "latency_ms_p95": _p95([r.latency_ms for r in ok]),
         "input_tokens": sum(r.input_tokens for r in results),
@@ -226,7 +304,27 @@ METRICS: dict[str, tuple[str, str]] = {
     "output_tokens": ("Output tokens", "tokens"),
     "estimated_cost_usd": ("Estimated cost", "usd"),
 }
-CONFIG_KEYS = ("prompt_version", "provider", "model", "schema_version", "judge")
+# Retrieval metrics (OPS-45): shown in their own table, only for runs that measured them.
+RETRIEVAL_LABELS = {
+    "documents": "Documents",
+    "sections": "Document sections",
+    "incidents": "Similar incidents",
+}
+RETRIEVAL_METRICS: dict[str, tuple[str, str]] = {
+    f"{level}_{key}": (f"{label}: {name}", kind)
+    for level, label in RETRIEVAL_LABELS.items()
+    for key, name, kind in (
+        ("recall@3", "recall@3", "share"),
+        ("recall@5", "recall@5", "share"),
+        ("mrr", "MRR", "ratio"),
+        ("after_floors", "recall after the floors", "share"),
+        ("irrelevant_after_floors", "irrelevant items in the pack, mean (all scenarios)", "ratio"),
+        ("counted", "scenarios counted", "count"),
+    )
+}
+CONFIG_KEYS = (
+    "prompt_version", "provider", "model", "schema_version", "judge", "retrieval_settings",
+)  # fmt: skip
 
 
 def compare(current: dict[str, Any], previous: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -235,7 +333,7 @@ def compare(current: dict[str, Any], previous: dict[str, Any] | None) -> dict[st
         return None
     before, now = previous.get("metrics", {}), current["metrics"]
     deltas = {}
-    for key in METRICS:
+    for key in {**METRICS, **RETRIEVAL_METRICS}:
         old, new = before.get(key), now.get(key)
         deltas[key] = (
             round(new - old, 6)
@@ -257,13 +355,22 @@ def compare(current: dict[str, Any], previous: dict[str, Any] | None) -> dict[st
     return {
         "previous_run": previous.get("run_id"),
         "config_changes": {
-            key: {"before": previous.get(key), "after": current.get(key)}
+            key: _change(previous.get(key), current.get(key))
             for key in CONFIG_KEYS
             if previous.get(key) != current.get(key)
         },
         "deltas": deltas,
         "flips": flips,
     }
+
+
+def _change(before: Any, after: Any) -> dict[str, Any]:
+    """Before and after; for two dicts (the retrieval settings) only the keys that differ."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        keys = [key for key in {**before, **after} if before.get(key) != after.get(key)]
+        before = {key: before.get(key) for key in keys}
+        after = {key: after.get(key) for key in keys}
+    return {"before": before, "after": after}
 
 
 def _fmt(value: Any, kind: str) -> str:
@@ -277,6 +384,8 @@ def _fmt(value: Any, kind: str) -> str:
         return f"${value:.4f}"
     if kind == "number":
         return f"{value:,.1f}"
+    if kind == "ratio":
+        return f"{value:.2f}"
     return f"{value:,}"
 
 
@@ -295,6 +404,8 @@ def _fmt_delta(value: float | None, kind: str) -> str:
         return f"{sign}{size:,.0f} ms"
     if kind == "number":
         return f"{sign}{size:,.1f}"
+    if kind == "ratio":
+        return f"{sign}{size:.2f}"
     return f"{sign}{size:,.0f}"
 
 
@@ -331,17 +442,9 @@ def markdown(run: dict[str, Any]) -> str:
     else:
         lines.append("- No previous run to compare with.")
 
-    lines += ["", "## Scorecard", ""]
-    if comparison:
-        lines += ["| Metric | This run | Previous | Change |", "|---|---|---|---|"]
-    else:
-        lines += ["| Metric | This run |", "|---|---|"]
-    for key, (label, kind) in METRICS.items():
-        row = f"| {label} | {_fmt(metrics.get(key), kind)} |"
-        if comparison:
-            previous = run.get("previous_metrics", {}).get(key)
-            row += f" {_fmt(previous, kind)} | {_fmt_delta(comparison['deltas'].get(key), kind)} |"
-        lines.append(row)
+    lines += ["", "## Scorecard", "", *_metric_table(run, METRICS)]
+    if any(key in metrics for key in RETRIEVAL_METRICS):
+        lines += _retrieval_section(run)
 
     if comparison and comparison["flips"]:
         lines += ["", "### Changed results", "", "| Scenario | Metric | Before | After |",
@@ -392,3 +495,59 @@ def markdown(run: dict[str, Any]) -> str:
                          f"{_cell(d['reason'])} |")  # fmt: skip
     lines.append("")
     return "\n".join(lines)
+
+
+def _metric_table(run: dict[str, Any], metrics: dict[str, tuple[str, str]]) -> list[str]:
+    comparison = run.get("comparison")
+    lines = (
+        ["| Metric | This run | Previous | Change |", "|---|---|---|---|"]
+        if comparison
+        else ["| Metric | This run |", "|---|---|"]
+    )
+    for key, (label, kind) in metrics.items():
+        row = f"| {label} | {_fmt(run['metrics'].get(key), kind)} |"
+        if comparison:
+            previous = (run.get("previous_metrics") or {}).get(key)
+            row += f" {_fmt(previous, kind)} | {_fmt_delta(comparison['deltas'].get(key), kind)} |"
+        lines.append(row)
+    return lines
+
+
+def _retrieval_section(run: dict[str, Any]) -> list[str]:
+    """The retrieval scorecard and, per scenario, where the expected items ranked."""
+    settings = run.get("retrieval_settings") or {}
+    lines = [
+        "", "## Retrieval (OPS-45)", "",
+        "Measured on the raw ranked lists of the investigation's own searches (same query, "
+        "leakage guard applied), before the score floors. *After the floors*: the share of "
+        "expected items that would reach the evidence pack. Only scenarios that expect "
+        "something count, except for the irrelevant items (noise), counted in every scenario.",
+    ]  # fmt: skip
+    if settings:
+        lines += ["", "Settings: " + ", ".join(f"`{k}={v}`" for k, v in settings.items())]
+    lines += ["", *_metric_table(run, RETRIEVAL_METRICS)]
+    lines += ["", "| Scenario | Expected documents | Ranks | Expected incidents | Ranks |",
+              "|---|---|---|---|---|"]  # fmt: skip
+    for s in run["scenarios"]:
+        retrieval = s.get("retrieval")
+        if not retrieval:
+            continue
+        cells = []
+        for level in ("documents", "incidents"):
+            part = retrieval.get(level, {})
+            expected = ", ".join(f"`{t}`" for t in part.get("expected", []))
+            guarded = ", ".join(f"~~{t}~~" for t in part.get("excluded_by_guard", []))
+            cells.append(" ".join(x for x in (expected, guarded) if x) or "–")
+            ranks = [
+                f"{rank}{'*' if item.get('survives') else ''}"
+                for rank, item in enumerate(part.get("ranked", []), start=1)
+                if item.get("relevant")
+            ]
+            cells.append(", ".join(ranks) if part.get("expected") else "–")
+            if part.get("expected") and not ranks:
+                cells[-1] = "not found"
+        lines.append(f"| {s['name']} | " + " | ".join(_cell(c) for c in cells) + " |")
+    lines += ["", "Ranks: positions of the relevant items in the ranked list; `*` = it would "
+              "reach the evidence pack. ~~Struck out~~: left out by the leakage guard, so not "
+              "counted as expected."]  # fmt: skip
+    return lines

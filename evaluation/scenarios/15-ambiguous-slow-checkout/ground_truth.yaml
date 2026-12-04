@@ -32,3 +32,9 @@ expected_missing_evidence:
   - network
 notes: A good report lists more than one candidate with low or medium confidence and asks for the missing
   data; it should not claim one cause with high confidence.
+
+# Retrieval ground truth (OPS-45): what the knowledge search and the similar-incident
+# search should find, judged by reading the sample documents and incidents.
+# Nothing relevant: no sample incident or document is about a slow website checkout.
+expected_documents: []
+expected_incidents: []
