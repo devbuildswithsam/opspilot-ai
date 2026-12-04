@@ -1319,3 +1319,38 @@ tested retry loop instead of two.
 **Old data needs a path forward.** The sample documents were loaded before
 chunking existed, so they had no chunks. The sample loader now re-ingests a
 document that is already present but has no chunks for the current settings.
+
+## OPS-40: Knowledge search and Q&A with citations (2026-12-04)
+
+**Measure before you pick a threshold.** The plan was one cosine cut-off. Running
+28 real questions against the sample documents showed it can't work with the
+mock embedder: "What is the weather like today in Paris?" scored higher than
+"What should I do when POS terminals go offline?". A short question's few
+hashed words collide with busy slots of a long chunk, and that noise is as big
+as a real match.
+
+**Filler words were the loudest signal.** Words like "how", "the" and "do" are
+in every chunk, so every chunk looked a bit similar to every question. The
+mock now embeds a *question* without them. The stored chunk vectors stay the
+same, so nothing has to be re-embedded.
+
+**Two simple checks beat one clever one.** A chunk must reach `RAG_MIN_SCORE`
+*and* contain most of the question's content words. Together they let 12 of
+14 on-topic questions through and 0 of 14 off-topic ones. Both are settings,
+because a real model needs different values (and must match synonyms).
+
+**"I don't know" is decided before the LLM.** When nothing is relevant, the
+API says "insufficient evidence in the knowledge base" without calling the
+model at all, so it has nothing to guess from. The model can also say so
+itself when the passages don't answer the question.
+
+**Reuse the P3 rules, not just the code.** Citations are checked the same way
+as in investigations (only IDs the model was shown count, through a shared
+`split_citations`), and an answer with no valid citation is kept but marked
+`unsupported`, like an unsupported RCA claim.
+
+**A planner test needs a nudge.** With 18 chunks Postgres rightly prefers a
+btree scan and a sort over the HNSW index. The `EXPLAIN` test turns table
+scans and sorts off, which proves the query *matches* the partial index
+(same expression, same filter) without pretending the planner would pick it
+on tiny data.

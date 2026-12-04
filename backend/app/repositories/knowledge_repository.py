@@ -1,6 +1,9 @@
 """Database queries for the knowledge index (ADR 0011). No business rules, no commits."""
 
-from sqlalchemy import delete, func, select, text
+from collections.abc import Sequence
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import TextClause, bindparam, delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.models.knowledge import (
@@ -11,6 +14,8 @@ from app.models.knowledge import (
 )
 
 VECTOR_INDEX_PREFIX = "ix_knowledge_chunks_hnsw_cfg_"  # alembic/env.py ignores these
+# pgvector's HNSW index returns at most `hnsw.ef_search` rows (default 40).
+HNSW_DEFAULT_EF_SEARCH = 40
 
 
 def vector_index_name(config: EmbeddingConfig) -> str:
@@ -109,3 +114,54 @@ class KnowledgeRepository:
         )
         total, embedded = self.session.execute(query).one()
         return int(total), int(embedded)
+
+    # --- Search (OPS-40) -------------------------------------------------------------
+
+    def search_statement(
+        self, config: EmbeddingConfig, source_types: Sequence[KnowledgeSourceType]
+    ) -> TextClause:
+        """The nearest-chunks query for one configuration (ADR 0011, section 6).
+
+        It repeats the index's expression (`embedding::vector(N)`) and filter
+        (`embedding_config_id = <id>`) exactly, so Postgres can use that
+        configuration's HNSW index. The ID, the dimension and the source types
+        are written into the SQL, not bound: a bound value could stop the
+        planner from matching the partial index. They come from our own row
+        and enum, never from user input. Parameters: `query` (the question's
+        vector) and `top_k`.
+        """
+        dimension, config_id = int(config.dimension), int(config.id)
+        types = ", ".join(f"'{KnowledgeSourceType(t).value}'" for t in source_types)
+        return text(
+            f"SELECT id, 1 - (embedding::vector({dimension}) <=> "
+            f"CAST(:query AS vector({dimension}))) AS score "
+            "FROM knowledge_chunks "
+            f"WHERE embedding_config_id = {config_id} AND source_type IN ({types}) "
+            f"ORDER BY embedding::vector({dimension}) <=> CAST(:query AS vector({dimension})) "
+            "LIMIT :top_k"
+        ).bindparams(bindparam("query", type_=Vector(dimension)))
+
+    def search(
+        self,
+        config: EmbeddingConfig,
+        vector: list[float],
+        top_k: int,
+        source_types: Sequence[KnowledgeSourceType] = (KnowledgeSourceType.DOCUMENT,),
+    ) -> list[tuple[KnowledgeChunk, float]]:
+        """The `top_k` chunks of one configuration closest to `vector` (cosine),
+        best first, with their similarity score (1 = same direction)."""
+        if top_k > HNSW_DEFAULT_EF_SEARCH:  # let the index return enough rows
+            self.session.execute(
+                text("SELECT set_config('hnsw.ef_search', :value, true)"), {"value": str(top_k)}
+            )
+        rows = self.session.execute(
+            self.search_statement(config, source_types), {"query": vector, "top_k": top_k}
+        ).all()
+        scores = {row.id: float(row.score) for row in rows if row.score is not None}
+        if not scores:
+            return []
+        chunks = self.session.scalars(
+            select(KnowledgeChunk).where(KnowledgeChunk.id.in_(scores))
+        ).all()
+        by_id = {chunk.id: chunk for chunk in chunks}
+        return [(by_id[i], score) for i, score in scores.items() if i in by_id]

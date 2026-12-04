@@ -3,7 +3,9 @@
 It's the default (LLM_PROVIDER=mock), so the app, the tests, CI and the
 evaluation runner work without any key or network. It doesn't analyse
 anything: it cites the first evidence IDs it finds in the prompt and says
-plainly that it is a mock. Tests can pass their own `responder` to script
+plainly that it is a mock. Asked a knowledge base question (OPS-40), it
+answers extractively: it quotes the start of the first passages it was
+given, each with its citation. Tests can pass their own `responder` to script
 any answer, including broken ones.
 """
 
@@ -14,6 +16,48 @@ from app.ai.providers.base import LLMResponse, StructuredRequest
 from app.evidence.ids import find_evidence_ids
 
 MOCK_MODEL = "mock-rca-1"
+MOCK_KB_SOURCES = 3  # passages quoted in a knowledge base answer
+MOCK_KB_QUOTE_CHARS = 280
+
+
+def _quote(text: str) -> str:
+    """The start of a passage on one line, cut at a word boundary."""
+    flat = " ".join(text.split())
+    if len(flat) <= MOCK_KB_QUOTE_CHARS:
+        return flat
+    return flat[:MOCK_KB_QUOTE_CHARS].rsplit(" ", 1)[0] + " ..."
+
+
+def mock_kb_answer(request: StructuredRequest) -> str:
+    """An extractive KbAnswer (as JSON text) quoting the first passages in the prompt."""
+    # Imported here: the prompts package imports this one.
+    from app.ai.prompts.kb_answer_v1 import SOURCE_BLOCK
+
+    prompt = "\n".join(m.content for m in request.messages if m.role == "user")
+    sources = list(SOURCE_BLOCK.finditer(prompt))[:MOCK_KB_SOURCES]
+    if not sources:
+        return json.dumps(
+            {
+                "answer": "Mock answer: no passages were given, so there is nothing to quote.",
+                "evidence_ids": [],
+                "insufficient_evidence": True,
+            }
+        )
+    lines = [
+        "Mock answer (no language model was called): the most relevant passages "
+        "in the knowledge base say:"
+    ]
+    for source in sources:
+        where = f", {source['where']}" if source["where"] else ""
+        lines.append(f'- {source["document"]}{where}: "{_quote(source["text"])}" [{source["id"]}]')
+    lines.append("Configure LLM_PROVIDER for a written answer.")
+    return json.dumps(
+        {
+            "answer": "\n".join(lines),
+            "evidence_ids": [source["id"] for source in sources],
+            "insufficient_evidence": False,
+        }
+    )
 
 
 def mock_rca_answer(request: StructuredRequest) -> str:
@@ -24,6 +68,8 @@ def mock_rca_answer(request: StructuredRequest) -> str:
     """
     if request.schema_name == "match_verdict":
         return json.dumps({"same": False, "reason": "Mock judge: no language model was called."})
+    if request.schema_name == "kb_answer":
+        return mock_kb_answer(request)
     prompt = "\n".join(m.content for m in request.messages if m.role == "user")
     ids = find_evidence_ids(prompt)
     report = {

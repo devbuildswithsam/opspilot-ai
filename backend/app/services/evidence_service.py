@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import NotFoundError, RequestRejected
 from app.evidence.ids import (
+    DocumentChunkEvidence,
     GroupEvidence,
     InvalidEvidenceId,
     LogEvidence,
@@ -83,6 +84,15 @@ class EvidenceService:
             ref = parse_evidence_id(evidence_id)
         except InvalidEvidenceId as error:
             raise RequestRejected(422, str(error)) from error
+
+        if isinstance(ref, DocumentChunkEvidence):
+            # Knowledge base citations (OPS-40) belong to no incident; their text
+            # is in GET /api/documents/{id}/chunks.
+            raise RequestRejected(
+                422,
+                f"{ref} is a knowledge base citation, not incident evidence. "
+                f"See GET /api/documents/{ref.document_id}/chunks.",
+            )
 
         if isinstance(ref, LogEvidence):
             log_file = self.files.get(ref.log_file_id)

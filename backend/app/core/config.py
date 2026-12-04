@@ -190,6 +190,17 @@ class Settings(BaseSettings):
     chunk_overlap_chars: int = Field(default=200, ge=0, le=2000)
     # How many chunks a knowledge search returns.
     rag_top_k: int = Field(default=5, ge=1, le=50)
+    # When is a chunk relevant enough to answer from (OPS-40)? Both must hold:
+    # 1. its cosine similarity to the question is at least RAG_MIN_SCORE, and
+    # 2. it contains at least RAG_MIN_KEYWORD_COVERAGE (a share, 0 to 1) of the
+    #    question's content words (filler words like "how" or "the" don't count).
+    # If no chunk passes, /api/knowledge/ask says "insufficient evidence"
+    # instead of guessing. The defaults suit the keyword-level mock embedder.
+    # With a real model (e.g. nomic-embed-text) set the coverage to 0, so
+    # synonyms still match, and raise the score (start near 0.5; the search
+    # endpoint shows the scores your questions get).
+    rag_min_score: float = Field(default=0.08, ge=-1, le=1)
+    rag_min_keyword_coverage: float = Field(default=0.6, ge=0, le=1)
 
     @model_validator(mode="after")
     def _check_embedding_settings(self) -> Self:

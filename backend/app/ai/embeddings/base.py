@@ -39,6 +39,11 @@ class EmbeddingProvider(Protocol):
         """Embed one batch of texts. Raises LLMError (already retried if retryable)."""
         ...
 
+    def embed_query(self, text: str) -> EmbeddingResult:
+        """Embed one search question (OPS-40). Usually the same as `embed([text])`;
+        the mock leaves out filler words first. Raises LLMError."""
+        ...
+
 
 def normalize(vector: Sequence[float]) -> list[float]:
     """Scale to length 1, so cosine similarity only compares directions."""

@@ -15,6 +15,9 @@ citation isn't flagged; one with only invalid IDs is.
 
 The score is the share of citations that are valid (1.0 = all of them).
 Each item counts its distinct IDs once. No citations at all gives None.
+
+`split_citations` is the core rule (an ID counts only if it is in the pack
+the model was shown). Knowledge base answers (OPS-40) use it directly.
 """
 
 from collections.abc import Callable, Iterable
@@ -56,6 +59,21 @@ class CitationCheck(BaseModel):
         return [item for item in self.items if not item.supported]
 
 
+def split_citations(
+    cited: Iterable[str], pack_ids: Iterable[str], reason: Callable[[str], str] | None = None
+) -> tuple[list[str], list[InvalidCitation]]:
+    """(valid IDs, invalid IDs with a reason), each in the cited order, without repeats."""
+    pack = set(pack_ids)
+    unique = list(dict.fromkeys(cited))
+    valid = [i for i in unique if i in pack]
+    invalid = [
+        InvalidCitation(evidence_id=i, reason=reason(i) if reason else NOT_IN_PACK)
+        for i in unique
+        if i not in pack
+    ]
+    return valid, invalid
+
+
 def check_citations(
     report: RcaReport,
     pack_ids: Iterable[str],
@@ -79,10 +97,7 @@ def check_citations(
     for section in (*CLAIM_SECTIONS, *OPTIONAL_SECTIONS):
         for index, item in enumerate(getattr(report, section)):
             cited = list(item.evidence_ids)  # already de-duplicated by the schema
-            valid = [i for i in cited if i in pack]
-            invalid = [
-                InvalidCitation(evidence_id=i, reason=reason(i)) for i in cited if i not in pack
-            ]
+            valid, invalid = split_citations(cited, pack, reason)
             required = section in CLAIM_SECTIONS
             supported = bool(valid) if (required or cited) else True
             items.append(

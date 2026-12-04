@@ -13,6 +13,8 @@ is rolled back.
 Rate limits are handled inside the provider (retries with backoff); an error
 that remains is recorded and raised.
 
+`embed_query` embeds one search question the same way (OPS-40).
+
 Callers must only pass **redacted** text.
 """
 
@@ -66,11 +68,18 @@ class EmbeddingService:
                 on_batch(len(vectors), len(texts))
         return vectors
 
-    def _embed_batch(self, batch: Sequence[str], context: CallContext) -> EmbeddingResult:
+    def embed_query(self, text: str, context: CallContext) -> list[float]:
+        """The vector of one search question (one API call, one `llm_calls` row).
+        Raises the provider's LLMError."""
+        return self._embed_batch([text], context, query=True).vectors[0]
+
+    def _embed_batch(
+        self, batch: Sequence[str], context: CallContext, query: bool = False
+    ) -> EmbeddingResult:
         started = time.perf_counter()
         self.batches += 1
         try:
-            result = self.provider.embed(batch)
+            result = self.provider.embed_query(batch[0]) if query else self.provider.embed(batch)
         except LLMError as error:
             self._record(context, started, error=error)
             raise

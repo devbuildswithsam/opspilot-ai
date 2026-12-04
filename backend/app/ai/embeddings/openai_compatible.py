@@ -63,6 +63,9 @@ class OpenAICompatibleEmbeddingProvider:
     def dimension(self) -> int:
         return self._dimension
 
+    def embed_query(self, text: str) -> EmbeddingResult:
+        return self.embed([text])
+
     def embed(self, texts: Sequence[str]) -> EmbeddingResult:
         if not texts:
             return EmbeddingResult(vectors=[], model=self._model)
