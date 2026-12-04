@@ -309,7 +309,9 @@ class ScenarioRun:
         The log part of the pack is rebuilt with the size it had: the limit minus
         what the retrieved knowledge took (OPS-42)."""
         budget = get_settings().evidence_summary_max_chars - knowledge_chars
-        pack = find_evidence_ids(EvidenceService(self.session, budget).summary(incident_id).text)
+        evidence = EvidenceService(self.session, budget)
+        pack = find_evidence_ids(evidence.summary(incident_id).text)
+        result.change_markers = len(evidence.change_markers(incident_id))
         cited_ids, cited_groups = set(cited), self._groups_of(cited)
         pack_ids, pack_groups = set(pack), self._groups_of(pack)
         for key in self.scenario.key_lines:
@@ -319,6 +321,8 @@ class ScenarioRun:
                 result.key_evidence_cited += 1
             if evidence_id in pack_ids or (group is not None and group in pack_groups):
                 result.key_evidence_available += 1
+            else:
+                result.key_evidence_missing.append(f"{key.file}:{key.line_no}")
 
     @staticmethod
     def _knowledge(

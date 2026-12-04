@@ -256,7 +256,7 @@ Every fact the AI will use (from P3) has an **evidence ID** an engineer can open
 | Method and path | What it does |
 |---|---|
 | `GET /api/evidence/{id}` | The record behind an ID (422 if malformed, 404 if unknown) |
-| `GET /api/incidents/{id}/timeline` | Incident times, markers engineers added, first occurrence of the top errors, spikes and when they stopped, changes found in the logs (deployments, config reloads, `DROP INDEX`, jobs disabled...) |
+| `GET /api/incidents/{id}/timeline` | Incident times, markers engineers added, first occurrence of the top errors, spikes and when they stopped, changes found in the logs at any level (deployments, version starts, config reloads and setting changes, scaling, migrations and `DROP INDEX`, key and certificate rotation, jobs disabled...; the 20 nearest the incident start) |
 | `GET /api/incidents/{id}/evidence-summary` | The compact pack P3 sends to the LLM: incident, timeline, top error groups with sample lines, every fact with its ID |
 
 The summary is **redacted** (one Redactor per pack, so `<EMAIL_1>` is the same person
@@ -264,7 +264,7 @@ everywhere) and **size-limited** by `EVIDENCE_SUMMARY_MAX_CHARS` (default 12,000
 characters, about 3,000 tokens). The timeline gets at most 40% of the limit, then error
 groups are added by rank, each one whole or not at all, so an ID is never cut. When not
 every timeline event fits, the incident's own times and the engineers' markers are kept
-first. The
+first, then the changes found in the logs, nearest the incident start first (OPS-55). The
 response also lists every `evidence_ids` used in the text. The timeline and the summary
 are built on request, never stored. The lookup endpoint returns the original `raw` line
 for engineers; it is not meant for the LLM.
@@ -500,20 +500,21 @@ uv run python -m app.ai.evaluation.run --judge   # also ask the LLM to review ru
 
 Nothing is left in the database. Each run is compared with the previous one: setting changes (e.g. the prompt version), metric deltas and flipped scenarios.
 
-**Latest scores** (runs `20261204-141325` with `rca_v1` and `20261204-141349` with `rca_v2`, **offline mock provider**, 16 scenarios):
+**Latest scores** (runs `20261204-184109` with `rca_v1` and `20261204-184046` with `rca_v2`, **offline mock provider**, 16 scenarios):
 
 | Metric | rca_v1 | rca_v2 |
 |---|---|---|
 | Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% |
 | Citation validity | 100% | 100% |
-| Key evidence recall | 21% | 21% |
-| Key evidence in the evidence pack | 71% | 71% |
+| Key evidence recall | 31% | 31% |
+| Key evidence in the evidence pack | 95% | 95% |
+| Change markers from the logs per scenario, mean | 1.2 | 1.2 |
 | No hypothesis labelled confirmed | 100% | 100% |
 | Insufficient-evidence handling | 0% | 0% |
 | Reports citing knowledge (EV-DOC / EV-INC) | 0% | 31% |
-| Latency (mean) | 529 ms | 608 ms |
+| Latency (mean) | 543 ms | 580 ms |
 
-The mock doesn't analyse anything (it cites the first IDs it sees), so these are the floor: they show that the measuring works. Real-model scores come once an LLM provider is configured. One finding already: 29% of the key evidence lines never reach the evidence pack the model sees. These are mostly INFO-level change lines such as a new version starting.
+The mock doesn't analyse anything (it cites the first IDs it sees), so these are the floor: they show that the measuring works. Real-model scores come once an LLM provider is configured. The first runs found that 29% of the key evidence lines never reached the evidence pack: mostly INFO-level change lines such as a new version starting. OPS-55 widened the change detection, and the pack now holds 95% of them ([details](docs/evaluation.md#change-lines-in-the-evidence-pack-ops-55)).
 
 For `rca_v2` the runner builds its own knowledge index from the sample data (mock embedder) and leaves out any past incident or past RCA report that holds a scenario's planted answer, so the comparison isn't leaked. Details and the full comparison: [docs/evaluation.md](docs/evaluation.md#knowledge-in-investigations-rca_v1-vs-rca_v2-ops-42).
 

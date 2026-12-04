@@ -24,7 +24,8 @@ from app.evidence.timeline import (
     ManualMarker,
     TimelineEvent,
     build_timeline,
-    is_change,
+    change_distance,
+    nearest_changes,
 )
 from app.preprocessing.grouping import fingerprint
 from app.preprocessing.redaction import Redactor
@@ -141,24 +142,39 @@ def test_same_time_ordering_start_before_errors():
     assert [e.kind for e in events][:2] == ["incident_started", "error_first_seen"]
 
 
-@pytest.mark.parametrize(
-    ("message", "expected"),
-    [
-        ("Deployment 2026.11.28-1 finished", True),
-        ("deployed version 4.2 to prod", True),
-        ("Configuration reloaded from staging-config@4e1c9a2", True),
-        ("LOG: statement: DROP INDEX IF EXISTS idx_x;", True),
-        ("Applied migration 2026_10_20_0848_cleanup", True),
-        ("job cert-renew-internal is disabled; skipping", True),
-        ("Service restarted by systemd", True),
-        ("Started Session 4 of User deploy.", False),  # "deploy" is a user name here
-        ("(deploy) CMD (/opt/scripts/push-metrics.sh)", False),
-        ("Accepted publickey for deploy from 203.0.113.9", False),
-        ("Health check OK", False),
-    ],
-)
-def test_is_change(message, expected):
-    assert is_change(message) is expected
+def change(n: int, minutes: float, message: str = "Configuration reloaded") -> ChangeMarker:
+    return ChangeMarker(f"EV-LOG-4:{n}", T0 + timedelta(minutes=minutes), message)
+
+
+def test_change_distance_counts_changes_after_the_start_double():
+    assert change_distance(T0 - timedelta(minutes=10), T0) == timedelta(minutes=10)
+    assert change_distance(T0 + timedelta(minutes=10), T0) == timedelta(minutes=20)
+    assert change_distance(T0 + timedelta(minutes=10), None) == timedelta(0)
+
+
+def test_nearest_changes_keeps_the_ones_near_the_start_in_time_order():
+    # 30 changes, one per hour, long before the incident; then one 5 minutes before
+    # and one 4 minutes after the start.
+    changes = [change(n, -60 * (40 - n)) for n in range(30)] + [change(98, -5), change(99, 4)]
+    kept = nearest_changes(changes, T0, limit=5)
+
+    assert [c.evidence_id for c in kept] == [
+        "EV-LOG-4:27", "EV-LOG-4:28", "EV-LOG-4:29", "EV-LOG-4:98", "EV-LOG-4:99",
+    ]  # fmt: skip
+    # Without a start time: the oldest ones, as before.
+    assert [c.evidence_id for c in nearest_changes(changes, None, limit=2)] == [
+        "EV-LOG-4:0",
+        "EV-LOG-4:1",
+    ]
+
+
+def test_timeline_keeps_the_changes_nearest_the_start():
+    early = [change(n, -600 + n) for n in range(25)]  # ten hours before the start
+    events = build_timeline(TIMES, [], [*early, change(99, -3, "Started api 2.4.0")])
+
+    shown = [e.evidence_ids[0] for e in events if e.kind == "change"]
+    assert len(shown) == 20  # MAX_CHANGE_MARKERS
+    assert "EV-LOG-4:99" in shown and "EV-LOG-4:0" not in shown
 
 
 # --- Summary ------------------------------------------------------------------------------
@@ -308,9 +324,9 @@ def test_summary_keeps_markers_when_events_must_be_left_out():
     # Still shown in time order.
     times = [datetime.fromisoformat(event["time"]) for event in result.data["timeline"]]
     assert times == sorted(times)
-    # The other places went to the oldest log-found changes.
-    assert "[EV-LOG-3:1]" in result.text
-    assert "[EV-LOG-3:40]" not in result.text
+    # The other places went to the log-found changes nearest the start (OPS-55).
+    assert "[EV-LOG-3:60]" in result.text
+    assert "[EV-LOG-3:1]" not in result.text
 
 
 def test_marker_text_is_redacted_in_the_summary():
@@ -320,3 +336,31 @@ def test_marker_text_is_redacted_in_the_summary():
     result = build_summary(INCIDENT, timeline, [], Redactor(), 12_000)
     assert "example.com" not in result.text
     assert "Approved by <EMAIL_1>" in result.text  # same person as in the title
+
+
+# --- Changes in the summary (OPS-55) -------------------------------------------------------
+
+
+def test_summary_ranks_changes_near_the_start_above_older_ones_and_error_events():
+    # A long-running service: 40 old config reloads, many error groups, and the
+    # change that matters 3 minutes before the start. Small limit: not all fit.
+    old = [change(n, -24 * 60 + n, f"Configuration reloaded from cfg@{n:04d}") for n in range(40)]
+    key = change(99, -3, "Started payment-gateway 2.4.0 (previous version 2.3.7)")
+    groups = groups_with_samples(10)
+    timeline = build_timeline(TIMES, [g.group for g in groups], [*old, key])
+    result = build_summary(INCIDENT, timeline, groups, Redactor(), 4_000)
+
+    assert result.size_chars <= 4_000
+    assert "[EV-LOG-4:99]" in result.text
+    assert "Started payment-gateway 2.4.0" in result.text
+    assert "[EV-LOG-4:0]" not in result.text  # the oldest reload made room
+
+
+def test_change_text_is_redacted_in_the_summary():
+    secret = change(7, -2, "Configuration reloaded by li.gupta9@example.com from cfg@4e1c9a2")
+    timeline = build_timeline(TIMES, [], [secret])
+    result = build_summary(INCIDENT, timeline, [], Redactor(), 12_000)
+
+    assert "[EV-LOG-4:7]" in result.text
+    assert "example.com" not in result.text
+    assert "Configuration reloaded by <EMAIL_1>" in result.text

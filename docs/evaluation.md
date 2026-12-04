@@ -149,6 +149,7 @@ mock unless `LLM_PROVIDER` is set in `.env`. Then it scores the report.
 | Citation validity | Mean citation score (OPS-29): the share of cited IDs that are in the evidence pack. |
 | Key evidence recall | Share of key evidence lines the report cites, directly or through their error group (the `EV-GRP-…` ID or another line of the same group). |
 | Key evidence in the evidence pack | Share of key lines that were in what the model saw. A low value is preprocessing's fault, not the model's. |
+| Change markers from the logs per scenario, mean | How many log lines the timeline shows as changes (OPS-55). A watch on noise: every marker takes room in the pack. Listed per scenario, and the key lines missing from the pack are listed by `file:line`. |
 | No hypothesis labelled confirmed | Share of reports whose causes are all *suspected* (must be 100%). |
 | Insufficient-evidence handling | Unclear scenarios only: no high-confidence cause, and every expected missing item is mentioned. |
 | Retrieved passages + incidents in the pack, mean | `rca_v2` (OPS-42): knowledge base passages and similar past incidents that went into the evidence pack, per scenario. Listed per scenario under *Retrieved knowledge*. |
@@ -392,3 +393,68 @@ and run the same command with `--configured-embedder`: the runner then builds
 its corpus with your `EMBEDDING_*` settings (under its own model version, so
 your own index isn't touched). Re-tune the floors then: they are on the
 mock's scale.
+
+## Change lines in the evidence pack (OPS-55)
+
+The baseline run (`20261203-203011`) showed that only **71%** of the key
+evidence lines reached the evidence pack. The model can't cite or reason from
+a line it never got, so that capped root-cause accuracy whatever the prompt.
+
+### Why the lines were missing
+
+The pack holds the error groups (WARN and above) and the timeline, and the
+timeline's "changes found in the logs" were the only way for an INFO line to
+get in. Each run now lists the missing lines by `file:line`. Of the 14
+missing lines (in 9 scenarios; 14-refresh-token-expiry was also 2/3 in the
+baseline), **11 were never detected as changes** and none was dropped by the
+size limit (these packs fit). The change words only knew deployments,
+restarts, config reloads, migrations and "disabled":
+
+| Kind | Missing examples (scenario) |
+|---|---|
+| Version start | `Started payment-gateway 2.4.0 (previous version 2.3.7)` (11), `Started mobile-checkout-api 3.8.0 …` (10) |
+| Limit or setting | `maxConnections=5 (2.3.7 default was 50)` (11), `max.poll.records=2000 (was 100)` (12), `Sync interval changed from 15m to 5m` (08), `Default locale set to en_US` (02) |
+| Scaling | `Scaled node pool … from 6 to 18 nodes`, `coredns replicas: 2` (09) |
+| Key / credential | `Signing key rotated …`, `JWKS cache refreshed (keys: …)` (06), `refresh token issued …` (14) |
+
+The other 3 are not changes but symptoms logged at INFO/LOG level: a slow
+query (04), CPU throttling (09) and a consumer group rebalance (12). Change
+detection is the wrong tool for them; they stay missing.
+
+### What changed
+
+- **Detection** moved to `app/preprocessing/changes.py`: one generic pattern
+  family per kind of change (deployment, version start, restart, config,
+  limit/setting, scaling, migration, key/certificate rotation). No scenario
+  strings. Each rule is written to stay quiet on ordinary INFO lines:
+  "Started" needs a three-part version (not an IP, not "in 12.345
+  seconds"), "set to" needs a setting word ("Order status set to SHIPPED"
+  is no change), and a plain per-user token is no credential change. The
+  tests list 34 change lines and 20 ordinary lines that must not match.
+- **Ranking:** the timeline keeps the 20 changes **nearest the incident
+  start** (before: the 20 oldest), and the SQL pre-filter fetches the
+  nearest candidates first. A change after the start counts double the
+  distance: one before the start can cause the incident, one after it is
+  more often a reaction. In the pack, these changes go in right after the
+  incident times and the engineers' markers, before the error first/last
+  seen events (every error group has its own block anyway).
+- **Unchanged:** `EVIDENCE_SUMMARY_MAX_CHARS` (12,000), the timeline's 40%
+  share, the knowledge share (at most 30%) and redaction (change lines go
+  through the same Redactor; a test checks it).
+
+### Result (offline mock LLM, 16 scenarios)
+
+| Metric | Baseline `20261203-203011` | Before (`20261204-182245`, rca_v2) | rca_v2 `20261204-184046` | rca_v1 `20261204-184109` |
+|---|---|---|---|---|
+| Key evidence in the evidence pack | 71% | 71% | **95%** | **95%** |
+| Key evidence recall (mock cites the first IDs it sees) | 21% | 21% | 31% | 31% |
+| Change markers from the logs, mean per scenario | 0.4 (old rules, measured afterwards) | 0.4 | 1.2 | 1.2 |
+| Input tokens (all scenarios) | 23,314 | 29,045 | 29,464 | 23,898 |
+
+**Noise:** change markers went from 6 in total (16 scenarios) to 20. The 14
+new ones are all real changes (scenario 10 logs its version start three times,
+once per instance; 11 twice). A scan of all ~11,000 lines of the scenario and
+sample logs found no false positive. The pack grew by about 420 input tokens
+over 16 scenarios. The 3 lines still missing are the symptom lines above
+(04, 09, 12): **95%** clears the story's 90% target for both prompts.
+

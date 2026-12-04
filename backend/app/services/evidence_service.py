@@ -29,7 +29,6 @@ from app.evidence.summary import (
     build_summary,
 )
 from app.evidence.timeline import (
-    CHANGE_KEYWORDS,
     MAX_CHANGE_MARKERS,
     ChangeMarker,
     GroupFacts,
@@ -37,13 +36,15 @@ from app.evidence.timeline import (
     ManualMarker,
     TimelineEvent,
     build_timeline,
-    is_change,
+    incident_anchor,
+    nearest_changes,
 )
 from app.models.error_group import ErrorGroup
 from app.models.incident import Incident
 from app.models.log_entry import LogEntry
 from app.models.log_file import LogFile
 from app.models.timeline_marker import TimelineMarker
+from app.preprocessing.changes import CHANGE_KEYWORDS, is_change
 from app.preprocessing.redaction import Redactor
 from app.repositories.error_group_repository import ErrorGroupRepository
 from app.repositories.incident_repository import IncidentRepository
@@ -54,6 +55,7 @@ from app.repositories.timeline_marker_repository import TimelineMarkerRepository
 TIMELINE_GROUPS = 10  # error groups shown in the timeline (by rank)
 SUMMARY_GROUPS = 15  # error groups offered to the summary (it may fit fewer)
 SAMPLES_PER_GROUP = 3
+CHANGE_CANDIDATES = MAX_CHANGE_MARKERS * 25  # entries the SQL pre-filter may return
 
 
 @dataclass
@@ -137,7 +139,7 @@ class EvidenceService:
         return build_timeline(
             _times(incident),
             self._group_facts(groups),
-            self._changes(incident_id),
+            self._changes(incident),
             self._markers(incident_id),
         )
 
@@ -150,7 +152,7 @@ class EvidenceService:
         timeline = build_timeline(
             _times(incident),
             facts[:TIMELINE_GROUPS],
-            self._changes(incident_id),
+            self._changes(incident),
             self._markers(incident_id),
         )
         sample_ids = [i for g in groups for i in g.sample_entry_ids[:SAMPLES_PER_GROUP]]
@@ -223,13 +225,21 @@ class EvidenceService:
             for marker in self.markers.list_for_incident(incident_id)
         ]
 
-    def _changes(self, incident_id: int) -> list[ChangeMarker]:
-        # The SQL filter is a cheap "contains"; the regex decides. Fetch a few
-        # extra, as some candidates won't pass the regex.
+    def change_markers(self, incident_id: int) -> list[ChangeMarker]:
+        """The change markers found in the incident's logs (what the timeline shows)."""
+        return self._changes(self._require_incident(incident_id))
+
+    def _changes(self, incident: Incident) -> list[ChangeMarker]:
+        """The MAX_CHANGE_MARKERS log changes nearest the incident start, in time order.
+
+        The SQL filter is a cheap "contains" and fetches the candidates nearest
+        the start first; the patterns decide. Fetch plenty: some candidates
+        won't pass the patterns (a "start" or a "key" is often no change)."""
+        anchor = incident_anchor(_times(incident))
         candidates = self.entries.change_candidates(
-            incident_id, CHANGE_KEYWORDS, MAX_CHANGE_MARKERS * 5
+            incident.id, CHANGE_KEYWORDS, CHANGE_CANDIDATES, near=anchor
         )
-        return [
+        changes = [
             ChangeMarker(
                 log_evidence_id(entry.log_file_id, entry.line_no),
                 entry.timestamp,
@@ -238,7 +248,8 @@ class EvidenceService:
             )
             for entry in candidates
             if entry.timestamp is not None and is_change(entry.message)
-        ][:MAX_CHANGE_MARKERS]
+        ]
+        return nearest_changes(changes, anchor)
 
 
 def _times(incident: Incident) -> IncidentTimes:
