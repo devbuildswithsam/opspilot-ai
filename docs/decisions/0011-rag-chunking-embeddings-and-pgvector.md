@@ -183,6 +183,7 @@ fingerprint changes. Vectors with different fingerprints are never compared.
 | `id`                           | primary key                                                               |
 | `embedding_config_id`          | which configuration made this row                                         |
 | `source_type`, `source_id`     | `document`, `incident` or `resolution` (OPS-41), and that row's ID         |
+| `content_hash`                 | SHA-256 of what was embedded (OPS-41, incident profiles; NULL for documents) |
 | `chunk_index`                  | position inside the source                                                |
 | `section`, `page`              | heading path or page number, for citations                                |
 | `char_start`, `char_end`       | where the chunk is in its page's redacted text (`document_pages.text`)    |
@@ -287,6 +288,55 @@ migration runs `CREATE EXTENSION IF NOT EXISTS vector`.
   `reindexing`. If the active configuration *is* the current one and its
   embedder fails, the API answers 503.
 
+### 9. Similar incidents (added in OPS-41)
+
+- **One profile per incident.** Each incident is one `knowledge_chunks` row
+  (`source_type = incident`, `chunk_index = 0`): a short, deterministic text
+  built from its title, system and category, description, top 5 error
+  templates, the engineer-**confirmed** root cause and the **validated**
+  resolution (`app/evidence/incident_profile.py`), redacted and clipped so it
+  is always one chunk. Not the INC- code, status, priority or dates: they say
+  nothing about what went wrong. The validated resolution is part of its
+  incident's profile, so the `resolution` source type stays unused for now.
+- **What is embedded** is the profile without its labels ("System:",
+  "Confirmed root cause:") and without filler words. Measured on the 15
+  sample incidents with the mock: with labels and filler words, unrelated
+  incidents scored up to 0.35 and the incidents with a resolution clustered
+  only because they share the labels; without them the POS timeout incident
+  (INC-10025) finds the past payment gateway timeout incident (INC-10011)
+  first, at 0.16. Both sides (the stored profiles and the incident being
+  compared) are embedded the same way, as documents.
+- **Re-embedding on change.** `knowledge_chunks.content_hash` (new column,
+  migration 0018) holds a SHA-256 of the profile version, the text and the
+  embedded text. The services that change an incident's facts (incident
+  create/update, a parsed log upload, a root cause confirmed or un-confirmed,
+  the validated resolution saved) queue an `embed_incident` job after their
+  commit, unless one is already waiting for that incident. The job rebuilds
+  the profile from the current data and calls the provider only if the hash
+  changed. `python -m app.scripts.embed_incidents` does the same for every
+  incident (the backfill). `SIMILAR_INCIDENTS_AUTO_EMBED=false` turns the
+  jobs off (the tests do, except the similar-incidents tests).
+- **Search.** `GET /api/incidents/{id}/similar` builds the incident's profile
+  now. If its stored vector in the **active** configuration has the same
+  hash it is reused; otherwise the profile is embedded with that
+  configuration's embedder (`llm_calls` purpose `similar_incidents_query`).
+  Then the same repository query as knowledge search (section 6), limited to
+  `source_type = incident`, fetches `4 × (top_k + 1)` candidates, and the
+  incident itself is dropped. Same `reindexing` / 503 behaviour as section 8.
+- **Ranking.** Incidents below `SIMILAR_INCIDENTS_MIN_SCORE` are dropped; the
+  rest are ranked by `similarity + SIMILAR_INCIDENTS_RESOLUTION_BOOST` when
+  the incident has a validated resolution (ties: higher similarity, then the
+  newer incident). The boost is a small, documented nudge: among about equally
+  similar incidents, the one that says how it was fixed is more useful.
+- **No keyword-coverage check here**, unlike knowledge questions. Both sides
+  are whole incident profiles, not a short question, so a score is less noisy,
+  and two incidents with the same cause are often told in different words
+  (a "timeout" one day, "timed out" the next). The minimum score alone filters
+  out the clearly unrelated ones.
+- **Evidence ID `EV-INC-<number>`**, the number of the INC- code, as in the
+  spec's example (`EV-INC-10011` for INC-10011). `GET /api/evidence/EV-INC-…`
+  answers `kind: "incident"` with the `incident_id`.
+
 ## Settings (added in OPS-37)
 
 | Setting                        | Default   | Meaning                                                      |
@@ -305,6 +355,10 @@ migration runs `CREATE EXTENSION IF NOT EXISTS vector`.
 | `RAG_TOP_K`                    | `5`       | chunks returned by a search                                  |
 | `RAG_MIN_SCORE`                | `0.08`    | OPS-40: lowest cosine score a chunk needs to be used         |
 | `RAG_MIN_KEYWORD_COVERAGE`     | `0.6`     | OPS-40: share of the question's content words a chunk needs  |
+| `SIMILAR_INCIDENTS_TOP_K`      | `5`       | OPS-41: similar incidents returned (1 to 20)                 |
+| `SIMILAR_INCIDENTS_MIN_SCORE`  | `0.05`    | OPS-41: lowest cosine similarity listed (mock scale; ~0.5 with a real model) |
+| `SIMILAR_INCIDENTS_RESOLUTION_BOOST` | `0.05` | OPS-41: added to the score of an incident with a validated resolution |
+| `SIMILAR_INCIDENTS_AUTO_EMBED` | `true`    | OPS-41: queue `embed_incident` jobs when an incident changes |
 
 Settings are checked at startup: `openai_compatible` without a base URL or
 model, or an overlap that is too big, stops the app with a clear message.

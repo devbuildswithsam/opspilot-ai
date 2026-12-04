@@ -19,6 +19,7 @@ from app.schemas.feedback import (
     ResolutionSave,
 )
 from app.services.audit_service import AuditService, snapshot
+from app.services.incident_index_service import IncidentIndexService
 
 
 class FeedbackService:
@@ -117,6 +118,8 @@ class FeedbackService:
         )
         self.session.commit()
         self.session.refresh(resolution)
+        # The resolution is part of the similar-incidents profile (OPS-41).
+        IncidentIndexService(self.session).queue_embed(incident_id)
         return resolution
 
     def _require_confirmed_cause(self, incident_id: int, root_cause_id: int) -> None:

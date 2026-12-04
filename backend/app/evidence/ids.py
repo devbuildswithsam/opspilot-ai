@@ -4,8 +4,9 @@
     EV-GRP-7-3f2a9c01b4de  incident 7's error group with that fingerprint
     EV-MRK-5               timeline marker 5, added by an engineer
     EV-DOC-3#c2            knowledge base document 3, chunk 2 (counted from 0)
+    EV-INC-10011           incident INC-10011, as a similar past incident (OPS-41)
 
-Later stories add EV-MET-..., EV-INC-... The IDs are plain text,
+Later stories add EV-MET-... The IDs are plain text,
 so they survive being written into a prompt and copied back by an LLM, and
 `find_evidence_ids` can pick them out of any answer to check them.
 """
@@ -58,14 +59,32 @@ class DocumentChunkEvidence:
         return f"EV-DOC-{self.document_id}#c{self.chunk_index}"
 
 
-EvidenceRef = LogEvidence | GroupEvidence | MarkerEvidence | DocumentChunkEvidence
+@dataclass(frozen=True)
+class IncidentEvidence:
+    """A whole incident, cited as a similar past incident (OPS-41). The number is
+    the one in its INC- code (EV-INC-10011 is INC-10011), as in the spec's example."""
+
+    number: int
+
+    @property
+    def external_ref(self) -> str:
+        return f"INC-{self.number}"
+
+    def __str__(self) -> str:
+        return f"EV-INC-{self.number}"
+
+
+EvidenceRef = (
+    LogEvidence | GroupEvidence | MarkerEvidence | DocumentChunkEvidence | IncidentEvidence
+)
 
 _NUMBER = r"[1-9]\d{0,9}"  # no leading zeros, so each ID has exactly one spelling
 _LOG = rf"EV-LOG-(?P<file>{_NUMBER}):(?P<line>{_NUMBER})"
 _GROUP = rf"EV-GRP-(?P<incident>{_NUMBER})-(?P<fingerprint>[0-9a-f]{{{FINGERPRINT_LENGTH}}})"
 _MARKER = rf"EV-MRK-(?P<marker>{_NUMBER})"
 _DOC = rf"EV-DOC-(?P<document>{_NUMBER})#c(?P<chunk>0|{_NUMBER})"
-_ANY = re.compile(rf"(?<![\w-])(?:{_LOG}|{_GROUP}|{_MARKER}|{_DOC})(?![\w:#-])")
+_INCIDENT = rf"EV-INC-(?P<incident_number>{_NUMBER})"
+_ANY = re.compile(rf"(?<![\w-])(?:{_LOG}|{_GROUP}|{_MARKER}|{_DOC}|{_INCIDENT})(?![\w:#-])")
 MAX_INT = 2_147_483_647  # the database's integer limit
 
 
@@ -85,6 +104,14 @@ def document_chunk_evidence_id(document_id: int, chunk_index: int) -> str:
     return str(DocumentChunkEvidence(document_id, chunk_index))
 
 
+def incident_evidence_id(external_ref: str) -> str:
+    """'INC-10011' -> 'EV-INC-10011'. Raises InvalidEvidenceId for another code shape."""
+    match = re.fullmatch(rf"INC-({_NUMBER})", external_ref)
+    if match is None:
+        raise InvalidEvidenceId(f"'{external_ref[:60]}' is not an INC- code.")
+    return str(IncidentEvidence(int(match[1])))
+
+
 def parse_evidence_id(text: str) -> EvidenceRef:
     """'EV-LOG-12:47' -> LogEvidence(12, 47). Raises InvalidEvidenceId."""
     match = _ANY.fullmatch(text.strip())
@@ -97,6 +124,9 @@ def parse_evidence_id(text: str) -> EvidenceRef:
     elif match["document"] is not None:
         ref = DocumentChunkEvidence(int(match["document"]), int(match["chunk"]))
         numbers = (ref.document_id, ref.chunk_index)
+    elif match["incident_number"] is not None:
+        ref = IncidentEvidence(int(match["incident_number"]))
+        numbers = (ref.number,)
     elif match["marker"] is not None:
         ref = MarkerEvidence(int(match["marker"]))
         numbers = (ref.marker_id,)

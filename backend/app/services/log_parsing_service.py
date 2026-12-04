@@ -7,6 +7,7 @@ background job, which is why it's its own service).
     2. parse the whole file, inserting entries 1,000 at a time
     3. mark the file "parsed", with its format and entry count
     4. recompute the incident's error groups (ErrorGroupingService)
+    5. queue the incident's re-embedding for similar-incidents search (OPS-41)
 
 If anything goes wrong, the entries inserted so far are rolled back and the
 file is marked "failed" with the reason. The uploaded file itself is kept, so
@@ -26,6 +27,7 @@ from app.preprocessing.parsers import LogParser, ParsedEntry, detect_parser
 from app.repositories.log_entry_repository import LogEntryRepository
 from app.services.audit_service import AuditService
 from app.services.error_grouping_service import ErrorGroupingService
+from app.services.incident_index_service import IncidentIndexService
 
 ENTITY = "log_file"
 BATCH_SIZE = 1000
@@ -130,6 +132,9 @@ class LogParsingService:
             },
         )
         self.session.commit()
+        if log_file.status == LogFileStatus.PARSED:
+            # New error groups change the similar-incidents profile (OPS-41).
+            IncidentIndexService(self.session).queue_embed(log_file.incident_id)
         return log_file
 
     # --- Internals ---------------------------------------------------------------

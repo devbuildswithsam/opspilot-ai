@@ -52,8 +52,7 @@ from app.preprocessing.redaction import Redactor
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.services.audit_service import AuditService
-from app.services.embedding_service import EmbeddingService
-from app.services.knowledge_index_service import KnowledgeIndexService
+from app.services.knowledge_index_service import IndexUnavailable, KnowledgeIndexService
 from app.services.llm_service import CallContext, LlmService
 
 QUERY_PURPOSE = "knowledge_query"  # embedding the question (llm_calls.purpose)
@@ -198,17 +197,12 @@ class KnowledgeSearchService:
         rebuilding = config.fingerprint != self.settings.embedding_fingerprint
 
         try:
-            embedder = self.embedder_for(config)
-            vector = EmbeddingService(self.session, embedder).embed_query(
-                outcome.query, CallContext(QUERY_PURPOSE)
+            vector = self.index.embed_for_search(
+                config, outcome.query, CallContext(QUERY_PURPOSE), embedder_for=self.embedder_for
             )
-        except (LLMError, ValueError) as error:
-            if rebuilding:  # the old embedder is gone; never mix configurations
-                outcome.status, outcome.message = SearchStatus.REINDEXING, REINDEXING
-                return outcome
-            raise RequestRejected(
-                503, f"The embedding provider could not embed the question: {error}"
-            ) from error
+        except IndexUnavailable:  # the old embedder is gone; never mix configurations
+            outcome.status, outcome.message = SearchStatus.REINDEXING, REINDEXING
+            return outcome
 
         found = self.knowledge.search(config, vector, outcome.top_k)
         documents = self.documents.get_many(sorted({chunk.source_id for chunk, _ in found}))

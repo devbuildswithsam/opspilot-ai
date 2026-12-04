@@ -14,6 +14,7 @@ from app.core.errors import NotFoundError, RequestRejected
 from app.evidence.ids import (
     DocumentChunkEvidence,
     GroupEvidence,
+    IncidentEvidence,
     InvalidEvidenceId,
     LogEvidence,
     MarkerEvidence,
@@ -58,7 +59,7 @@ SAMPLES_PER_GROUP = 3
 @dataclass
 class ResolvedEvidence:
     evidence_id: str
-    kind: str  # "log_entry", "error_group" or "timeline_marker"
+    kind: str  # "log_entry", "error_group", "timeline_marker" or "incident"
     incident_id: int
     log_entry: LogEntry | None = None
     log_file: LogFile | None = None
@@ -93,6 +94,14 @@ class EvidenceService:
                 f"{ref} is a knowledge base citation, not incident evidence. "
                 f"See GET /api/documents/{ref.document_id}/chunks.",
             )
+
+        if isinstance(ref, IncidentEvidence):
+            # A similar past incident (OPS-41): the evidence is the incident itself,
+            # GET /api/incidents/{incident_id} (and its resolution) has the details.
+            incident = self.incidents.get_by_ref(ref.external_ref)
+            if incident is None:
+                raise NotFoundError("Evidence", str(ref))
+            return ResolvedEvidence(str(ref), "incident", incident.id)
 
         if isinstance(ref, LogEvidence):
             log_file = self.files.get(ref.log_file_id)

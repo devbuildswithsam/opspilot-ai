@@ -43,6 +43,10 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL.render_as_string(hide_password=Fa
 # request, so tests see their results without a worker process. Tests of the
 # worker itself switch this back to "worker".
 os.environ["JOB_EXECUTION"] = "inline"
+# Don't queue an embed_incident job (OPS-41) after every incident change: most
+# tests aren't about similar incidents, and the extra jobs and embedding calls
+# would get in their way. test_similar_incidents.py turns it back on.
+os.environ["SIMILAR_INCIDENTS_AUTO_EMBED"] = "false"
 # Forget anything created with the old settings.
 get_settings.cache_clear()
 get_engine.cache_clear()

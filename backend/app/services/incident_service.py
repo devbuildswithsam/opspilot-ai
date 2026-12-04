@@ -19,6 +19,7 @@ from app.repositories.log_file_repository import LogFileRepository
 from app.schemas.incident import IncidentCreate, IncidentListParams, IncidentUpdate
 from app.services.audit_service import AuditService, snapshot
 from app.services.error_grouping_service import ErrorGroupingService
+from app.services.incident_index_service import IncidentIndexService
 
 ENTITY = "incident"
 
@@ -28,6 +29,10 @@ DONE_STATUSES = frozenset({IncidentStatus.RESOLVED, IncidentStatus.CLOSED})
 # The incident window (start to resolve) decides which errors are "during" the
 # incident, so changing either time means the error groups must be recomputed.
 WINDOW_FIELDS = ("started_at", "resolved_at")
+
+# The fields in an incident's similar-incidents profile (OPS-41): changing one
+# re-embeds it (as does a new window, which regroups the errors).
+PROFILE_FIELDS = ("title", "description", "affected_system", "category")
 
 
 def _now() -> datetime:
@@ -77,6 +82,7 @@ class IncidentService:
 
         self.audit.record_created(ENTITY, incident.id, snapshot(incident))
         self.session.commit()
+        IncidentIndexService(self.session).queue_embed(incident.id)
         return incident
 
     def update(self, incident_id: int, data: IncidentUpdate) -> Incident:
@@ -102,7 +108,8 @@ class IncidentService:
         # match them are saved together (or not at all).
         # (Snapshots hold JSON text, so compare snapshot with snapshot.)
         after = snapshot(incident)
-        if any(after[field] != before[field] for field in WINDOW_FIELDS):
+        window_changed = any(after[field] != before[field] for field in WINDOW_FIELDS)
+        if window_changed:
             ErrorGroupingService(self.session).regroup(incident.id)
 
         status_changed = incident.status != before["status"]
@@ -114,6 +121,8 @@ class IncidentService:
             action="incident.status_changed" if status_changed else "incident.updated",
         )
         self.session.commit()
+        if window_changed or any(after[field] != before[field] for field in PROFILE_FIELDS):
+            IncidentIndexService(self.session).queue_embed(incident.id)
         return incident
 
     @staticmethod

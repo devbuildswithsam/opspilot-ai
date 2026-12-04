@@ -2,13 +2,16 @@
 
     content_words("How do I renew the TLS certificate?")  ->  ["renew", "tls", "certificate"]
 
-Two users:
+Three users:
 
 - The mock embedder embeds a **search question** without its filler words
   ("how", "do", "the", ...). Those words appear in every document, so they
   made every chunk look a little similar to every question.
 - The keyword check of a knowledge search (RAG_MIN_KEYWORD_COVERAGE): what
   share of the question's content words a chunk contains.
+- Incident profiles (OPS-41) are embedded as `keyword_text`: without filler
+  words, so two incidents don't look alike just because both say "the" and
+  "was".
 
 The list is short and English only. It's a helper for the keyword-level mock,
 not a language model.
@@ -37,6 +40,13 @@ def content_words(text: str) -> list[str]:
     """Lowercase words without filler words or single letters, in order, without repeats."""
     words = (word for word in WORD.findall(text.lower()) if len(word) > 1)
     return list(dict.fromkeys(word for word in words if word not in STOPWORDS))
+
+
+def keyword_text(text: str) -> str:
+    """The text's words without filler words or single letters, lowercase, in order,
+    repeats kept: "The pool was exhausted" -> "pool exhausted" (OPS-41)."""
+    words = WORD.findall(text.lower())
+    return " ".join(word for word in words if len(word) > 1 and word not in STOPWORDS)
 
 
 def keyword_coverage(question_words: Iterable[str], texts: Iterable[str]) -> float:

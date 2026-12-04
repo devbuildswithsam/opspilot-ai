@@ -22,6 +22,15 @@ DONE_STATUSES = {IncidentStatus.RESOLVED, IncidentStatus.CLOSED}
 ExternalRef = Annotated[str, Field(pattern=r"^INC-\d{5,9}$")]
 
 
+class SampleRootCause(BaseModel):
+    """The root cause the (fictional) post-incident review confirmed (OPS-41)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[str, Field(min_length=3, max_length=200)]
+    description: Annotated[str, Field(min_length=1, max_length=5000)]
+
+
 class SampleIncident(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -36,6 +45,10 @@ class SampleIncident(BaseModel):
     started_at: AwareDatetime | None = None
     detected_at: AwareDatetime | None = None
     resolved_at: AwareDatetime | None = None
+    # Optional (OPS-41): what the review confirmed and what fixed it, so that
+    # similar-incidents search has past incidents with validated resolutions.
+    root_cause: SampleRootCause | None = None
+    resolution: Annotated[str, Field(min_length=1, max_length=5000)] | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -45,6 +58,11 @@ class SampleIncident(BaseModel):
             raise ValueError(f"{self.external_ref}: status {self.status} needs a resolved_at")
         if not done and self.resolved_at is not None:
             raise ValueError(f"{self.external_ref}: status {self.status} can't have a resolved_at")
+        if not done and (self.root_cause or self.resolution):
+            raise ValueError(
+                f"{self.external_ref}: only a Resolved or Closed incident can have a "
+                "confirmed root cause or a validated resolution"
+            )
         return self
 
 
