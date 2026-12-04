@@ -1,0 +1,143 @@
+# Local development
+
+How to run the backend and frontend outside Docker, for development, and how to
+run the tests. To simply run the app, use Docker Compose (see the
+[README](../README.md#quick-start)).
+
+## Backend (local development)
+
+Requires [uv](https://docs.astral.sh/uv/) (`winget install --id=astral-sh.uv -e`
+on Windows). uv downloads Python 3.12 and creates the virtual environment
+(`backend/.venv`) for you. You don't need to activate it, because `uv run`
+always uses it.
+
+The database runs in Docker (requires Docker Desktop):
+
+```powershell
+docker compose up -d db                   # start PostgreSQL 16 + pgvector (from the repo root)
+docker compose ps                         # wait until db shows "healthy"
+```
+
+Then the backend:
+
+```powershell
+cd backend
+uv sync                                   # create .venv and install dependencies
+uv run alembic upgrade head               # create/update the database schema
+uv run uvicorn app.main:app --reload      # start the API on http://127.0.0.1:8000
+uv run python -m app.jobs.worker          # in a second terminal: runs background jobs
+```
+
+The **worker** runs background jobs: log parsing, AI investigations, document
+ingestion and (re-)embedding. Without it, uploaded files stay "uploaded" (not parsed). Docker
+Compose starts it as the `worker` service. See
+[ADR 0009](decisions/0009-postgres-backed-background-jobs.md).
+
+- Health check: <http://127.0.0.1:8000/api/health> returns
+  `{"status": "ok", "version": "0.1.0", "database": "ok"}`. If the database is
+  down, you get `"status": "degraded", "database": "unavailable"` (still HTTP 200).
+- Interactive API docs: <http://127.0.0.1:8000/docs>
+- Stop the database with `docker compose stop db` (data is kept), or delete
+  everything with `docker compose down -v`.
+- Database migrations: see [`backend/alembic/README`](../backend/alembic/README).
+
+Tests:
+
+```powershell
+cd backend
+uv run pytest                             # all tests
+uv run ruff check .; uv run ruff format --check .
+```
+
+- Tests use a **separate database**, `opspilot_test`, on the same Postgres.
+  It's created and migrated automatically, and each test's changes are rolled
+  back, so your dev data is never touched.
+- The real-database tests are skipped when no database is running. In CI they
+  always run (`REQUIRE_DB=1`).
+
+**Audit log:** every change is recorded in `audit_events`, which is
+append-only. A database trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`
+([ADR 0004](decisions/0004-audit-log-from-day-one.md)). To try things by
+hand in `psql`, wrap them in `BEGIN; ... ROLLBACK;` so no test rows stay behind.
+
+
+## Frontend (local development)
+
+Requires Node.js 22.22+. Start the database and backend first (see above), then
+in a second terminal:
+
+```powershell
+cd frontend
+npm install                               # first time only
+npm run dev                               # http://localhost:5173
+```
+
+Pages:
+- **Incidents** (`/incidents`): search, filters (status, priority, category,
+  environment), sort and pages. They live in the URL, so reload and back keep
+  your view. Load the sample data first (`uv run python -m app.scripts.seed`).
+- **New incident** (`/incidents/new`) and **Edit** (`/incidents/:id/edit`):
+  forms that check the rules as you type and show the backend's errors next to
+  the field. Editing sends only the fields you changed.
+- **Incident detail** (`/incidents/:id`): all fields, a status control and the
+  audit history (who changed what, before → after). The open tab is in the URL
+  (`?tab=logs`). `?tab=investigations` opens the AI investigations.
+- **Logs tab** (`/incidents/:id?tab=logs`):
+  - **Upload** a `.log`, `.txt`, `.json` or `.jsonl` file, with a progress bar.
+    Wrong types and empty files are refused at once; the backend's messages
+    (too large, duplicate, not text) are shown as they are.
+  - **Files:** format, entry count, size, a parse error if any, **View** and **Download**.
+  - **Entries:** 100 per page with line numbers. Filter by level, service, host,
+    time range (your local time) and keyword. Filters live in the URL.
+  - **Error groups:** spikes first, with counts and first/last seen.
+    **Sample 1, 2, …** open that line.
+  - **Timeline:** incident times, changes found in the logs, when errors started
+    and stopped. Each `file:line` button opens that line.
+  - **Evidence links:** `/incidents/7?tab=logs&ev=EV-LOG-12:47` opens file 12 on
+    the page with line 47, scrolls to it and highlights it. Investigation reports link
+    to their evidence this way. Click any line number to get its link.
+
+- **Timeline tab** (`/incidents/:id?tab=timeline`): every event in time order. **Add
+  marker** records a deployment, config change or other change (your local time); markers
+  show their `EV-MRK-` ID and can be deleted (with a confirmation). Log-line buttons open
+  the line in the Logs tab.
+
+  Try it: open a sample incident (e.g. INC-10001), go to **Logs** and upload
+  `sample_data/logs/INC-10001/rpt-db-02-syslog.log`. The top error group is the
+  disk-full spike; **Sample 1** jumps to its first line.
+- **Investigations tab** (`/incidents/:id?tab=investigations`): **Investigate**,
+  live step progress, the cited report, root cause statuses, pending actions,
+  feedback. See [features and API](features-and-api.md#pending-actions-nothing-is-sent-without-approval).
+- **Knowledge** (`/knowledge`): ask, search, upload documents, search index
+  status. See [features and API](features-and-api.md#the-knowledge-page-ops-44).
+- **System status** (`/status`): API, database and overall health.
+
+See [`frontend/README.md`](../frontend/README.md). The dev server forwards `/api/...` to the backend, so no CORS setup is
+needed. Set `API_PROXY_TARGET` to point it at a different backend (default
+`http://127.0.0.1:8000`).
+
+Frontend checks (in `frontend/`):
+
+```powershell
+npm test                    # Vitest + React Testing Library
+npm run lint                # oxlint
+npm run format:check        # Prettier (npm run format to fix)
+npm run build               # type check + production build
+```
+
+Backend checks (in `backend/`):
+
+```powershell
+uv run pytest               # run the tests
+uv run ruff check .         # lint
+uv run ruff format .        # auto-format (use --check to only verify)
+```
+
+The same checks run in CI on every pull request (`.github/workflows/ci.yml`),
+plus a `compose` job that builds the whole stack from a clean checkout.
+
+Settings are read from environment variables or a `.env` file (see
+`.env.example` and the [configuration overview](../README.md#configuration)).
+When you run the backend outside Docker, **every** setting in `.env` applies;
+in Docker Compose only the ones listed in `docker-compose.yml` reach the
+containers (see [Limitations](../README.md#limitations)).

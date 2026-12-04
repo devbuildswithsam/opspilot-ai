@@ -1571,3 +1571,34 @@ not the release 3 minutes before the incident. Ranking by distance to the
 incident start (a change after the start counts double: it's more often a
 reaction than a cause) keeps the likely culprits when space runs out.
 
+
+## OPS-46: Milestone 1 wrap-up: docs a newcomer can follow (2026-12-05)
+
+**A README that grew story by story reads like a changelog.** Each story
+added its endpoints in the order it was built, which is the right order for
+the builder and the wrong one for a newcomer. The new README answers a
+newcomer's questions in their order (what is it, how does it work, how do I
+run it, what does it really score, what doesn't work), and the per-endpoint
+detail moved to `docs/features-and-api.md` instead of being deleted.
+
+**Test the docs, not only the code.** A clean clone into a new folder,
+following only the quick start, found gaps no test catches: the knowledge
+documents and incident embeddings had to be loaded with `uv` commands even
+in Docker, the Knowledge page was documented on the dev port (5173) instead
+of 8080, and most settings in `.env` never reach the Docker containers
+(only the ones listed in `docker-compose.yml` do). Each one is now in the
+README, and the last one is listed as a limitation.
+
+**Compose project names come from the folder name.** Cloning into a folder
+called `opspilot-ai` would have given the test stack the same volume names
+as the development stack, and `docker compose down -v` would have deleted the
+development database. The clean-clone test used a different folder name.
+
+**Publish the caveats next to the numbers.** "Root cause hit 0%" looks like a
+failure and "recall@3 100%" like a triumph; with a mock LLM and a keyword
+embedder on four documents, both mostly describe the test setup. The scores
+table now says what each number does and doesn't measure.
+
+**Release notes are read on the release page.** Relative links that work in
+the repository break in a GitHub release body, so the notes link to files at
+the `v0.1.0` tag.
