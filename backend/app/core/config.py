@@ -111,6 +111,13 @@ class Settings(BaseSettings):
     # Largest accepted log file, in bytes. Default 20 MB.
     log_upload_max_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
 
+    # --- Knowledge base documents (OPS-38) -----------------------------------
+    # Uploaded documents (PDF, TXT, Markdown) are stored in upload_dir/documents/.
+    # Largest accepted document, in bytes. Default 20 MB.
+    document_upload_max_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+    # PDFs with more pages are refused by ingestion (protects the worker).
+    document_max_pages: int = Field(default=500, ge=1, le=10_000)
+
     # --- Redaction ---------------------------------------------------------
     # Redaction always runs before text goes to an LLM or embedding provider;
     # there is deliberately no setting to turn it off.

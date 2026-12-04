@@ -51,6 +51,8 @@ services:
       SAMPLE_DATA_DIR: /sample_data
       UPLOAD_DIR: /data/uploads
       LOG_UPLOAD_MAX_BYTES: ${LOG_UPLOAD_MAX_BYTES:-20971520}
+      DOCUMENT_UPLOAD_MAX_BYTES: ${DOCUMENT_UPLOAD_MAX_BYTES:-20971520}
+      DOCUMENT_MAX_PAGES: ${DOCUMENT_MAX_PAGES:-500}
       REDACTION_REDACT_IPS: ${REDACTION_REDACT_IPS:-false}
       EVIDENCE_SUMMARY_MAX_CHARS: ${EVIDENCE_SUMMARY_MAX_CHARS:-12000}
       # LLM provider (ADR 0008). Empty values mean the built-in mock.
@@ -66,7 +68,7 @@ services:
       # Synthetic sample data, read-only, for:
       #   docker compose exec backend python -m app.scripts.seed
       - ./sample_data:/sample_data:ro
-      # Uploaded log files, kept across restarts (deleted by `down -v`).
+      # Uploaded log files and documents, kept across restarts (deleted by `down -v`).
       - uploads:/data/uploads
     depends_on:
       db:
@@ -93,7 +95,7 @@ services:
     # The backend container applies the migrations; start once it's healthy.
     entrypoint: ["python", "-m", "app.jobs.worker"]
     volumes:
-      - uploads:/data/uploads # the uploaded files it parses
+      - uploads:/data/uploads # the uploaded files it parses and ingests
     depends_on:
       backend:
         condition: service_healthy
