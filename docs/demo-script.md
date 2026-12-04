@@ -1,0 +1,264 @@
+# Demo script
+
+A 10-minute walk through Milestone 1 with the sample data: an incident, its
+logs, an AI investigation with cited evidence, the engineer's review and an
+approved action, and a question to the knowledge base. It works with the
+default **mock** providers (no key, no network). It also doubles as the
+storyboard for the demo video and the [screenshot shot list](screenshots/README.md).
+
+Every step was checked against a fresh `docker compose up --build` from a
+clean clone (see [the API path](#the-same-demo-through-the-api) at the end).
+
+> **Mock or real model?** With `LLM_PROVIDER=mock` (the default) the report is
+> a clearly labelled **placeholder**: the mock cites the first evidence IDs it
+> is shown and suggests a "Mock suspected cause". Everything around it (steps,
+> evidence pack, retrieval, citation check, statuses, approvals) is real. With
+> a real model configured ([README](../README.md#use-a-real-llm-optional)) the
+> same steps give a real analysis. Where the two differ, this script says so.
+
+## The story
+
+**INC-10025 "POS transactions failing intermittently"** (P1, New). Card
+payments at the tills time out now and then. Two log files are available: the
+payment gateway's and the POS terminals'. The knowledge base holds an SOP for
+the payment gateway's database connection pool, and a past incident,
+**INC-10011 "Payment gateway timeouts during evening peak"**, was caused by an
+exhausted connection pool and has a validated resolution. All of it is
+fictional.
+
+## 0. Set up (once)
+
+From the repo root, with Docker running:
+
+```powershell
+Copy-Item .env.example .env          # Git Bash: cp .env.example .env
+docker compose up --build -d --wait  # first build takes a few minutes
+docker compose exec backend python -m app.scripts.seed
+docker compose exec backend python -m app.scripts.load_documents
+docker compose exec backend python -m app.scripts.embed_incidents
+```
+
+What you should see:
+
+- `seed`: `created 15, skipped 0` and "Added the confirmed root cause and
+  validated resolution of 6 past incident(s)".
+- `load_documents`: `uploaded 4`. The worker ingests them in a few seconds.
+- `embed_incidents`: `embedded 15`.
+
+Open <http://localhost:8080>.
+
+## 1. The incident list
+
+1. The **Incidents** page lists the 15 sample incidents. Filter by priority
+   **P1**, or search for `POS`.
+2. Open **INC-10025**.
+
+*Say:* incidents, search and filters live in the URL; every change is audited.
+
+## 2. Overview and similar incidents
+
+On the **Overview** tab:
+
+- the incident's fields and a status control
+- **Similar incidents**: **INC-10011** comes first (score about 0.2; it rises
+  to about 0.3 once the logs are uploaded and the profile includes the errors) with a
+  *Validated resolution* badge, its confirmed root cause "Payment gateway
+  database connection pool exhausted" and the resolution summary.
+  INC-10015 and INC-10004 follow far behind.
+- **History**: so far only "incident created" by `seed`.
+
+*Say:* the similarity comes from a redacted profile of each incident (title,
+system, description, top errors, confirmed cause, resolution), embedded into
+pgvector.
+
+## 3. Upload the logs
+
+On the **Logs** tab, upload both files from `sample_data/logs/INC-10025/`:
+
+- `payment-gateway.log` (text format, Java-style, with stack traces)
+- `pos-terminals.jsonl` (JSON lines)
+
+Each shows *Parsing…* and then **parsed** with its format (`text`, `jsonl`)
+and entry count (253 and 240).
+
+Then show:
+
+- **Error groups:** two spikes on top: "Authorisation `<ID>` timed out after
+  `<ID>` waiting for a free acquirer connection" (50 times, in `payment-gateway.log`)
+  and "Card transaction timed out after `<ID>`" (40 times, POS).
+  **Sample 1** jumps to the exact line, highlighted.
+- **Entries:** filter by level `ERROR` or search for `timed out`.
+- Click a line number: the URL now holds its evidence link
+  (`?tab=logs&ev=EV-LOG-…`).
+
+*Say:* thousands of lines become a short list of distinct problems; every
+line keeps its file and line number, so it can always be cited.
+
+## 4. Timeline and evidence
+
+On the **Timeline** tab: the incident's times, when each error first appeared,
+the spikes, and changes found in the logs. Optionally **Add a marker** (for
+example the payment gateway v2.4 deployment the description mentions, at 09:58 UTC on 28 November 2026) to show that engineers can
+add changes the logs don't show; it gets its own `EV-MRK-` ID.
+
+*Say:* this timeline, the top error groups and their sample lines, all
+**redacted**, form the evidence pack the AI gets. Emails, card numbers and
+tokens in the logs become `<EMAIL_1>`, `<CARD_1>`, …
+
+## 5. Investigate
+
+On the **Investigations** tab press **Investigate**. The seven steps tick by
+in a few seconds:
+
+| Step | Message (mock) |
+|---|---|
+| collect | 2 parsed log file(s) of 2, 0 timeline marker(s) |
+| search_knowledge | Found 2 passage(s): `EV-DOC-1#c4`, `EV-DOC-1#c1` (the payment gateway pool SOP) |
+| similar_incidents | Found 1 similar incident(s): INC-10011 |
+| preprocess | Redacted evidence summary: about 5,800 characters, 8 error group(s); reference material: 3 items |
+| analyse | mock / mock-rca-1 answered |
+| validate | Valid RCA report … 12 of 12 citations valid |
+| report | Report saved with prompt rca_v2 … 1 suspected root cause(s) added |
+
+## 6. Review the report and its citations
+
+- **Summary, findings, suspected causes, missing evidence, recommended
+  checks.** With the mock the summary says plainly that no model was called.
+- **Citations are links.** Click one of each kind:
+  - `EV-LOG-…` opens the log line in the Logs tab,
+  - `EV-GRP-…` opens the error group's first sample line,
+  - `EV-DOC-1#c4` opens the SOP passage the model was shown (redacted text),
+  - `EV-INC-10011` opens the past incident.
+- **Similar incidents and knowledge** lists what retrieval found and what went
+  into the pack.
+- Point out the **citation score** and that claims without a valid citation
+  would be marked **Unsupported** (shown, not hidden).
+
+*Say:* the citation check only accepts IDs that were in the pack the model was
+shown: a made-up or copied ID is struck through.
+
+## 7. The engineer decides
+
+Under **Suspected causes**, use **Change status**:
+
+- **Mock:** move "Mock suspected cause" to **Rejected** with a note such as
+  "Placeholder from the mock provider". Show that *Rejected* and *Confirmed*
+  refuse to save without a note.
+- **Real model:** if the cause is the exhausted connection pool, move it to
+  **Confirmed** with a note ("Pool at 20/20 in the gateway logs, same as
+  INC-10011").
+
+*Say:* the AI can only ever create **Suspected** causes. Only an engineer
+changes the status, and every change is audited with the note.
+
+## 8. Feedback and the validated resolution
+
+1. Under the report, rate it (**Useful / Partly / Not useful**), add a comment
+   and **Send feedback**. The **Feedback by prompt version** table updates.
+2. On the **Overview** tab, under **Validated resolution**, write what fixed
+   it, for example "Raised the gateway's DB connection pool from 20 to 50 and
+   restarted the gateway pods", and **Save resolution**. With a real model, link
+   it to the confirmed root cause (only confirmed causes can be linked).
+
+*Say:* validated resolutions make this incident findable for the next similar
+one.
+
+## 9. Approve a pending action
+
+Back on the **Investigations** tab, press **Draft a work note and a defect**:
+
+1. Two drafts appear: a **work note** and a **Jira defect**. Edit one.
+2. There is no **Send** button on a draft: nothing can be sent before approval.
+3. **Approve** the work note, then **Send**. The mock executor answers with a
+   reference like `MOCK-WN-1` ("nothing was sent").
+4. **Reject** the defect.
+
+*Say:* every external write goes through an approved pending action; in
+Milestone 1 the executor is a mock.
+
+## 10. The audit trail
+
+On the **Overview** tab, **History** now lists everything in order: logs
+uploaded and parsed, investigation started, root cause created and its status
+change, feedback, resolution saved, actions drafted, approved, executed and
+rejected, each with who and when.
+
+## 11. Ask the knowledge base
+
+Open **Knowledge** in the top bar (<http://localhost:8080/knowledge>):
+
+1. Ask *"How do I renew the TLS certificate of the API gateway?"* The answer
+   cites passages from **SOP-NET-04** as numbered buttons; each opens the
+   passage. (Mock: an extractive answer quoting the passages.)
+2. Ask *"What is the capital of France?"* The answer is **"Insufficient
+   evidence in the knowledge base"**: no passage is relevant, so the model is
+   not asked and can't guess.
+3. Show **Documents** (4 sample documents, *ready*, chunk counts, embedding
+   model) and **Search index** (the active configuration; **Rebuild index** is
+   disabled because the settings match).
+
+## The same demo through the API
+
+The same path, in PowerShell, against the Docker stack (`/api` through the
+frontend on port 8080). Useful for a quick check without the browser; the API
+docs at <http://localhost:8000/docs> let you try each call too.
+
+```powershell
+$api = "http://localhost:8080/api"
+$inc = (Invoke-RestMethod "$api/incidents?q=INC-10025").items[0].id
+
+# Similar incidents: INC-10011 first
+(Invoke-RestMethod "$api/incidents/$inc/similar").results | Select-Object key, score, has_validated_resolution
+
+# Upload the logs (curl.exe, because PowerShell 5.1 has no multipart -Form)
+curl.exe -s -F "file=@sample_data/logs/INC-10025/payment-gateway.log" "$api/incidents/$inc/logs"
+curl.exe -s -F "file=@sample_data/logs/INC-10025/pos-terminals.jsonl" "$api/incidents/$inc/logs"
+do { Start-Sleep 1; $logs = Invoke-RestMethod "$api/incidents/$inc/logs" } while ($logs.status -contains 'uploaded')
+$logs | Select-Object id, status, format, entry_count                # parsed, text 253 / jsonl 240
+$groups = Invoke-RestMethod "$api/incidents/$inc/error-groups?limit=3"
+$groups | Select-Object rank, count, is_spike, template
+
+# Investigate and wait for the seven steps
+$inv = (Invoke-RestMethod -Method Post "$api/incidents/$inc/investigations").id
+do { Start-Sleep 1; $r = Invoke-RestMethod "$api/investigations/$inv" } while ($r.status -in 'queued', 'running')
+$r.steps | Select-Object name, status, message
+$r.report.citation_score
+
+# The engineer decides (mock: reject the placeholder; a note is required)
+$rc = (Invoke-RestMethod "$api/incidents/$inc/root-causes")[0].id
+$body = @{ status = 'rejected'; note = 'Placeholder from the mock provider' } | ConvertTo-Json
+Invoke-RestMethod -Method Patch "$api/root-causes/$rc/status" -ContentType 'application/json' -Body $body
+
+# Feedback and the validated resolution
+$body = @{ rating = 'useful'; comment = 'Demo' } | ConvertTo-Json
+Invoke-RestMethod -Method Post "$api/rca-reports/$($r.report.id)/feedback" -ContentType 'application/json' -Body $body
+$body = @{ text = 'Raised the gateway DB connection pool from 20 to 50.' } | ConvertTo-Json
+Invoke-RestMethod -Method Put "$api/incidents/$inc/resolution" -ContentType 'application/json' -Body $body
+
+# Pending actions: draft, approve, execute (mock executor)
+$drafts = Invoke-RestMethod -Method Post "$api/investigations/$inv/draft-actions"
+$note = $drafts | Where-Object type -eq 'work_note'
+Invoke-RestMethod -Method Post "$api/actions/$($note.id)/approve" | Select-Object status
+Invoke-RestMethod -Method Post "$api/actions/$($note.id)/execute" | Select-Object status, result
+
+# Knowledge base
+$body = @{ question = 'How do I renew the TLS certificate of the API gateway?' } | ConvertTo-Json
+Invoke-RestMethod -Method Post "$api/knowledge/ask" -ContentType 'application/json' -Body $body | Select-Object status, answer
+
+# Audit trail
+$audit = Invoke-RestMethod "$api/incidents/$inc/audit"
+$audit | Select-Object occurred_at, actor, action
+```
+
+PowerShell 5.1 tip: when an endpoint returns a JSON **list**,
+`Invoke-RestMethod ... | Select-Object` shows empty rows, because the whole
+list goes down the pipe as one object. Store it in a variable first (as
+above), or wrap the call in parentheses.
+
+## Resetting the demo
+
+`docker compose down -v` deletes all data (database and uploaded files). Then
+start again from step 0. Running `seed`, `load_documents` and
+`embed_incidents` again without a reset is safe: they skip what exists. An
+upload of a file the incident already has is refused with 409, so to repeat
+steps 3 to 9 on the same incident, reset first.

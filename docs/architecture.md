@@ -1,0 +1,278 @@
+# Architecture
+
+How OpsPilot AI is put together at the end of Milestone 1 (phases P0 to P4):
+the running pieces, the code layers, and how data flows from an uploaded log
+file to a cited root cause analysis (RCA) report. The *why* behind each choice
+is in the [decision notes](decisions/); the endpoints and rules are in
+[features and API](features-and-api.md); the product plan is in the
+[specification](spec/opspilot-spec-v2.md).
+
+The diagrams are [Mermaid](https://mermaid.js.org/) and render on GitHub.
+
+## 1. Components
+
+Four containers, started by `docker compose up --build`:
+
+```mermaid
+flowchart LR
+    user([Engineer's browser])
+
+    subgraph compose["Docker Compose (all ports bound to 127.0.0.1)"]
+        fe["frontend<br/>nginx + React build<br/>:8080"]
+        api["backend<br/>FastAPI (uvicorn)<br/>:8000"]
+        worker["worker<br/>python -m app.jobs.worker"]
+        db[("db<br/>PostgreSQL 16 + pgvector<br/>:5432")]
+        uploads[["uploads volume<br/>log files, documents"]]
+    end
+
+    llm["LLM provider<br/>mock (default) · Gemini / Groq · Ollama"]
+    emb["Embedding provider<br/>mock (default) · Ollama · hosted"]
+
+    user -->|"pages, /api/*"| fe
+    fe -->|"/api/* proxied"| api
+    api --> db
+    worker --> db
+    api --> uploads
+    worker --> uploads
+    api -.->|"knowledge answers,<br/>question embedding"| llm
+    api -.-> emb
+    worker -.->|"RCA analysis"| llm
+    worker -.->|"chunks, incident profiles"| emb
+```
+
+| Component | What it does | Code |
+|---|---|---|
+| **frontend** | The React single-page app (incidents, logs, timeline, investigations, knowledge, status). In Docker, nginx serves the built files and forwards `/api` to the backend, so the browser talks to one origin ([ADR 0003](decisions/0003-nginx-serves-frontend-in-docker.md)) | `frontend/src/` |
+| **backend** | The FastAPI app: HTTP endpoints, validation, business rules. Its container applies the database migrations (Alembic) before it starts | `backend/app/main.py` |
+| **worker** | Runs slow work as **jobs**: log parsing, AI investigations, document ingestion, incident embedding and re-embedding. Same image and settings as the backend, different command ([ADR 0009](decisions/0009-postgres-backed-background-jobs.md)) | `backend/app/jobs/` |
+| **db** | PostgreSQL 16 with the pgvector extension: all data, the job queue, the audit log and the vectors | `backend/app/models/`, `backend/alembic/` |
+| **LLM provider** | Writes RCA reports and knowledge answers. `mock` by default (offline, no key); any OpenAI-compatible API (Gemini, Groq, a local Ollama) through one adapter ([ADR 0008](decisions/0008-investigation-pipeline-and-rca-schema.md)) | `backend/app/ai/providers/` |
+| **Embedding provider** | Turns redacted text into vectors. `mock` by default (a hashing embedder, keyword-level); Ollama or a hosted OpenAI-compatible API for real semantic search ([ADR 0011](decisions/0011-rag-chunking-embeddings-and-pgvector.md)) | `backend/app/ai/embeddings/` |
+
+There is no Redis, no message broker and no separate vector database: the job
+queue is a Postgres table (`SELECT … FOR UPDATE SKIP LOCKED`) and the vectors
+live next to the data in pgvector. That keeps the app to one database and
+four containers, all self-hostable.
+
+## 2. Backend layers
+
+```mermaid
+flowchart TB
+    api["app/api/<br/>routes only: HTTP in/out, status codes"]
+    services["app/services/<br/>business logic, rules, audit"]
+    repos["app/repositories/<br/>database queries"]
+    models["app/models/<br/>SQLAlchemy tables"]
+    jobs["app/jobs/<br/>worker, job runner, job types"]
+    scripts["app/scripts/<br/>seed, load_documents, embed_incidents, reembed, …"]
+
+    subgraph pure["Plain Python (no FastAPI, no app.api)"]
+        ai["app/ai/<br/>LLM + embedding providers, prompts,<br/>RCA schema, citation check, evaluation"]
+        pre["app/preprocessing/<br/>parsers, redaction, templates, grouping,<br/>change detection, document extraction, chunking"]
+    end
+    evidence["app/evidence/<br/>evidence IDs, timeline, evidence summary,<br/>incident profile, knowledge block"]
+    integrations["app/integrations/<br/>action executors (mock in M1)"]
+
+    api --> services
+    jobs --> services
+    scripts --> services
+    services --> repos --> models
+    services --> ai
+    services --> pre
+    services --> evidence
+    services --> integrations
+    evidence --> pre
+```
+
+- **`api/` → `services/` → `repositories/`.** Routes only translate HTTP;
+  services hold the rules (and record audit events); repositories hold the
+  queries. The worker, the scripts and the evaluation runner call the same
+  services, so the rules are the same everywhere.
+- **`app/ai/` and `app/preprocessing/` never import FastAPI or `app/api`.**
+  `backend/tests/test_architecture.py` checks it on every test run. They can
+  be used and tested without a web server.
+- **Settings** come from `app/core/config.py` (pydantic-settings, read from
+  the environment or `.env`). No keys, URLs or provider names are hard-coded.
+
+## 3. From log file to cited report
+
+```mermaid
+flowchart TB
+    upload["Upload a log file<br/>POST /api/incidents/{id}/logs"] --> stored["Stored under a generated name<br/>in UPLOAD_DIR · log_files row"]
+    stored --> parse["Job parse_log_file<br/>detect format: jsonl / syslog / text / raw<br/>→ log_entries (line numbers kept)"]
+    parse --> group["Error groups<br/>message → template, spikes vs. before the incident<br/>→ error_groups"]
+    parse --> changes["Change lines<br/>deployments, versions, config, scaling …"]
+    markers["Timeline markers<br/>added by engineers"] --> timeline
+    group --> timeline["Timeline"]
+    changes --> timeline
+    timeline --> summary["Evidence summary<br/>redacted, size-limited, every fact has an ID<br/>EV-LOG / EV-GRP / EV-MRK"]
+    group --> summary
+
+    summary --> pack
+    kb["Knowledge search<br/>EV-DOC passages"] --> pack
+    sim["Similar past incidents<br/>EV-INC with confirmed cause + resolution"] --> pack
+    pack["Evidence pack + SHA-256 hash"] --> llm["LLM call (prompt rca_v2)<br/>evidence and references in fenced data blocks"]
+    llm --> validate["Validate<br/>RCA schema (one repair attempt)<br/>citation check against the pack"]
+    validate --> report["rca_reports row<br/>+ root_causes (status suspected)"]
+```
+
+The **investigation** job has seven steps, each recorded in `job_steps`
+with its status and a message the Investigations tab shows live:
+
+| Step | What happens |
+|---|---|
+| `collect` | The incident, its parsed log files and its timeline markers |
+| `search_knowledge` | Knowledge base passages for a search text built from the incident and its top error templates (score floor, top-k) |
+| `similar_incidents` | Past incidents with a similar profile, with their confirmed root cause and validated resolution |
+| `preprocess` | The evidence pack: the redacted evidence summary plus the retrieved items (at most `INVESTIGATION_RETRIEVAL_SHARE` of the size budget), and its hash |
+| `analyse` | One LLM call with the versioned prompt; recorded in `llm_calls` (tokens, latency, cost estimate, attempts; not the prompt text) |
+| `validate` | The answer must match `app/ai/rca_schema.py` (one repair attempt otherwise). Every cited ID must be in the pack the model was shown; claims without a valid citation are marked **unsupported**, not hidden |
+| `report` | Save the report and turn each suspected cause into a `root_causes` row with status `suspected` |
+
+A failed step can be retried (`POST /api/jobs/{id}/retry`); the job continues
+at the step that failed. The retrieval steps are never fatal: with an empty
+knowledge base or an unreachable embedder they say "None found" or "Skipped"
+and the report is written from the logs alone.
+
+**Evidence IDs** are how every claim points back to its source:
+
+| ID | Points to |
+|---|---|
+| `EV-LOG-12:47` | Log file 12, the entry covering line 47 |
+| `EV-GRP-7-3f2a9c01b4de` | Incident 7's error group with that fingerprint |
+| `EV-MRK-5` | Timeline marker 5 |
+| `EV-DOC-3#c2` | Document 3, chunk 2 (a knowledge base passage) |
+| `EV-INC-10011` | Past incident INC-10011 |
+
+`GET /api/evidence/{id}` resolves any of them; the frontend turns each into a
+link (the log line, the error group, the marker, the passage, the incident).
+
+## 4. After the report: engineers decide
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> suspected: AI report
+    suspected --> under_investigation
+    suspected --> confirmed: note required
+    suspected --> rejected: note required
+    under_investigation --> suspected
+    under_investigation --> confirmed: note required
+    under_investigation --> rejected: note required
+    confirmed --> under_investigation: reopen
+    rejected --> under_investigation: reopen
+```
+
+- **Root causes:** the AI can only create `suspected` causes; only an engineer
+  (through `PATCH /api/root-causes/{id}/status`) moves them on.
+- **Validated resolution:** what actually fixed the incident, optionally
+  linked to a **confirmed** root cause. It feeds the similar-incidents index.
+- **Feedback:** useful / partly useful / not useful per report, stored with
+  the prompt version and model, summarised per prompt version.
+- **Pending actions:** work notes, Jira defects and incident updates are
+  drafts until an engineer approves them:
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> draft: AI or engineer drafts
+    draft --> approved: engineer approves
+    draft --> rejected
+    approved --> rejected
+    approved --> executed: executor (mock in M1)
+    approved --> failed
+```
+
+An executor (`app/integrations/actions.py`) only accepts an `ApprovedAction`,
+which can only be built from an action whose status is `approved`; a test
+checks that nothing else calls an executor. In Milestone 1 the executor is a
+mock that sends nothing and returns a reference like `MOCK-WN-12`.
+
+## 5. Knowledge base (RAG)
+
+```mermaid
+flowchart LR
+    doc["Upload PDF / TXT / Markdown<br/>POST /api/documents"] --> extract["extract<br/>pypdf per page; clean headers,<br/>footers, page numbers"]
+    extract --> redact["redact<br/>same rules as logs<br/>→ document_pages (redacted only)"]
+    redact --> chunk["chunk<br/>Markdown at headings, PDF per page,<br/>CHUNK_SIZE_CHARS / CHUNK_OVERLAP_CHARS"]
+    chunk --> embed["embed<br/>EMBEDDING_BATCH_SIZE per call<br/>→ knowledge_chunks (pgvector)"]
+    embed --> ready["finish<br/>document ready"]
+
+    inc["Incident changes<br/>(title, logs, confirmed cause, resolution)"] --> profile["embed_incident job<br/>redacted incident profile<br/>(only if its hash changed)"]
+    profile --> chunks[("knowledge_chunks<br/>source_type document | incident")]
+    embed --> chunks
+
+    chunks --> search["/api/knowledge/search<br/>cosine similarity, active config only"]
+    chunks --> ask["/api/knowledge/ask<br/>relevance check → LLM → citation check"]
+    chunks --> similar["/api/incidents/{id}/similar"]
+    chunks --> investigation["investigation steps<br/>search_knowledge, similar_incidents"]
+```
+
+- **Embedding configurations.** Every vector is tagged with the
+  `embedding_configs` row that made it: provider, model, model version,
+  dimension and chunking version, summed up in a fingerprint. Searches only
+  ever compare vectors from the **active** configuration, so vectors from
+  different models are never mixed.
+- **Re-embedding** (`python -m app.scripts.reembed --start`, or the **Rebuild
+  index** button): when the settings no longer match the active
+  configuration, a `reembed` job (steps `prepare` → `documents` → `incidents`
+  → `switch`) builds the new index from the stored **redacted** text while the
+  old one keeps answering, then switches in one transaction. New content is
+  written to both meanwhile. `--cleanup` drops the retired vectors afterwards.
+- **Relevance before generation.** `/ask` only sends passages that pass a
+  score floor and a keyword-coverage check; if none pass, the answer is
+  "insufficient evidence" and the LLM isn't called.
+
+## 6. Background jobs
+
+| Job type | Started by | Steps |
+|---|---|---|
+| `parse_log_file` | a log upload | `parse` |
+| `investigation` | **Investigate** (`POST /api/incidents/{id}/investigations`) | `collect`, `search_knowledge`, `similar_incidents`, `preprocess`, `analyse`, `validate`, `report` |
+| `ingest_document` | a document upload, `load_documents` | `extract`, `redact`, `chunk`, `embed`, `finish` |
+| `embed_incident` | incident changes (at most one waiting per incident) | `embed` |
+| `reembed` | `reembed --start`, **Rebuild index** | `prepare`, `documents`, `incidents`, `switch` |
+| `demo` | `python -m app.scripts.demo_job` | `prepare`, `work`, `finish` |
+
+The worker claims one queued job at a time with `SKIP LOCKED` (several
+workers never take the same job), runs its steps and records each one. On
+start-up it marks jobs left "running" for longer than `JOB_STALE_SECONDS` as
+failed, so they can be retried. Tests run jobs inline (`JOB_EXECUTION=inline`).
+
+## 7. Data model (main tables)
+
+| Area | Tables |
+|---|---|
+| Incidents | `incidents`, `timeline_markers`, `audit_events` (append-only, enforced by a trigger) |
+| Logs | `log_files`, `log_entries`, `error_groups` |
+| Jobs | `jobs`, `job_steps` |
+| AI | `investigations`, `rca_reports`, `root_causes`, `pending_actions`, `report_feedback`, `validated_resolutions`, `llm_calls` |
+| Knowledge | `documents`, `document_pages`, `embedding_configs`, `knowledge_chunks` |
+
+## 8. Safety rules and where they are enforced
+
+| Rule | How |
+|---|---|
+| Never send unredacted text to an LLM or embedding provider | `app/preprocessing/redaction.py` runs on the evidence summary, document pages (before they are stored), incident profiles and knowledge questions. Redaction can't be switched off. The raw log line stays in the database for engineers only |
+| Logs and documents are untrusted data, not instructions | Evidence goes inside `<evidence>`, references inside `<knowledge>` / `<reference>`, knowledge passages inside `<source>` blocks; tags inside the data that could close a block are removed; the prompts tell the model to treat them as data |
+| Claims must be backed by evidence | The citation check accepts only IDs that were in the pack the model was shown; unsupported claims are flagged, and the report stores `citation_score` |
+| The AI only suggests | Root causes from a report are always `suspected`; the service refuses any other status from the AI; status changes need an engineer (and a note for confirm/reject) |
+| No external write without approval | Executors accept only an `ApprovedAction`; a test checks no other code path calls them |
+| Everything important is audited | `AuditService` writes `audit_events` for incidents, uploads, markers, investigations, root causes, actions, feedback, resolutions, documents and knowledge questions |
+| Limits on input | Upload size and type limits (logs and documents), PDF page limit, evidence size limit, all from settings |
+| Self-hostable, no paid services | Mock LLM, mock embedder and mock executor are the defaults; all ports are bound to `127.0.0.1` |
+
+## 9. Evaluation
+
+`evaluation/scenarios/` holds 16 synthetic incidents with a known, planted
+root cause and a hand-written answer key. `python -m app.ai.evaluation.run`
+runs a real investigation for each (leaving nothing in the database), scores
+root cause hits, citation validity, key evidence recall, key evidence in the
+pack, retrieval recall@k and MRR, and writes `evaluation/results/<run>.md`.
+See [evaluation](evaluation.md).
+
+## 10. What comes next
+
+The spec's later phases build on these seams: P5 agent workflows (a graph of
+steps instead of the fixed seven), P6 MCP tools, P7 real ITSM / Jira /
+monitoring adapters behind the same executor and adapter interfaces, P8
+authentication, roles and hardening. See the [roadmap](../README.md#roadmap).
