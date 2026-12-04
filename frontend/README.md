@@ -23,6 +23,7 @@ Pages:
 | `/incidents/new`      | create an incident                                                                                                                                                           |
 | `/incidents/:id`      | incident detail: fields, status change, audit history (incl. uploads, markers, investigations, causes, actions); `?tab=logs` / `timeline` / `investigations` open those tabs |
 | `/incidents/:id/edit` | edit an incident (sends only the changed fields)                                                                                                                             |
+| `/knowledge`          | knowledge base: ask (cited answer), search, upload documents and follow their ingestion, list with status and embedding model, search index status                           |
 | `/status`             | system status (backend and database health)                                                                                                                                  |
 
 Layout:
@@ -42,6 +43,12 @@ Layout:
   - report history (model and prompt of each run)
   - feedback on each report and a "Feedback by prompt version" table (OPS-33)
 - `src/components/ResolutionPanel.tsx`: the validated resolution on the Overview tab (OPS-33)
+- `src/components/SimilarIncidentsPanel.tsx`: similar past incidents on the Overview tab (OPS-44)
+- `src/components/knowledge/`: the Knowledge page (OPS-44): ask with cited answers, search, document
+  upload and list, ingestion progress (polled while it runs), search index status and rebuild.
+  `passages.ts` turns `[EV-DOC-…]` markers into citation buttons without ever rendering HTML;
+  citations open the passage panel from `investigations/KnowledgeUsed.tsx`
+- `src/components/JobSteps.tsx`: a background job's steps (investigations, ingestion, re-embedding)
 - `src/utils/`: small helpers (e.g. `formatTime`, evidence IDs in `evidence.ts`)
 - `src/pages/`: page components, with their `*.test.tsx` next to them
 - `src/test/`: test setup, `renderWithProviders` (router + query client), `mockBackend`, `FakeXhr` (uploads) and fixtures

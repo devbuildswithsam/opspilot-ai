@@ -1058,3 +1058,74 @@ code {
 .resolution {
   margin-top: 1.5rem;
 }
+
+/* Knowledge page (OPS-44) */
+.knowledge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 1rem 2rem;
+  align-items: start;
+  margin-bottom: 1rem;
+}
+
+.query-form__row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.query-form__row input,
+.query-form__row textarea {
+  flex: 1;
+}
+
+.search-results {
+  padding-left: 1.25rem;
+}
+
+.search-results__item {
+  margin: 0.5rem 0;
+}
+
+.search-results__text {
+  margin: 0.2rem 0 0;
+  font-size: 0.9em;
+}
+
+.answer {
+  margin-top: 0.75rem;
+}
+
+.answer__text {
+  white-space: pre-wrap;
+}
+
+.answer__citations {
+  display: inline-flex;
+  gap: 0.25rem;
+  margin: 0 0.15rem;
+  font-size: 0.85em;
+  vertical-align: super;
+}
+
+.table tbody tr.row--selected td {
+  background: var(--ok-bg);
+}
+
+.document-panel {
+  margin: 1rem 0;
+}
+
+.document-panel h2,
+.index-status h2 {
+  margin-top: 0;
+}
+
+.similar-incidents__item {
+  margin-bottom: 0.5rem;
+}
+
+.similar-incidents__detail {
+  margin: 0.15rem 0 0;
+  font-size: 0.9em;
+}

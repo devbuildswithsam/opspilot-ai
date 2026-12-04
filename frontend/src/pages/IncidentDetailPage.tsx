@@ -6,6 +6,7 @@ import { PriorityBadge, StatusBadge } from '../components/IncidentBadges'
 import { InvestigationsTab } from '../components/investigations/InvestigationsTab'
 import { LoadError } from '../components/LoadError'
 import { ResolutionPanel } from '../components/ResolutionPanel'
+import { SimilarIncidentsPanel } from '../components/SimilarIncidentsPanel'
 import { LogsTab } from '../components/logs/LogsTab'
 import { TimelineTab } from '../components/timeline/TimelineTab'
 import { useIncident, useIncidentAudit, useUpdateIncident } from '../hooks/useIncident'
@@ -157,6 +158,8 @@ function Overview({ incident }: { incident: Incident }) {
           </div>
         )}
         {audit.isSuccess && <AuditTimeline events={audit.data} />}
+
+        <SimilarIncidentsPanel incidentId={incident.id} />
       </div>
     </div>
   )

@@ -533,7 +533,7 @@ Only redacted text is ever embedded. All the settings are in `.env.example`.
 | Endpoint | What it does |
 |---|---|
 | `POST /api/documents` | Upload one document (multipart: `file`, optional `title`, optional `category` = `sop`, `rca`, `guide`, `technical` or `other`) → 201. Ingestion runs in the background |
-| `GET /api/documents?category=&status=&limit=&offset=` | Documents, newest first, with status, page count, character count and redaction counts |
+| `GET /api/documents?category=&status=&limit=&offset=` | Documents, newest first, with status, page count, character count and redaction counts, plus (OPS-44) `chunk_count` / `embedded_chunk_count` and the `embedding_model` (provider, model, version, dimension) in the current embedding configuration, from one grouped query for the page |
 | `GET /api/documents/{id}` | One document plus its ingestion job and each step's progress, and `chunk_count` / `embedded_chunk_count`. Poll it while it runs |
 | `GET /api/documents/{id}/pages` | The cleaned, **redacted** text, one item per page (`page_number`, `text`) |
 | `GET /api/documents/{id}/chunks` | Its chunks (OPS-39): `section` (heading path) or `page`, character offsets, text, `embedded`, plus the `embedding_config` that made them (provider, model, model version, dimension, chunking version, fingerprint) |
@@ -679,6 +679,30 @@ uv run python -m app.scripts.reembed --cleanup       # afterwards: drop the old 
 |---|---|
 | `GET /api/knowledge/reembed` | `rebuild_needed`, a readable `message`, the `active` configuration and the settings' `target`, every configuration with its chunk counts, and the latest re-embedding `job` with its steps |
 | `POST /api/knowledge/reembed` | Queue the re-embedding job (202, the job; follow it with `GET /api/jobs/{id}`). Returns the running one if there is one; 409 if the index already matches the settings |
+
+#### The Knowledge page (OPS-44)
+
+Open <http://localhost:5173/knowledge> (or **Knowledge** in the top bar):
+
+- **Ask:** a question answered only from the knowledge base. Citation markers
+  become numbered buttons ([1], [2]…) that open the cited passage (document,
+  page or heading, redacted text) in the same panel the investigation report
+  uses. The answer is shown as plain text, never as HTML. "Not enough
+  evidence" is shown plainly when nothing relevant was found (the model isn't
+  called), and an answer that cites none of its passages gets an
+  **Unsupported** warning.
+- **Search:** the closest passages, best first, with score and keyword
+  coverage; passages under the relevance thresholds are marked *weak match*.
+- **Documents:** upload (file, optional title, category) with a progress bar;
+  the document then opens and its ingestion steps update every second until
+  it's ready. The list shows status, embedded chunks and the embedding model.
+- **Search index:** which model searches use, the re-embedding status and a
+  **Rebuild index** button (with a confirmation; only enabled when the
+  settings changed).
+
+The incident page's Overview also shows **Similar incidents** (OPS-41): link,
+score, a *Validated resolution* badge, the confirmed root cause and the
+resolution summary.
 
 Tests:
 
