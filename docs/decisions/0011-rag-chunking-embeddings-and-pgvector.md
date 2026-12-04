@@ -1,0 +1,285 @@
+# 0011. Knowledge base: chunking, embeddings and the pgvector schema
+
+- **Status:** Accepted
+- **Date:** 2026-12-04
+- **Jira:** OPS-37 (P4 design note; used by OPS-38 to OPS-45)
+
+## Context
+
+P4 adds the knowledge base (spec Module 4): engineers upload SOPs, runbooks
+and RCA reports, and the AI searches them, together with past incidents and
+validated resolutions, and cites what it used. Several stories build on the
+same ideas:
+
+| Story  | Builds                                                              |
+| ------ | ------------------------------------------------------------------- |
+| OPS-38 | document upload and text extraction (PDF, TXT, Markdown), redaction |
+| OPS-39 | chunking, the embedding providers and the pgvector tables            |
+| OPS-40 | semantic search and Q&A with citations                              |
+| OPS-41 | similar incidents and validated resolutions search                  |
+| OPS-42 | a "search knowledge" step inside investigations                     |
+| OPS-43 | the re-embedding job                                                |
+| OPS-44 | the knowledge base UI                                               |
+| OPS-45 | retrieval evaluation (recall@k)                                     |
+
+This note fixes the shared parts first: how text is cut into chunks, which
+embedding providers we support and which is the default, how vectors are
+stored, and what happens when the model changes.
+
+Constraints (spec Module 4, "Embedding metadata and re-embedding", and CLAUDE.md):
+
+- the app must run locally with **no paid service and no download**, and CI has no network models
+- **never send unredacted** documents to an embedding provider
+- documents are **untrusted data**, never instructions
+- every stored vector records its provider, model, model version, dimension, chunking settings version and creation time
+- searches only compare vectors made by the **same embedding configuration**
+- a model or chunking change triggers re-embedding, and the **old index keeps working until the new one is complete**
+
+Some words used below:
+
+- **Chunk:** a short piece of a document (a few paragraphs). We search chunks, not whole documents, so the answer can cite the exact part.
+- **Embedding:** a list of numbers (a vector) that represents a chunk's meaning. Texts with similar meaning get vectors that point in a similar direction.
+- **Dimension:** how many numbers are in each vector (for example 384 or 768). It depends on the model.
+- **Cosine similarity:** a score for "how similar is the direction of two vectors", from -1 to 1.
+- **HNSW:** a type of index that finds the nearest vectors quickly without comparing every one.
+
+## Decision
+
+### 1. Chunking: plain Python, heading-aware, measured in characters
+
+Redaction runs **before** chunking (OPS-38), on the whole extracted text, so
+every stored chunk is already redacted. The chunker (OPS-39) then works like
+this:
+
+1. **Split into sections.**
+   - **Markdown:** at each heading (`#` to `######`). Each section remembers its **heading path**, for example `Payment gateway runbook > Restart > Checks`. Headings inside fenced code blocks don't count.
+   - **PDF:** one section per page, so a chunk never spans two pages and the citation can say "page 3".
+   - **TXT:** the whole file is one section.
+2. **Split each section into blocks:** paragraphs (separated by blank lines). A fenced code block stays one block, so a command isn't cut in half.
+3. **Pack blocks into chunks** of at most `CHUNK_SIZE_CHARS` (default **1200 characters, about 300 tokens**). A block that is bigger on its own is split at sentence ends, and if that isn't enough, at the size limit.
+4. **Overlap:** each chunk starts with the last `CHUNK_OVERLAP_CHARS` (default **200**) of the previous chunk *in the same section*, cut at a word boundary. The overlap keeps a sentence that crosses the cut findable from both sides. It never crosses a heading or a page.
+5. A heading with no text under it is merged into the next section, so we don't store empty chunks.
+
+Each chunk stores its text, its position (`chunk_index`), the heading path or
+page number, and the character offsets in the redacted document. The text
+that is **embedded** is `heading path + text`, because the heading often says
+what the paragraph is about ("Restart > Checks"). The text that is **shown and
+cited** is the chunk itself.
+
+**Why characters, not tokens?** Counting tokens needs the model's tokenizer
+(another dependency, and it differs per model). Characters are simple and
+predictable, and the evidence summary already uses "about 4 characters per
+token" (P2). 1200 characters is far below the input limit of every model we
+target (nomic-embed-text: 2048+ tokens), and small enough that one chunk is
+about one idea.
+
+The chunking rules have a code version, `CHUNKING_STRATEGY_VERSION`
+(`md-headings-v1`, in `backend/app/core/config.py`). Change it whenever the
+chunker's behaviour changes. Together with the size and overlap it forms the
+**chunking version**, for example `md-headings-v1:1200:200`.
+
+### 2. No LangChain
+
+LangChain's `MarkdownHeaderTextSplitter` and `RecursiveCharacterTextSplitter`
+do most of step 1 to 4. But:
+
+- They would save us about 100–150 lines of plain Python, which is easy to write and to test.
+- They would add `langchain-text-splitters` and `langchain-core` plus their dependencies (`langsmith`, `tenacity`, `jsonpatch`, ...), and LangChain's APIs change often.
+- We need control over details they don't do our way: no overlap across headings or pages, fenced code blocks kept whole, PDF page numbers and character offsets for citations.
+- LangChain's document loaders don't help either: we still need a PDF library underneath (chosen in OPS-38), and the loaders hide the page/offset information we cite.
+
+So the chunker is plain Python in `app/preprocessing/` (OPS-39), with unit
+tests for each rule above. We can revisit this if we ever need many more
+file formats.
+
+### 3. Embedding providers: a local mock by default, one OpenAI-compatible adapter
+
+The same pattern as the LLM provider (ADR 0008): an `EmbeddingProvider`
+interface in `app/ai/` (OPS-39), and the provider is a setting.
+
+| `EMBEDDING_PROVIDER`     | What it is                                                                                     | Needs                     |
+| ------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------- |
+| `mock` (default)         | A deterministic **hashing embedder** built into the code: no download, no network, no key      | nothing                   |
+| `openai_compatible`      | Any API with an OpenAI-style `POST /embeddings` endpoint                                        | base URL, model, maybe a key |
+
+**The mock** turns text into lowercase words, hashes each word (and each pair
+of neighbouring words) into one of `EMBEDDING_DIMENSION` slots with `+1` or
+`-1`, and normalises the vector to length 1. Texts that share words get
+similar vectors. It doesn't understand meaning ("restart" and "reboot" are
+unrelated to it), but it is:
+
+- the same on every machine and every run, so tests can check exact results
+- fast, and works offline and in CI
+- good enough to try the whole RAG flow locally and to test that retrieval, citations and re-embedding work
+
+**OpenAI-compatible** covers the realistic options with one adapter:
+
+| Option                    | `EMBEDDING_BASE_URL`                                      | `EMBEDDING_MODEL`            | `EMBEDDING_DIMENSION` | Key |
+| ------------------------- | --------------------------------------------------------- | ---------------------------- | --------------------- | --- |
+| Ollama (local, free)      | `http://localhost:11434/v1`                               | `nomic-embed-text`           | 768                   | no  |
+| Ollama (local, smaller)   | `http://localhost:11434/v1`                               | `all-minilm`                 | 384                   | no  |
+| Gemini (hosted free tier) | `https://generativelanguage.googleapis.com/v1beta/openai` | `text-embedding-004`         | 768                   | yes |
+| OpenAI (hosted, paid)     | `https://api.openai.com/v1`                               | `text-embedding-3-small`     | 1536                  | yes |
+
+Hosted model names and sizes change over time: check the provider's
+documentation before using one.
+
+The **recommended real setup** is Ollama with `nomic-embed-text`: local, free,
+and nothing leaves the machine. It is not the default only because it needs a
+download, and CI and a fresh checkout must work without one.
+
+`EMBEDDING_DIMENSION` must match what the model returns. The adapter checks
+the length of every vector it gets and fails with a clear message when it
+doesn't match. The limit is 2000, because pgvector's HNSW index supports at
+most 2000 dimensions. Models with bigger vectors can usually be asked for
+fewer (OpenAI's `dimensions` parameter).
+
+`EMBEDDING_MODEL_VERSION` is optional: hosted APIs rarely report one. Set it
+by hand (for example to the Ollama model digest) if you want a silent model
+update to trigger re-embedding.
+
+Only redacted text is ever sent, chunks and search queries alike. Embedding
+calls are not stored in `llm_calls` one by one (there can be thousands); the
+ingestion and re-embedding jobs record counts and timings in their step
+results instead.
+
+### 4. The embedding configuration and its fingerprint
+
+An **embedding configuration** is everything that changes the vectors:
+
+| Part              | Example (default)                       |
+| ----------------- | --------------------------------------- |
+| provider          | `mock` (or the API host, e.g. `localhost`) |
+| model             | `mock-hash`                             |
+| model version     | `1`                                     |
+| dimension         | `384`                                   |
+| chunking version  | `md-headings-v1:1200:200`               |
+
+Its **fingerprint** is the first 16 hex characters of a SHA-256 hash of those
+five parts. `Settings.embedding_fingerprint` computes it from the settings, so
+it is the same everywhere (API, worker, tests). If any part changes, the
+fingerprint changes. Vectors with different fingerprints are never compared.
+
+### 5. Tables (built in OPS-39)
+
+**`embedding_configs`**: one row per fingerprint ever used.
+
+| Column                                       | Notes                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------- |
+| `id`                                         | primary key                                                       |
+| `fingerprint`                                | unique                                                            |
+| `provider`, `base_url`, `model`, `model_version` | so the embedder for an old configuration can be rebuilt (no key is stored) |
+| `dimension`, `chunking_version`              |                                                                   |
+| `status`                                     | `building` → `active` → `retired`. At most one `active` row.     |
+| `created_at`, `activated_at`, `retired_at`   |                                                                   |
+
+**`knowledge_chunks`**: one row per chunk **per configuration**.
+
+| Column                         | Notes                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------- |
+| `id`                           | primary key                                                               |
+| `embedding_config_id`          | which configuration made this row                                         |
+| `source_type`, `source_id`     | `document`, `incident` or `resolution` (OPS-41), and that row's ID         |
+| `chunk_index`                  | position inside the source                                                |
+| `section`, `page`              | heading path or page number, for citations                                |
+| `char_start`, `char_end`       | where the chunk is in the redacted text                                   |
+| `text`                         | the redacted chunk text                                                   |
+| `embedding`                    | `vector` (pgvector), **no fixed dimension**: see below                    |
+| `created_at`                   |                                                                           |
+
+Unique on `(embedding_config_id, source_type, source_id, chunk_index)`.
+
+The chunk text is stored again for each configuration. That costs a little
+space, but each configuration is a complete, independent index: a chunk size
+change can't leave old vectors pointing at new chunks. The evidence ID of a
+chunk (for citations, spec "Assign evidence IDs") is built from the source and
+`chunk_index`, for example `DOC-12-C3`. An investigation saves the text it
+cited, so old reports stay readable after re-embedding.
+
+Documents, incidents and validated resolutions share one table, so there is
+one search path. Incidents and resolutions are short: usually one chunk each.
+
+### 6. Vector column and index: unconstrained `vector` plus one HNSW index per configuration
+
+Different models have different dimensions, and during re-embedding the old
+and the new vectors live side by side. So:
+
+- The column is plain `vector`, with no dimension, so any configuration fits in the same table.
+- An HNSW index needs a fixed dimension. So each configuration gets its own **partial expression index**, created when the configuration is registered:
+
+  ```sql
+  CREATE INDEX ix_knowledge_chunks_hnsw_cfg_7
+    ON knowledge_chunks
+    USING hnsw ((embedding::vector(768)) vector_cosine_ops)
+    WHERE embedding_config_id = 7;
+  ```
+
+- A search uses the same expression and filter, so Postgres can use that index:
+
+  ```sql
+  SELECT id, text, 1 - (embedding::vector(768) <=> :query) AS score
+  FROM knowledge_chunks
+  WHERE embedding_config_id = 7
+  ORDER BY embedding::vector(768) <=> :query
+  LIMIT :top_k;
+  ```
+
+- When a configuration is retired, its rows and its index are dropped.
+
+We use **cosine distance** (`<=>`), and all vectors are normalised to length 1.
+At our size (thousands of chunks), a plain scan would also be fast. HNSW is
+there so the design still works with much more data, and it needs no
+training step (unlike IVFFlat, which needs data before the index is built).
+
+The `pgvector` Python package (small; it adds the SQLAlchemy `Vector` type and
+the psycopg adapter) is added in OPS-39 under this decision. The database
+image (`pgvector/pgvector:pg16`) already has the extension; the OPS-39
+migration runs `CREATE EXTENSION IF NOT EXISTS vector`.
+
+### 7. Re-embedding when the model or chunking changes
+
+1. When the API or the worker starts, it computes the fingerprint from the settings.
+2. If no `embedding_configs` row has that fingerprint, it adds one with status `building`, creates its index, and queues one **`reembed`** job (a Postgres job, ADR 0009). With no `active` configuration yet (first start), an empty knowledge base is switched to `active` at once.
+3. The `reembed` job (OPS-43) goes through every document, incident and validated resolution, chunks and embeds it with the new configuration, and records progress as job steps ("120 of 340 sources"). It is safe to restart: sources that already have rows for the new configuration are skipped.
+4. **While it runs, searches keep using the `active` configuration.** The query is embedded with the old configuration's provider and model, rebuilt from its `embedding_configs` row (the API key still comes from the settings). This works whenever the old provider can still be reached, for example after changing the chunk size, switching from the mock to Ollama, or changing Ollama models.
+5. New uploads during the rebuild are embedded with **both** the `active` and the `building` configuration, so neither index misses them.
+6. When the job is done, one transaction marks the new configuration `active` and the old one `retired`. A later cleanup drops the retired rows and index.
+7. If the old configuration's embedder can't be rebuilt (for example a different hosted provider whose key is gone), search answers "the knowledge base is being re-indexed" until the switch. It never compares vectors from different configurations.
+
+## Settings (added in OPS-37)
+
+| Setting                        | Default   | Meaning                                                      |
+| ------------------------------ | --------- | ------------------------------------------------------------ |
+| `EMBEDDING_PROVIDER`           | `mock`    | `mock` or `openai_compatible`                                |
+| `EMBEDDING_BASE_URL`           | (none)    | required for `openai_compatible`                             |
+| `EMBEDDING_MODEL`              | (none)    | required for `openai_compatible`; the mock is `mock-hash`    |
+| `EMBEDDING_MODEL_VERSION`      | (none)    | optional; the mock is `1`                                    |
+| `EMBEDDING_API_KEY`            | (none)    | hosted providers only; never logged                          |
+| `EMBEDDING_DIMENSION`          | `384`     | must match the model; 8 to 2000                              |
+| `EMBEDDING_BATCH_SIZE`         | `32`      | chunks per API call                                          |
+| `EMBEDDING_TIMEOUT_SECONDS`    | `30`      |                                                              |
+| `EMBEDDING_MAX_RETRIES`        | `2`       | extra attempts after a rate limit, server error or timeout   |
+| `CHUNK_SIZE_CHARS`             | `1200`    | 200 to 8000                                                  |
+| `CHUNK_OVERLAP_CHARS`          | `200`     | 0 to 2000, and less than half the chunk size                 |
+| `RAG_TOP_K`                    | `5`       | chunks returned by a search (OPS-40 may add a score cut-off) |
+
+Settings are checked at startup: `openai_compatible` without a base URL or
+model, or an overlap that is too big, stops the app with a clear message.
+
+## Alternatives considered
+
+- **LangChain splitters and loaders:** see section 2.
+- **A fixed `vector(384)` column:** the simplest schema, but every model with another dimension would need a migration, and the old and new index couldn't live side by side during re-embedding.
+- **One table per configuration** (`chunks_cfg_7`, ...): fixed dimensions everywhere, but tables created at run time are hard to migrate and query with SQLAlchemy. One table with partial indexes gives the same speed.
+- **Separate `chunks` and `embeddings` tables** (store each chunk's text once): less duplicated text, but a chunking change would have to keep two sets of chunks anyway, and every search needs a join. Not worth it at our size.
+- **A local model as the default** (for example `sentence-transformers`): real semantic search out of the box, but it pulls in PyTorch (hundreds of MB) and a model download, which breaks "works offline and in CI". Ollama gives the same quality as an opt-in, outside our Python dependencies.
+- **A separate vector database** (Qdrant, Chroma, ...): one more service to run. pgvector keeps vectors next to the documents and incidents, in the same transactions and backups (spec Section 9).
+- **IVFFlat instead of HNSW:** smaller and faster to build, but it needs existing data to train its lists and gets worse as data is added. HNSW works from an empty table.
+
+## Consequences
+
+- Fresh checkouts, tests and CI work with no model at all. Search quality with the mock is only keyword-level; use Ollama for real results.
+- Changing any embedding or chunking setting is safe: it triggers a rebuild, and the old index answers until the new one is ready.
+- The SQL for vector search is a little unusual (`embedding::vector(N)` in both the index and the query). It lives in one repository function, with a test that checks the index is used.
+- Re-embedding temporarily doubles the knowledge table's size.
+- Whoever changes the chunker's behaviour must bump `CHUNKING_STRATEGY_VERSION`.

@@ -13,6 +13,15 @@ DB_ENV_VARS = [
     "POSTGRES_HOST",
     "POSTGRES_PORT",
     "AUDIT_DEFAULT_ACTOR",
+    "EMBEDDING_PROVIDER",
+    "EMBEDDING_BASE_URL",
+    "EMBEDDING_MODEL",
+    "EMBEDDING_MODEL_VERSION",
+    "EMBEDDING_API_KEY",
+    "EMBEDDING_DIMENSION",
+    "CHUNK_SIZE_CHARS",
+    "CHUNK_OVERLAP_CHARS",
+    "RAG_TOP_K",
 ]
 
 
@@ -108,3 +117,88 @@ def test_production_with_database_url_is_valid(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@dbhost/ops")
 
     assert make_settings().app_env == "production"
+
+
+# --- Knowledge base settings (OPS-37, ADR 0011) ------------------------------
+
+
+def test_embedding_and_chunking_defaults() -> None:
+    settings = make_settings()
+
+    assert settings.embedding_provider == "mock"
+    assert settings.embedding_dimension == 384
+    assert settings.embedding_batch_size == 32
+    assert (settings.chunk_size_chars, settings.chunk_overlap_chars) == (1200, 200)
+    assert settings.rag_top_k == 5
+    assert settings.chunking_version == "md-headings-v1:1200:200"
+    assert settings.embedding_identity == {
+        "provider": "mock",
+        "model": "mock-hash",
+        "model_version": "1",
+        "dimension": 384,
+        "chunking_version": "md-headings-v1:1200:200",
+    }
+
+
+def test_embedding_fingerprint_is_stable() -> None:
+    fingerprint = make_settings().embedding_fingerprint
+
+    assert len(fingerprint) == 16
+    assert fingerprint == make_settings().embedding_fingerprint
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EMBEDDING_DIMENSION", "768"),
+        ("CHUNK_SIZE_CHARS", "1000"),
+        ("CHUNK_OVERLAP_CHARS", "100"),
+        ("EMBEDDING_MODEL_VERSION", "2"),
+    ],
+)
+def test_embedding_fingerprint_changes_with_any_part(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    before = make_settings().embedding_fingerprint
+    monkeypatch.setenv(name, value)
+
+    assert make_settings().embedding_fingerprint != before
+
+
+def test_openai_compatible_embeddings_use_the_api_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("EMBEDDING_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.setenv("EMBEDDING_MODEL", "nomic-embed-text")
+    monkeypatch.setenv("EMBEDDING_DIMENSION", "768")
+    monkeypatch.setenv("EMBEDDING_API_KEY", "not-part-of-the-fingerprint")
+
+    identity = make_settings().embedding_identity
+
+    assert identity["provider"] == "localhost"
+    assert identity["model"] == "nomic-embed-text"
+    assert identity["dimension"] == 768
+    assert "not-part-of-the-fingerprint" not in str(identity)
+
+
+def test_openai_compatible_embeddings_need_url_and_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "openai_compatible")
+
+    with pytest.raises(ValidationError, match="EMBEDDING_BASE_URL and EMBEDDING_MODEL"):
+        make_settings()
+
+
+def test_chunk_overlap_must_be_at_most_half_the_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHUNK_SIZE_CHARS", "400")
+    monkeypatch.setenv("CHUNK_OVERLAP_CHARS", "300")
+
+    with pytest.raises(ValidationError, match="CHUNK_OVERLAP_CHARS"):
+        make_settings()
+
+
+def test_embedding_dimension_is_limited_to_hnsw_maximum(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EMBEDDING_DIMENSION", "3072")
+
+    with pytest.raises(ValidationError):
+        make_settings()

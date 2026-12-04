@@ -502,6 +502,17 @@ Nothing is left in the database. Each run is compared with the previous one: set
 
 The mock doesn't analyse anything (it cites the first IDs it sees), so these are the floor: they show that the measuring works. Real-model scores come once an LLM provider is configured. One finding already: 29% of the key evidence lines never reach the evidence pack the model sees. These are mostly INFO-level change lines such as a new version starting.
 
+### Knowledge base (RAG, P4 in progress)
+
+The design is in [ADR 0011](docs/decisions/0011-rag-chunking-embeddings-and-pgvector.md):
+
+- **Chunking:** plain Python (no LangChain). Markdown is split at headings, PDFs per page. Chunks are about 1200 characters with a 200-character overlap inside a section.
+- **Embeddings:** `EMBEDDING_PROVIDER=mock` (the default) is a built-in hashing embedder that needs no download or network. For real semantic search, use a local Ollama: `EMBEDDING_PROVIDER=openai_compatible`, `EMBEDDING_BASE_URL=http://localhost:11434/v1`, `EMBEDDING_MODEL=nomic-embed-text`, `EMBEDDING_DIMENSION=768`.
+- **Storage:** pgvector, with every vector tagged by its embedding configuration (provider, model, version, dimension, chunking version), and one HNSW index per configuration.
+- **Re-embedding:** changing any embedding or chunking setting changes the configuration's fingerprint. A background job rebuilds the vectors, and searches keep using the old ones until it's done.
+
+Only redacted text is ever embedded. All the settings are in `.env.example`.
+
 Tests:
 
 ```powershell
