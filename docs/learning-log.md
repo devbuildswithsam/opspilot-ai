@@ -1214,3 +1214,35 @@ difference.
 not where I restored from, so the restore failed silently. I found the real
 backup and checked the file before moving on. Lesson: always check that a
 backup exists *before* changing the original.
+
+## OPS-37: Knowledge base design note (2026-12-04)
+
+**Decide the shared parts before building.** Eight P4 stories touch chunks
+and vectors. Writing down the chunk rules, the table and the re-embedding
+flow first ([ADR 0011](decisions/0011-rag-chunking-embeddings-and-pgvector.md))
+means each story follows one plan instead of inventing its own.
+
+**A fake that still behaves like the real thing.** The default embedder hashes
+words into a vector. It doesn't understand meaning, but texts that share words
+come out similar, every run gives the same numbers, and it needs no download.
+That's enough to test search, citations and re-embedding offline and in CI.
+Ollama with `nomic-embed-text` is the real option.
+
+**Name a configuration by its fingerprint.** Vectors from two different
+models (or two chunk sizes) can't be compared. A hash of provider, model,
+version, dimension and chunking version gives each setup a short ID. If any
+part changes, the ID changes, and that is the signal to re-embed.
+
+**Keep the old index until the new one is ready.** The tricky part: after a
+settings change, searching the old vectors needs the *old* model to embed the
+question. So each configuration's row stores enough (provider, URL, model) to
+rebuild its embedder, and only switches over when the rebuild is complete.
+
+**pgvector and mixed dimensions.** An HNSW index needs a fixed dimension, but
+the old and new vectors may differ. An unconstrained `vector` column plus one
+partial index per configuration (`(embedding::vector(768)) ... WHERE
+embedding_config_id = 7`) handles both in one table.
+
+**Plain Python over LangChain.** Its splitters would save about a hundred
+lines, but bring several packages and don't keep page numbers, offsets or
+heading-only overlap the way our citations need.

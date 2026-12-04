@@ -9,13 +9,24 @@ Field names map to UPPER_CASE variables: `app_env` <- `APP_ENV`.
 Never hard-code secrets or URLs anywhere else. Add them here as settings.
 """
 
+import hashlib
+import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
+
+# Version of the chunking rules (ADR 0011). Bump it whenever the chunker's
+# behaviour changes: the embedding fingerprint changes and re-embedding runs.
+CHUNKING_STRATEGY_VERSION = "md-headings-v1"
+# The built-in hashing embedder's name and version. Bump the version if its
+# algorithm changes.
+MOCK_EMBEDDING_MODEL = "mock-hash"
+MOCK_EMBEDDING_VERSION = "1"
 
 
 class RedactionRuleSetting(BaseModel):
@@ -147,6 +158,74 @@ class Settings(BaseSettings):
     # A running job whose heartbeat is older than this (seconds) is treated as
     # interrupted when a worker starts, and marked failed so it can be retried.
     job_stale_seconds: int = Field(default=600, ge=30)
+
+    # --- Knowledge base: embeddings and chunking (ADR 0011) -----------------
+    # "mock" is a built-in hashing embedder: no download, no network, the same
+    # vectors on every machine (keyword-level similarity only). For real
+    # semantic search use "openai_compatible", e.g. a local Ollama with
+    # nomic-embed-text (base URL http://localhost:11434/v1, dimension 768).
+    embedding_provider: Literal["mock", "openai_compatible"] = "mock"
+    embedding_base_url: str | None = None
+    embedding_model: str | None = None
+    # Optional: hosted APIs rarely report a version. Set it by hand to make a
+    # silent model update trigger re-embedding.
+    embedding_model_version: str | None = None
+    # Not needed for a local Ollama. Kept on the backend only, never logged.
+    embedding_api_key: SecretStr | None = None
+    # Must match what the model returns. 2000 is pgvector's HNSW limit.
+    embedding_dimension: int = Field(default=384, ge=8, le=2000)
+    embedding_batch_size: int = Field(default=32, ge=1, le=512)
+    embedding_timeout_seconds: float = Field(default=30, gt=0, le=600)
+    embedding_max_retries: int = Field(default=2, ge=0, le=5)
+    # Chunks are measured in characters (about 4 per token): 1200 ~ 300 tokens.
+    chunk_size_chars: int = Field(default=1200, ge=200, le=8000)
+    # Text repeated from the end of the previous chunk in the same section.
+    chunk_overlap_chars: int = Field(default=200, ge=0, le=2000)
+    # How many chunks a knowledge search returns.
+    rag_top_k: int = Field(default=5, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def _check_embedding_settings(self) -> Self:
+        if self.embedding_provider == "openai_compatible" and not (
+            self.embedding_base_url and self.embedding_model
+        ):
+            raise ValueError(
+                "EMBEDDING_BASE_URL and EMBEDDING_MODEL must be set when "
+                "EMBEDDING_PROVIDER=openai_compatible."
+            )
+        if self.chunk_overlap_chars * 2 > self.chunk_size_chars:
+            raise ValueError("CHUNK_OVERLAP_CHARS must be at most half of CHUNK_SIZE_CHARS.")
+        return self
+
+    @property
+    def chunking_version(self) -> str:
+        """The chunking rules plus their sizes, e.g. "md-headings-v1:1200:200"."""
+        return f"{CHUNKING_STRATEGY_VERSION}:{self.chunk_size_chars}:{self.chunk_overlap_chars}"
+
+    @property
+    def embedding_identity(self) -> dict[str, str | int]:
+        """Everything that changes the stored vectors (ADR 0011, section 4)."""
+        if self.embedding_provider == "mock":
+            provider, model = "mock", MOCK_EMBEDDING_MODEL
+            version = self.embedding_model_version or MOCK_EMBEDDING_VERSION
+        else:
+            # Same label as the LLM provider: the API host, e.g. "localhost".
+            provider = urlparse(self.embedding_base_url or "").hostname or "openai_compatible"
+            model = self.embedding_model or ""
+            version = self.embedding_model_version or ""
+        return {
+            "provider": provider,
+            "model": model,
+            "model_version": version,
+            "dimension": self.embedding_dimension,
+            "chunking_version": self.chunking_version,
+        }
+
+    @property
+    def embedding_fingerprint(self) -> str:
+        """Short ID of the embedding configuration. A new one means re-embedding."""
+        canonical = json.dumps(self.embedding_identity, sort_keys=True)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
     @model_validator(mode="after")
     def _require_llm_endpoint(self) -> Self:
