@@ -1282,3 +1282,40 @@ byte-for-byte the same every time, so a test can check the committed file.
 
 **Redaction found a Markdown edge case.** `api_key=...` inside backticks took
 the closing backtick with it. Backticks now end a secret value.
+
+## OPS-39: Chunking and embeddings in pgvector (2026-12-04)
+
+**A chunk is a slice, not a copy.** Every chunk is exactly
+`page_text[char_start:char_end]`. The chunker never rebuilds or trims text in
+the middle, so a citation can always point at the original spot, and a test
+can check every chunk against its page with one line.
+
+**Make progress impossible to lose.** The overlap (text repeated from the
+previous chunk) could push a chunk over the size limit, or, in a bad case,
+make the loop start the same chunk forever. Splitting big paragraphs into
+pieces no bigger than `size - overlap` guarantees each chunk adds at least
+one new piece and still fits.
+
+**One table, many dimensions.** The `embedding` column is a `vector` with no
+fixed size, and each embedding configuration gets its own partial HNSW index
+on `embedding::vector(384)`. Different models (384 or 768 numbers) can then
+live side by side while re-embedding runs. The index is created when a
+configuration is first used, so Alembic is told to ignore those indexes.
+
+**Two steps, so a failure resumes.** "chunk" stores the rows without vectors;
+"embed" fills them in batches and saves each batch. When a rate limit doesn't
+clear, the document says why, and a retry only embeds what is missing. A
+test fakes a 429 to prove it.
+
+**One `llm_calls` row per API call, not per chunk.** The ADR first said not
+to log embedding calls at all (too many). Recording one row per batch gives
+the cost and latency picture the story asked for without thousands of rows.
+
+**Reuse before you copy.** The embeddings adapter needed the same HTTP
+transport, error classes and retry-with-backoff as the chat adapter. Moving
+those into small shared functions (`post_json`, `with_retries`) kept one
+tested retry loop instead of two.
+
+**Old data needs a path forward.** The sample documents were loaded before
+chunking existed, so they had no chunks. The sample loader now re-ingests a
+document that is already present but has no chunks for the current settings.

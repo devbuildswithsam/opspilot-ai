@@ -10,12 +10,14 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.api.documents import get_document_service
 from app.core.config import get_settings
 from app.jobs import worker as worker_module
 from app.models.document import Document, DocumentStatus
+from app.models.knowledge import KnowledgeChunk
 from app.sample_docs.simple_pdf import PdfPage, build_pdf
 from app.scripts import load_documents
 from app.services.audit_service import AuditService
@@ -79,7 +81,13 @@ def test_upload_markdown_sop_extracts_and_redacts(api, upload_dir):
     job = body["job"]
     assert job["id"] == body["job_id"]
     assert job["type"] == "ingest_document" and job["status"] == "succeeded"
-    assert [step["name"] for step in job["steps"]] == ["extract", "redact", "finish"]
+    assert [step["name"] for step in job["steps"]] == [
+        "extract",
+        "redact",
+        "chunk",
+        "embed",
+        "finish",
+    ]
     assert all(step["status"] == "succeeded" for step in job["steps"])
     assert "Redacted 4 values" in job["steps"][1]["message"]
     # The file is stored under a generated name, unchanged.
@@ -146,7 +154,10 @@ def test_unreadable_pdf_marks_the_document_failed_not_the_job(api, db_session):
         "Could not read the document",
         "Skipped",
         "Skipped",
+        "Skipped",
+        "Skipped",
     ]
+    assert body["chunk_count"] == 0
     assert api.get(f"/api/documents/{body['id']}/pages").json() == []
     actions = [e.action for e in AuditService(db_session).history("document", body["id"])]
     assert actions == ["document.uploaded", "document.ingestion_failed"]
@@ -234,7 +245,7 @@ def test_list_filters_and_detail(api):
     ]
 
     detail = api.get(f"/api/documents/{sop['id']}").json()
-    assert detail["job"]["steps"][2]["message"].startswith("Ready: 1 page")
+    assert detail["job"]["steps"][-1]["message"].startswith("Ready: 1 page")
     assert "storage_path" not in detail
 
 
@@ -256,7 +267,7 @@ def test_upload_answers_at_once_and_the_worker_ingests(api, db_session):
     body = upload_sample(api, GUIDE, category="guide").json()
     assert body["status"] == "uploaded"
     assert body["job"]["status"] == "queued"
-    assert [step["status"] for step in body["job"]["steps"]] == ["pending"] * 3
+    assert [step["status"] for step in body["job"]["steps"]] == ["pending"] * 5
 
     worker = worker_module.Worker(session_factory=lambda: nullcontext(db_session))
     assert worker.run_until_empty() == 1
@@ -275,11 +286,33 @@ def test_load_documents_script_is_idempotent(db_session, upload_dir, monkeypatch
     monkeypatch.setattr(load_documents, "get_sessionmaker", lambda: lambda: nullcontext(db_session))
 
     assert load_documents.main([]) == 0
-    assert "uploaded 4, skipped 0" in capsys.readouterr().out
+    assert "uploaded 4, re-ingesting 0, skipped 0" in capsys.readouterr().out
     documents = db_session.query(Document).all()
     assert {d.status for d in documents if d.title.startswith(("SOP-", "GD-", "RCA "))} == {
         DocumentStatus.READY
     }
 
     assert load_documents.main([]) == 0
-    assert "uploaded 0, skipped 4" in capsys.readouterr().out
+    assert "uploaded 0, re-ingesting 0, skipped 4" in capsys.readouterr().out
+
+
+def test_load_documents_reingests_documents_without_chunks(
+    db_session, upload_dir, monkeypatch, capsys
+):
+    """Documents loaded before OPS-39 have no chunks: loading again indexes them."""
+    monkeypatch.setattr(get_settings(), "upload_dir", upload_dir)
+    monkeypatch.setattr(load_documents, "get_sessionmaker", lambda: lambda: nullcontext(db_session))
+    assert load_documents.main([]) == 0
+    sop = db_session.query(Document).filter(Document.title.startswith("SOP-PAY-07")).one()
+    db_session.execute(
+        delete(KnowledgeChunk).where(KnowledgeChunk.source_id == sop.id)
+    )  # as if it were ingested before chunking existed
+    capsys.readouterr()
+
+    assert load_documents.main([]) == 0
+    output = capsys.readouterr().out
+    assert f"re-ingesting sop-payment-gateway-db-pool.md (document {sop.id})" in output
+    assert "uploaded 0, re-ingesting 1, skipped 3" in output
+    service = DocumentService(db_session, upload_dir, MAX_BYTES)
+    chunks, embedded = service.chunk_counts(sop)
+    assert chunks > 0 and embedded == chunks

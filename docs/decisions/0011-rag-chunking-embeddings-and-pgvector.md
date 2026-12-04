@@ -58,7 +58,7 @@ this:
 2. **Split each section into blocks:** paragraphs (separated by blank lines). A fenced code block stays one block, so a command isn't cut in half.
 3. **Pack blocks into chunks** of at most `CHUNK_SIZE_CHARS` (default **1200 characters, about 300 tokens**). A block that is bigger on its own is split at sentence ends, and if that isn't enough, at the size limit.
 4. **Overlap:** each chunk starts with the last `CHUNK_OVERLAP_CHARS` (default **200**) of the previous chunk *in the same section*, cut at a word boundary. The overlap keeps a sentence that crosses the cut findable from both sides. It never crosses a heading or a page.
-5. A heading with no text under it is merged into the next section, so we don't store empty chunks.
+5. A heading with no text under it gets no chunk of its own, so we don't store empty chunks. When the next heading is nested under it, its title still appears in that section's heading path. (OPS-39: simpler than merging text across sections.)
 
 Each chunk stores its text, its position (`chunk_index`), the heading path or
 page number, and the character offsets in the redacted document. The text
@@ -139,9 +139,12 @@ by hand (for example to the Ollama model digest) if you want a silent model
 update to trigger re-embedding.
 
 Only redacted text is ever sent, chunks and search queries alike. Embedding
-calls are not stored in `llm_calls` one by one (there can be thousands); the
-ingestion and re-embedding jobs record counts and timings in their step
-results instead.
+calls are recorded in `llm_calls` **once per API call (batch)**, not once per
+chunk (there can be thousands of chunks), with purpose `embedding`, the
+provider, model, input tokens when reported, latency, attempts and the job.
+The ingestion and re-embedding jobs also show counts in their step messages.
+(Updated in OPS-39: the story asks for embedding calls in `llm_calls`, and one
+row per batch keeps that table small.)
 
 ### 4. The embedding configuration and its fingerprint
 
@@ -182,7 +185,7 @@ fingerprint changes. Vectors with different fingerprints are never compared.
 | `source_type`, `source_id`     | `document`, `incident` or `resolution` (OPS-41), and that row's ID         |
 | `chunk_index`                  | position inside the source                                                |
 | `section`, `page`              | heading path or page number, for citations                                |
-| `char_start`, `char_end`       | where the chunk is in the redacted text                                   |
+| `char_start`, `char_end`       | where the chunk is in its page's redacted text (`document_pages.text`)    |
 | `text`                         | the redacted chunk text                                                   |
 | `embedding`                    | `vector` (pgvector), **no fixed dimension**: see below                    |
 | `created_at`                   |                                                                           |

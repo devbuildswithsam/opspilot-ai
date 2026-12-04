@@ -7,6 +7,11 @@ Payload: {"document_id": 4, "upload_dir": "/data/uploads"}. Steps:
     redact    redact the text with one Redactor for the whole document (the
               same email is <EMAIL_1> on every page) and store it in
               document_pages, one row per page
+    chunk     cut the redacted pages into chunks (app/preprocessing/chunking.py)
+              and store them in knowledge_chunks, for the current embedding
+              configuration, without vectors yet
+    embed     embed those chunks in batches with the configured embedding
+              provider (each API call is recorded in llm_calls)
     finish    mark the document "ready" (and audit it)
 
 **Unredacted text is never stored**, not even in the job's `result` (which
@@ -19,15 +24,20 @@ with the reason) is on the document, like log parsing. The remaining steps
 then say "Skipped". Unexpected errors (the database, a missing file) fail the
 job, which can be retried (POST /api/jobs/{id}/retry).
 
-**OPS-39 hook:** chunking and embedding are extra steps. Add them to `STEPS`
-between "redact" and "finish" (they read `document_pages`, which is already
-redacted). Jobs created before such a change keep their old step rows; the
+Chunking and embedding (OPS-39, ADR 0011) only read `document_pages`, which
+is already redacted, so only redacted text reaches the embedding provider.
+"embed" saves each batch as it arrives: a retried job sends only the chunks
+that still have no vector. A provider error (rate limit that didn't clear,
+wrong dimension, unreachable Ollama) marks the document "failed" with the
+reason and fails the job, so it can be retried once the provider is fixed.
+Jobs created before the step list changed keep their old step rows; the
 runner needs the step lists to match, so finish or drop those first.
 """
 
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.ai.providers import LLMError
 from app.core.config import get_settings
 from app.jobs.registry import JobContext, JobStepDef, JobType, register
 from app.models.document import Document, DocumentPage, DocumentStatus
@@ -35,6 +45,7 @@ from app.preprocessing.documents import ExtractedDocument, ExtractionError, extr
 from app.preprocessing.redaction import Redactor
 from app.repositories.document_repository import DocumentRepository
 from app.services.audit_service import AuditService
+from app.services.knowledge_index_service import KnowledgeIndexService
 
 NAME = "ingest_document"
 ENTITY = "document"
@@ -118,6 +129,52 @@ def redact(context: JobContext) -> str:
     )
 
 
+def chunk(context: JobContext) -> str:
+    if context.state.get(UNREADABLE):
+        return SKIPPED
+    document = _document(context)
+    pages = DocumentRepository(context.session).pages(document.id)
+    config, rows = KnowledgeIndexService(context.session).chunk_document(document, pages)
+    context.state["embedding_config_id"] = config.id
+    context.state["chunks"] = len(rows)
+    largest = max((len(row.text) for row in rows), default=0)
+    return (
+        f"Cut {_plural(len(pages), 'page')} into {_plural(len(rows), 'chunk')} "
+        f"(rules {config.chunking_version}; largest {largest:,} characters)."
+    )
+
+
+def embed(context: JobContext) -> str:
+    if context.state.get(UNREADABLE):
+        return SKIPPED
+    document = _document(context)
+    service = KnowledgeIndexService(context.session)
+    config = service.current_config()
+    if context.state.get("embedding_config_id") != config.id:
+        # The embedding settings changed since "chunk" ran: chunk again with them.
+        raise RuntimeError(
+            "The embedding settings changed since the chunk step. Re-upload the document "
+            "or let re-embedding (OPS-43) index it."
+        )
+
+    def progress(done: int, total: int) -> None:
+        context.progress(f"Embedded {done:,} of {_plural(total, 'chunk')}…")
+
+    try:
+        outcome = service.embed_document(document, config, job_id=context.job.id, on_batch=progress)
+    except LLMError as error:
+        # Keep the reason on the document (committed, so the runner's rollback
+        # of this step doesn't lose it), then fail the job: it can be retried.
+        _mark_failed(context, document, f"Embedding failed: {error}")
+        context.session.commit()
+        raise
+    context.state["embedded"] = outcome.embedded
+    return (
+        f"Embedded {_plural(outcome.embedded, 'chunk')} with {outcome.provider}/"
+        f"{outcome.model} ({config.dimension} dimensions) in {_plural(outcome.calls, 'call')}."
+    )
+
+
 def finish(context: JobContext) -> str:
     if context.state.get(UNREADABLE):
         return SKIPPED
@@ -135,9 +192,14 @@ def finish(context: JobContext) -> str:
             "page_count": document.page_count,
             "char_count": document.char_count,
             "redaction_counts": document.redaction_counts,
+            "chunks": context.state.get("chunks", 0),
+            "embedding_config_id": context.state.get("embedding_config_id"),
         },
     )
-    return f"Ready: {_plural(document.page_count or 0, 'page')} of redacted text stored."
+    return (
+        f"Ready: {_plural(document.page_count or 0, 'page')} of redacted text, "
+        f"{_plural(context.state.get('chunks', 0), 'chunk')} searchable."
+    )
 
 
 def _mark_failed(context: JobContext, document: Document, reason: str) -> None:
@@ -153,10 +215,12 @@ def _mark_failed(context: JobContext, document: Document, reason: str) -> None:
     )
 
 
-# The ingestion steps, in order. OPS-39 inserts "chunk" and "embed" before "finish".
+# The ingestion steps, in order.
 STEPS: tuple[JobStepDef, ...] = (
     JobStepDef("extract", extract),
     JobStepDef("redact", redact),
+    JobStepDef("chunk", chunk),
+    JobStepDef("embed", embed),
     JobStepDef("finish", finish),
 )
 

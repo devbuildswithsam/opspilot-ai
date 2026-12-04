@@ -97,43 +97,14 @@ class OpenAICompatibleProvider:
 
     def generate_structured(self, request: StructuredRequest) -> LLMResponse:
         body = json.dumps(self._body(request)).encode("utf-8")
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
-
-        attempt = 0
-        while True:
-            attempt += 1
-            try:
-                return self._attempt(headers, body, attempt)
-            except LLMError as error:
-                if not error.retryable or attempt > self.max_retries:
-                    error.attempts = attempt
-                    raise
-                retry_after = error.retry_after if isinstance(error, LLMRateLimited) else None
-                self._sleep(self._backoff(attempt, retry_after))
-
-    def _attempt(self, headers: dict[str, str], body: bytes, attempt: int) -> LLMResponse:
+        headers = json_headers(self._api_key)
         url = f"{self.base_url}/chat/completions"
-        try:
-            result = self._transport(url, headers, body, self.timeout_seconds)
-        except TimeoutError as error:
-            raise LLMUnavailable(f"No answer within {self.timeout_seconds:g} s.") from error
-        except OSError as error:
-            raise LLMUnavailable(f"Could not reach {self.name}: {error}") from error
 
-        if result.status == 429:
-            raise LLMRateLimited(
-                f"{self.name} rate limit reached (HTTP 429).", _retry_after(result.headers)
-            )
-        if result.status >= 500:
-            raise LLMUnavailable(f"{self.name} server error (HTTP {result.status}).")
-        if result.status >= 400:
-            raise LLMRejected(
-                f"{self.name} refused the request (HTTP {result.status}): "
-                f"{_error_message(result.body)}"
-            )
-        return self._parse(result.body, attempt)
+        def attempt(number: int) -> LLMResponse:
+            raw = post_json(self._transport, url, headers, body, self.timeout_seconds, self.name)
+            return self._parse(raw, number)
+
+        return with_retries(attempt, self.max_retries, self._sleep)
 
     # --- Request and response shapes ----------------------------------------------------
 
@@ -178,10 +149,60 @@ class OpenAICompatibleProvider:
             attempts=attempt,
         )
 
-    @staticmethod
-    def _backoff(attempt: int, retry_after: float | None) -> float:
-        wait = retry_after if retry_after is not None else 2.0 ** (attempt - 1)
-        return min(max(wait, 0.0), MAX_BACKOFF_SECONDS)
+
+# --- Shared by the chat and the embeddings adapters ------------------------------------
+
+
+def json_headers(api_key: str | None) -> dict[str, str]:
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    return headers
+
+
+def post_json(
+    transport: Transport, url: str, headers: dict[str, str], body: bytes, timeout: float, name: str
+) -> bytes:
+    """One POST. Returns the response body, or raises the matching LLMError."""
+    try:
+        result = transport(url, headers, body, timeout)
+    except TimeoutError as error:
+        raise LLMUnavailable(f"No answer within {timeout:g} s.") from error
+    except OSError as error:
+        raise LLMUnavailable(f"Could not reach {name}: {error}") from error
+
+    if result.status == 429:
+        raise LLMRateLimited(f"{name} rate limit reached (HTTP 429).", _retry_after(result.headers))
+    if result.status >= 500:
+        raise LLMUnavailable(f"{name} server error (HTTP {result.status}).")
+    if result.status >= 400:
+        raise LLMRejected(
+            f"{name} refused the request (HTTP {result.status}): {_error_message(result.body)}"
+        )
+    return result.body
+
+
+def with_retries[T](
+    call: Callable[[int], T], max_retries: int, sleep: Callable[[float], None]
+) -> T:
+    """Run `call(attempt_number)`, retrying retryable LLMErrors with backoff."""
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return call(attempt)
+        except LLMError as error:
+            if not error.retryable or attempt > max_retries:
+                error.attempts = attempt
+                raise
+            retry_after = error.retry_after if isinstance(error, LLMRateLimited) else None
+            sleep(backoff(attempt, retry_after))
+
+
+def backoff(attempt: int, retry_after: float | None) -> float:
+    """Seconds to wait: Retry-After if the provider sent it, else 1, 2, 4 ... (capped)."""
+    wait = retry_after if retry_after is not None else 2.0 ** (attempt - 1)
+    return min(max(wait, 0.0), MAX_BACKOFF_SECONDS)
 
 
 def _retry_after(headers: dict[str, str]) -> float | None:

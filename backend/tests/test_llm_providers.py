@@ -23,7 +23,7 @@ from app.ai.providers import (
     StructuredRequest,
     create_provider,
 )
-from app.ai.providers.openai_compatible import HttpResult
+from app.ai.providers.openai_compatible import HttpResult, backoff
 from app.ai.rca_schema import RcaReport
 from app.core.config import Settings
 
@@ -182,8 +182,8 @@ def test_a_rate_limit_that_persists_is_reported():
 
 
 def test_backoff_is_capped():
-    assert OpenAICompatibleProvider._backoff(10, None) == 30.0
-    assert OpenAICompatibleProvider._backoff(1, 9999) == 30.0
+    assert backoff(10, None) == 30.0
+    assert backoff(1, 9999) == 30.0
 
 
 def test_a_refused_request_is_not_retried_and_says_why():

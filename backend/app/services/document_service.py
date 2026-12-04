@@ -14,7 +14,8 @@ category, so search never returns the same passage twice. The 409 names the
 existing document; a failed one can be retried through its job.
 
 Once stored, a background job ("ingest_document", ADR 0009) extracts,
-cleans and redacts the text (see app/jobs/types/ingest_document.py). The
+cleans and redacts the text, then chunks and embeds it for search (OPS-39;
+see app/jobs/types/ingest_document.py). The
 document stays "uploaded" until the worker picks it up.
 
 Uploaded files are untrusted data. They're stored under a name we generate
@@ -40,10 +41,12 @@ from app.models.document import (
     DocumentType,
 )
 from app.models.job import Job
+from app.models.knowledge import EmbeddingConfig, KnowledgeChunk
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.job_repository import JobRepository
 from app.services.audit_service import AuditService, snapshot
 from app.services.job_service import JobService
+from app.services.knowledge_index_service import KnowledgeIndexService
 from app.services.log_file_service import safe_display_name
 
 ENTITY = "document"
@@ -115,6 +118,15 @@ class DocumentService:
         """The redacted text, page by page (empty until ingestion has run)."""
         self.get(document_id)
         return self.documents.pages(document_id)
+
+    def chunk_counts(self, document: Document) -> tuple[int, int]:
+        """(chunks, embedded chunks) in the current embedding configuration."""
+        return KnowledgeIndexService(self.session).document_counts(document.id)
+
+    def chunks(self, document_id: int) -> tuple[EmbeddingConfig | None, list[KnowledgeChunk]]:
+        """The document's chunks (redacted text) and the configuration that made them."""
+        self.get(document_id)
+        return KnowledgeIndexService(self.session).document_chunks(document_id)
 
     def path_of(self, document: Document) -> Path:
         """Where the file is on disk (checked to be inside the upload folder)."""
