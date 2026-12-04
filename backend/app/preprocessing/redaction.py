@@ -55,9 +55,10 @@ _SECRET_NAME = (
     r"[\w.-]*?(?:password|passwd|passphrase|secret|token|api[_-]?key|apikey|access[_-]?key"
     r"|private[_-]?key|credentials?|session[_-]?id|cookie)"
 )
-# The value: up to the next space, quote, comma, bracket... Never an existing
-# placeholder ("<JWT_1>"), so a value isn't redacted twice.
-_SECRET_VALUE = r"(?P<value>[^\s\"',;&<>(){}\[\]]+)"
+# The value: up to the next space, quote, comma, bracket, backtick (Markdown
+# code)... Never an existing placeholder ("<JWT_1>"), so a value isn't
+# redacted twice.
+_SECRET_VALUE = r"(?P<value>[^\s\"'`,;&<>(){}\[\]]+)"
 KEY_VALUE_SECRET = re.compile(
     rf"(?<![\w-])\"?{_SECRET_NAME}\"?\s*[:=]\s*\"?" + _SECRET_VALUE,
     re.IGNORECASE,

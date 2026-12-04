@@ -1246,3 +1246,39 @@ embedding_config_id = 7`) handles both in one table.
 **Plain Python over LangChain.** Its splitters would save about a hundred
 lines, but bring several packages and don't keep page numbers, offsets or
 heading-only overlap the way our citations need.
+
+## OPS-38: Document upload and text extraction (2026-12-04)
+
+**Check the licence before the library.** The story named PyMuPDF, which is
+the best PDF extractor, but it's AGPL-3.0 and OpsPilot is MIT. Adding it would
+push AGPL terms onto everyone who self-hosts the app. `pypdf` (BSD, pure
+Python, no dependencies) does what we need
+([ADR 0012](decisions/0012-pypdf-for-pdf-text-extraction.md)).
+
+**Keep page numbers from the start.** Text is stored one row per page
+(`document_pages`), so a later citation can say "page 3". pypdf's "layout"
+mode also keeps the blank lines between paragraphs, which the chunker will
+split on; the default mode loses them.
+
+**Headers and footers are just repeated lines.** A line that sits at the top
+or bottom of most pages is page furniture. The first version ignored every
+number when comparing lines, and a test showed that "Step 1" / "Step 2" would
+then look like a header. Ignoring only the page's own number ("Page 2 of 3" on
+page 2) fixed that.
+
+**Never store what you redact.** The ingestion job keeps only counts in its
+results, not text. So the "redact" step reads the file again instead of taking
+the text from "extract": a little extra work, but unredacted text never lands
+in the database, not even in the jobs table.
+
+**A bad document is not a failed job.** A scanned PDF has no text. That's an
+answer about the document (`failed`, with the reason), not a crash, so the
+job succeeds and its later steps say "Skipped". Real errors (database, missing
+file) still fail the job, which can be retried.
+
+**A tiny PDF writer instead of a library.** The sample PDF needed a header, a
+footer and three pages of plain text. A hundred lines of Python write that,
+byte-for-byte the same every time, so a test can check the committed file.
+
+**Redaction found a Markdown edge case.** `api_key=...` inside backticks took
+the closing backtick with it. Backticks now end a secret value.

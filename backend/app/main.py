@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from app import __version__
 from app.api import (
     actions,
+    documents,
     error_groups,
     evidence,
     feedback,
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(root_causes.router, prefix="/api")
     app.include_router(actions.router, prefix="/api")
     app.include_router(feedback.router, prefix="/api")
+    app.include_router(documents.router, prefix="/api")
 
     # Turn service errors (NotFoundError, RuleViolation, RequestRejected) into responses.
     register_error_handlers(app)

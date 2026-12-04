@@ -5,6 +5,13 @@ Import every model here, so `import app.models` registers all tables on
 """
 
 from app.models.audit_event import AuditEvent
+from app.models.document import (
+    Document,
+    DocumentCategory,
+    DocumentPage,
+    DocumentStatus,
+    DocumentType,
+)
 from app.models.error_group import ErrorGroup
 from app.models.feedback import Rating, ReportFeedback, ValidatedResolution
 from app.models.incident import (
@@ -27,6 +34,11 @@ __all__ = [
     "ActionStatus",
     "ActionType",
     "AuditEvent",
+    "Document",
+    "DocumentCategory",
+    "DocumentPage",
+    "DocumentStatus",
+    "DocumentType",
     "ErrorGroup",
     "Incident",
     "IncidentCategory",

@@ -64,6 +64,8 @@ def redact(text: str, **options) -> str:
         ("pg_backup.sh --upload-token abc999 --v", "pg_backup.sh --upload-token <SECRET_1> --v"),
         ("run --password=pa55", "run --password=<SECRET_1>"),
         ("ctx session_id=9f8e7d ok", "ctx session_id=<SECRET_1> ok"),
+        # Markdown inline code: the closing backtick stays (OPS-38)
+        ("key `api_key=ak_fake_5b1e9c77d2` here", "key `api_key=<SECRET_1>` here"),
         ("Set-Cookie: session_id=9f8e7d", "Set-Cookie: <SECRET_1>"),  # the whole cookie
     ],
 )

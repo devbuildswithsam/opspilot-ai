@@ -513,6 +513,45 @@ The design is in [ADR 0011](docs/decisions/0011-rag-chunking-embeddings-and-pgve
 
 Only redacted text is ever embedded. All the settings are in `.env.example`.
 
+#### Documents: upload and text extraction (OPS-38)
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/documents` | Upload one document (multipart: `file`, optional `title`, optional `category` = `sop`, `rca`, `guide`, `technical` or `other`) → 201. Ingestion runs in the background |
+| `GET /api/documents?category=&status=&limit=&offset=` | Documents, newest first, with status, page count, character count and redaction counts |
+| `GET /api/documents/{id}` | One document plus its ingestion job and each step's progress. Poll it while it runs |
+| `GET /api/documents/{id}/pages` | The cleaned, **redacted** text, one item per page (`page_number`, `text`) |
+
+Load the synthetic samples (two Markdown SOPs, a TXT guide and a three-page PDF
+RCA, in `sample_data/documents/`) and ingest them:
+
+```powershell
+cd backend
+uv run python -m app.scripts.load_documents   # safe to run again: duplicates are skipped
+uv run python -m app.jobs.worker --once       # or keep the worker running
+```
+
+Or upload one by hand:
+
+```powershell
+curl.exe -F "file=@sample_data/documents/rca-INC-10006-loyalty-consumer-oom.pdf" -F "category=rca" http://127.0.0.1:8000/api/documents
+```
+
+- **Accepted:** `.pdf`, `.txt`, `.md`, `.markdown`, up to `DOCUMENT_UPLOAD_MAX_BYTES`
+  (default 20 MB). Wrong extension 415, too large 413, empty / not a PDF / not UTF-8
+  text / unknown category 422.
+- **Duplicates:** the knowledge base keeps each file once. Uploading the same
+  content again (same SHA-256, whatever the name, title or category) is refused
+  with 409, naming the existing document.
+- **Ingestion job** (`ingest_document`, steps `extract` → `redact` → `finish`):
+  - *extract:* PDFs with [pypdf](docs/decisions/0012-pypdf-for-pdf-text-extraction.md), one page per PDF page; TXT and Markdown are one page. Whitespace is cleaned, and repeated headers, footers and page numbers are removed. PDFs over `DOCUMENT_MAX_PAGES` (default 500) are refused.
+  - *redact:* the same redaction rules as logs, one set of placeholders per document. Only the redacted text is stored (`document_pages`); the original stays in the uploaded file only.
+  - *finish:* the document becomes `ready`. Chunking and embeddings (OPS-39) will be added as steps before it.
+- **Status:** `uploaded` → `processing` → `ready`, or `failed` with an `error`
+  when the text can't be read (scanned PDF without text, password, broken
+  file). Then the file is kept, and the job itself still succeeds.
+- Uploads and ingestion results are recorded in the audit log.
+
 Tests:
 
 ```powershell
