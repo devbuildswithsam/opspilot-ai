@@ -519,8 +519,9 @@ Only redacted text is ever embedded. All the settings are in `.env.example`.
 |---|---|
 | `POST /api/documents` | Upload one document (multipart: `file`, optional `title`, optional `category` = `sop`, `rca`, `guide`, `technical` or `other`) → 201. Ingestion runs in the background |
 | `GET /api/documents?category=&status=&limit=&offset=` | Documents, newest first, with status, page count, character count and redaction counts |
-| `GET /api/documents/{id}` | One document plus its ingestion job and each step's progress. Poll it while it runs |
+| `GET /api/documents/{id}` | One document plus its ingestion job and each step's progress, and `chunk_count` / `embedded_chunk_count`. Poll it while it runs |
 | `GET /api/documents/{id}/pages` | The cleaned, **redacted** text, one item per page (`page_number`, `text`) |
+| `GET /api/documents/{id}/chunks` | Its chunks (OPS-39): `section` (heading path) or `page`, character offsets, text, `embedded`, plus the `embedding_config` that made them (provider, model, model version, dimension, chunking version, fingerprint) |
 
 Load the synthetic samples (two Markdown SOPs, a TXT guide and a three-page PDF
 RCA, in `sample_data/documents/`) and ingest them:
@@ -528,6 +529,7 @@ RCA, in `sample_data/documents/`) and ingest them:
 ```powershell
 cd backend
 uv run python -m app.scripts.load_documents   # safe to run again: duplicates are skipped
+                                              # (documents with no chunks yet are re-ingested)
 uv run python -m app.jobs.worker --once       # or keep the worker running
 ```
 
@@ -543,10 +545,12 @@ curl.exe -F "file=@sample_data/documents/rca-INC-10006-loyalty-consumer-oom.pdf"
 - **Duplicates:** the knowledge base keeps each file once. Uploading the same
   content again (same SHA-256, whatever the name, title or category) is refused
   with 409, naming the existing document.
-- **Ingestion job** (`ingest_document`, steps `extract` → `redact` → `finish`):
+- **Ingestion job** (`ingest_document`, steps `extract` → `redact` → `chunk` → `embed` → `finish`):
   - *extract:* PDFs with [pypdf](docs/decisions/0012-pypdf-for-pdf-text-extraction.md), one page per PDF page; TXT and Markdown are one page. Whitespace is cleaned, and repeated headers, footers and page numbers are removed. PDFs over `DOCUMENT_MAX_PAGES` (default 500) are refused.
   - *redact:* the same redaction rules as logs, one set of placeholders per document. Only the redacted text is stored (`document_pages`); the original stays in the uploaded file only.
-  - *finish:* the document becomes `ready`. Chunking and embeddings (OPS-39) will be added as steps before it.
+  - *chunk (OPS-39):* the redacted pages are cut into chunks (`app/preprocessing/chunking.py`, rules `md-headings-v1`): Markdown at headings, PDFs per page, at most `CHUNK_SIZE_CHARS` with `CHUNK_OVERLAP_CHARS` overlap inside a section. Stored in `knowledge_chunks` for the current embedding configuration (`embedding_configs`).
+  - *embed (OPS-39):* the chunks are embedded `EMBEDDING_BATCH_SIZE` at a time with the configured provider (mock by default, Ollama or a hosted OpenAI-compatible API), with retries and backoff on rate limits. Each API call is a row in `llm_calls` (purpose `embedding`). If the provider keeps failing, the document becomes `failed` with the reason, and retrying the job (`POST /api/jobs/{id}/retry`) embeds only what is missing.
+  - *finish:* the document becomes `ready`.
 - **Status:** `uploaded` → `processing` → `ready`, or `failed` with an `error`
   when the text can't be read (scanned PDF without text, password, broken
   file). Then the file is kept, and the job itself still succeeds.

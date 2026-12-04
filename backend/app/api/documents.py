@@ -1,5 +1,5 @@
-"""Knowledge base document routes (OPS-38): upload, list, details and the
-redacted text, page by page.
+"""Knowledge base document routes (OPS-38, OPS-39): upload, list, details, the
+redacted text page by page, and its chunks for search.
 
 All checks live in DocumentService. Like the log upload, the route reads the
 multipart form itself, so it can refuse an oversized request from its
@@ -17,7 +17,14 @@ from app.core.config import get_settings
 from app.core.errors import RequestRejected
 from app.db.session import get_db
 from app.models.document import Document, DocumentCategory, DocumentStatus
-from app.schemas.document import DocumentDetail, DocumentPageRead, DocumentRead
+from app.schemas.document import (
+    DocumentChunkRead,
+    DocumentChunks,
+    DocumentDetail,
+    DocumentPageRead,
+    DocumentRead,
+    EmbeddingConfigRead,
+)
 from app.schemas.job import JobRead
 from app.services.document_service import DocumentService
 
@@ -73,10 +80,13 @@ def _form_text(value: object) -> str | None:
 
 def _detail(service: DocumentService, document: Document) -> DocumentDetail:
     job = service.job_of(document)
+    chunk_count, embedded_count = service.chunk_counts(document)
     return DocumentDetail.model_validate(
         {
             **DocumentRead.model_validate(document).model_dump(),
             "job": JobRead.model_validate(job) if job else None,
+            "chunk_count": chunk_count,
+            "embedded_chunk_count": embedded_count,
         }
     )
 
@@ -90,7 +100,7 @@ def _detail(service: DocumentService, document: Document) -> DocumentDetail:
 async def upload_document(request: Request, service: Service) -> DocumentDetail:
     """Upload one document (form field `file`, optional `title` and `category`).
 
-    Answers at once; ingestion (extract → redact → finish) runs in the
+    Answers at once; ingestion (extract → redact → chunk → embed → finish) runs in the
     background. Poll `GET /api/documents/{id}` to follow its steps.
     """
     length = request.headers.get("content-length", "")
@@ -133,3 +143,32 @@ def get_document_pages(document_id: DocumentId, service: Service) -> list[Docume
     """The document's cleaned, **redacted** text, one item per page (PDF pages
     keep their numbers; a TXT or Markdown file is one page). Empty until ingested."""
     return [DocumentPageRead.model_validate(page) for page in service.pages(document_id)]
+
+
+@router.get("/{document_id}/chunks", responses=NOT_FOUND)
+def get_document_chunks(document_id: DocumentId, service: Service) -> DocumentChunks:
+    """The document's chunks (redacted text) in the current embedding configuration,
+    with the configuration's metadata: provider, model, model version, dimension and
+    chunking version. Empty until ingestion has chunked it."""
+    config, chunks = service.chunks(document_id)
+    return DocumentChunks(
+        document_id=document_id,
+        embedding_config=EmbeddingConfigRead.model_validate(config) if config else None,
+        chunks=[
+            DocumentChunkRead.model_validate(
+                {
+                    "id": chunk.id,
+                    "chunk_index": chunk.chunk_index,
+                    "section": chunk.section,
+                    "page": chunk.page,
+                    "char_start": chunk.char_start,
+                    "char_end": chunk.char_end,
+                    "text": chunk.text,
+                    "embedded": chunk.embedding is not None,
+                    "created_at": chunk.created_at,
+                    "embedded_at": chunk.embedded_at,
+                }
+            )
+            for chunk in chunks
+        ],
+    )

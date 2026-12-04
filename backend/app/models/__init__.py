@@ -23,6 +23,12 @@ from app.models.incident import (
 )
 from app.models.investigation import Investigation, RcaReportRecord
 from app.models.job import Job, JobStatus, JobStep, StepStatus
+from app.models.knowledge import (
+    EmbeddingConfig,
+    EmbeddingConfigStatus,
+    KnowledgeChunk,
+    KnowledgeSourceType,
+)
 from app.models.llm_call import LlmCall, LlmCallStatus
 from app.models.log_entry import LogEntry, LogLevel
 from app.models.log_file import LogFile, LogFileStatus
@@ -39,6 +45,8 @@ __all__ = [
     "DocumentPage",
     "DocumentStatus",
     "DocumentType",
+    "EmbeddingConfig",
+    "EmbeddingConfigStatus",
     "ErrorGroup",
     "Incident",
     "IncidentCategory",
@@ -49,6 +57,8 @@ __all__ = [
     "Job",
     "JobStatus",
     "JobStep",
+    "KnowledgeChunk",
+    "KnowledgeSourceType",
     "LlmCall",
     "LlmCallStatus",
     "LogEntry",

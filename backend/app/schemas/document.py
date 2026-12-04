@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from app.models.document import DocumentCategory, DocumentStatus, DocumentType
+from app.models.knowledge import EmbeddingConfigStatus
 from app.schemas.job import JobRead
 
 
@@ -38,6 +39,9 @@ class DocumentDetail(DocumentRead):
     """A document plus its ingestion job, with each step's progress."""
 
     job: JobRead | None
+    # In the current embedding configuration (OPS-39). Details: GET .../chunks.
+    chunk_count: int = 0
+    embedded_chunk_count: int = 0
 
 
 class DocumentPageRead(BaseModel):
@@ -47,3 +51,47 @@ class DocumentPageRead(BaseModel):
 
     page_number: int
     text: str
+
+
+class EmbeddingConfigRead(BaseModel):
+    """Everything that made a set of vectors (ADR 0011): shared by all its chunks."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    fingerprint: str
+    provider: str  # "mock" or the API host, e.g. "localhost" for Ollama
+    model: str
+    model_version: str
+    dimension: int
+    chunking_version: str  # e.g. "md-headings-v1:1200:200"
+    status: EmbeddingConfigStatus
+    created_at: datetime
+    activated_at: datetime | None
+
+
+class DocumentChunkRead(BaseModel):
+    """One chunk of the document's **redacted** text (OPS-39)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    chunk_index: int
+    section: str | None  # heading path (Markdown)
+    page: int | None  # page number (PDF)
+    # Where it is in that page's redacted text (GET .../pages).
+    char_start: int
+    char_end: int
+    text: str
+    embedded: bool  # the vector itself is not returned (hundreds of numbers)
+    created_at: datetime
+    embedded_at: datetime | None
+
+
+class DocumentChunks(BaseModel):
+    """A document's chunks in the current embedding configuration, with its metadata."""
+
+    document_id: int
+    # None until the first document is chunked with the current settings.
+    embedding_config: EmbeddingConfigRead | None
+    chunks: list[DocumentChunkRead]

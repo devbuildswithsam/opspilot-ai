@@ -5,10 +5,14 @@
 Each file goes through the same checks as an upload in the API, and is
 ingested by the background worker (start it with
 `uv run python -m app.jobs.worker`, or set JOB_EXECUTION=inline). Safe to run
-again: a file that is already in the knowledge base (same content) is skipped.
+again: a file that is already in the knowledge base (same content) is skipped,
+unless it has no chunks yet for the current embedding settings (for example
+it was loaded before OPS-39): then its ingestion job runs again, so it gets
+chunked and embedded.
 """
 
 import argparse
+import hashlib
 import json
 import sys
 from collections.abc import Sequence
@@ -17,6 +21,8 @@ from pathlib import Path
 from app.core.config import get_settings
 from app.core.errors import RequestRejected
 from app.db.session import get_sessionmaker
+from app.models.document import DocumentStatus
+from app.repositories.document_repository import DocumentRepository
 from app.services.document_service import DocumentService
 
 
@@ -45,7 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Manifest not found: {manifest}")
         return 1
 
-    uploaded = skipped = 0
+    uploaded = skipped = reingested = 0
     with get_sessionmaker()() as session:
         service = DocumentService(session, settings.upload_dir, settings.document_upload_max_bytes)
         for entry in entries:
@@ -58,14 +64,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             except RequestRejected as error:
                 if error.status_code != 409:
                     raise
+                existing = DocumentRepository(session).find_by_hash(
+                    hashlib.sha256(path.read_bytes()).hexdigest()
+                )
+                if (
+                    existing is not None
+                    and existing.status == DocumentStatus.READY
+                    and service.chunk_counts(existing)[0] == 0
+                ):
+                    service.start_ingestion(existing)
+                    print(f"  re-ingesting {path.name} (document {existing.id}): no chunks yet")
+                    reingested += 1
+                    continue
                 print(f"  skipped  {path.name}: {error.message}")
                 skipped += 1
                 continue
             print(f"  uploaded {path.name} -> document {document.id} ({document.status})")
             uploaded += 1
 
-    print(f"Sample documents: uploaded {uploaded}, skipped {skipped} (already present).")
-    if uploaded and settings.job_execution == "worker":
+    print(
+        f"Sample documents: uploaded {uploaded}, re-ingesting {reingested}, "
+        f"skipped {skipped} (already present)."
+    )
+    if (uploaded or reingested) and settings.job_execution == "worker":
         print("Ingestion runs in the worker: uv run python -m app.jobs.worker")
     return 0
 
