@@ -1388,3 +1388,44 @@ causes or resolutions, so the "done when" check couldn't pass honestly. The
 seed file now carries six past incidents' (fictional) review results, and the
 seed adds them without ever overwriting an engineer's own resolution.
 
+
+## OPS-42: Knowledge inside investigations (2026-12-04)
+
+**A relevance rule belongs to the question, not the index.** The OPS-40
+keyword check ("the passage must contain most of the question's words")
+works for a ten-word question. An investigation searches with the incident
+and its error templates, thirty words or more, so no passage passes it. The
+investigation path gets its own rule: a top-k cap and a score floor, chosen
+by measuring the 16 evaluation scenarios (relevant SOP passages 0.17 to
+0.35, unrelated ones up to 0.15 with the mock).
+
+**Retrieval is a help, never a blocker.** No documents, the embedder down,
+a re-index running: each turns into a step message ("None found", "Skipped:
+…") and the report is written from the logs, like an incident without logs.
+
+**Share a budget on purpose.** The evidence pack has one size limit. Logs
+first and "retrieval gets what's left" would starve retrieval on big
+incidents; retrieval first would push logs out. A capped share (30%) with
+whole items only, and the unused part going back to the logs, keeps both.
+
+**The pack is a list of IDs, not "whatever IDs the text contains".** Once
+documents are in the prompt, a document that merely *mentions*
+`EV-LOG-12:47` would have made that line valid evidence. The job now records
+the pack's IDs explicitly: the log summary's IDs plus the retrieved items'
+own IDs.
+
+**Show engineers what the model read.** The investigation stores a redacted
+snapshot of each passage and incident it was given, so an `EV-DOC` citation
+opens exactly that text, even after the document is re-chunked.
+
+**An evaluation can leak.** The scenarios retell the sample incidents, and
+the sample data holds their confirmed causes. A RAG prompt could "solve" a
+scenario by copying its twin's answer. The runner now builds its own index
+of the sample data (mock embedder, same on every machine) and, per scenario,
+leaves out any past incident or past RCA report that matches the scenario's
+own scoring rubric. SOPs stay: procedures are the knowledge a real team has.
+
+**Measure what the mock can measure.** With the mock LLM, root-cause accuracy
+can't change; what the comparison does show is that retrieval found the
+right SOPs and incidents (and nothing for the scenarios without one), that
+the log evidence lost nothing, and what it costs (+24% input tokens).

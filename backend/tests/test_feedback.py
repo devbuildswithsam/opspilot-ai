@@ -72,8 +72,8 @@ def test_summary_by_prompt_version(api, db_session, investigation):  # noqa: F81
 
     summary = {row["prompt_version"]: row for row in api.get("/api/feedback/summary").json()}
 
-    assert summary["rca_v1"] == {
-        "prompt_version": "rca_v1",
+    assert summary["rca_v2"] == {
+        "prompt_version": "rca_v2",
         "useful": 2,
         "partly": 1,
         "not_useful": 1,

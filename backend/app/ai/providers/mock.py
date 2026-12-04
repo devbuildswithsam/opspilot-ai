@@ -3,10 +3,11 @@
 It's the default (LLM_PROVIDER=mock), so the app, the tests, CI and the
 evaluation runner work without any key or network. It doesn't analyse
 anything: it cites the first evidence IDs it finds in the prompt and says
-plainly that it is a mock. Asked a knowledge base question (OPS-40), it
-answers extractively: it quotes the start of the first passages it was
-given, each with its citation. Tests can pass their own `responder` to script
-any answer, including broken ones.
+plainly that it is a mock. Given reference material (rca_v2, OPS-42), it
+also cites the passages and past incidents it was shown. Asked a knowledge
+base question (OPS-40), it answers extractively: it quotes the start of the
+first passages it was given, each with its citation. Tests can pass their own
+`responder` to script any answer, including broken ones.
 """
 
 import json
@@ -70,8 +71,14 @@ def mock_rca_answer(request: StructuredRequest) -> str:
         return json.dumps({"same": False, "reason": "Mock judge: no language model was called."})
     if request.schema_name == "kb_answer":
         return mock_kb_answer(request)
+    # Imported here: the prompts package imports this one.
+    from app.ai.prompts.rca_v2 import REFERENCE_TAG
+
     prompt = "\n".join(m.content for m in request.messages if m.role == "user")
-    ids = find_evidence_ids(prompt)
+    # rca_v2: the log evidence comes before <knowledge>, the reference blocks inside it.
+    evidence, _, knowledge = prompt.partition("<knowledge>")
+    ids = find_evidence_ids(evidence)
+    references = [match["id"] for match in REFERENCE_TAG.finditer(knowledge)][:3]
     report = {
         "summary": (
             f"Mock analysis: no language model was called. The evidence contains "
@@ -106,6 +113,19 @@ def mock_rca_answer(request: StructuredRequest) -> str:
             {"action": "Review the error groups and the timeline by hand.", "evidence_ids": ids[:1]}
         ],
     }
+    if references:
+        report["findings"].append(
+            {
+                "statement": "The knowledge base or past incidents have related material (mock).",
+                "evidence_ids": references,
+            }
+        )
+        report["recommended_checks"].append(
+            {
+                "action": "Read the related passages and past incidents (mock).",
+                "evidence_ids": references,
+            }
+        )
     return json.dumps(report)
 
 

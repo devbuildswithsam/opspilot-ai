@@ -1,6 +1,7 @@
 """Pydantic schemas for investigations and RCA reports returned by the API (OPS-28)."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -29,6 +30,43 @@ class RcaReportRead(BaseModel):
     citation_check: CitationCheck | None
 
 
+class RetrievedItemRead(BaseModel):
+    """A passage or past incident the investigation found (OPS-42). `text` is the
+    redacted text the model was shown, so the UI can open exactly that."""
+
+    evidence_id: str
+    kind: Literal["document", "incident"]
+    title: str
+    where: str
+    text: str
+    score: float
+    document_id: int | None = None
+    chunk_index: int | None = None
+    incident_id: int | None = None
+    external_ref: str | None = None
+    has_resolution: bool = False
+
+
+class RetrievalStepRead(BaseModel):
+    status: Literal["ok", "none_found", "skipped"]
+    message: str
+    query: str | None = None
+    items: list[RetrievedItemRead] = []
+    excluded: list[dict[str, str]] = []
+
+
+class RetrievalRead(BaseModel):
+    """What "search knowledge" and "find similar incidents" found, and what went
+    into the evidence pack (`in_pack`; `left_out` didn't fit the size budget)."""
+
+    knowledge_search: RetrievalStepRead | None = None
+    similar_incidents: RetrievalStepRead | None = None
+    budget_chars: int = 0
+    used_chars: int = 0
+    in_pack: list[str] = []
+    left_out: list[str] = []
+
+
 class InvestigationRead(BaseModel):
     """An investigation, its progress (from its job) and, once done, its report."""
 
@@ -42,6 +80,8 @@ class InvestigationRead(BaseModel):
     evidence_hash: str | None
     evidence_chars: int | None
     evidence_truncated: bool | None
+    # OPS-42: None for rca_v1 investigations and older ones.
+    retrieval: RetrievalRead | None
     job_id: int | None
     status: JobStatus | None
     error: str | None
@@ -64,6 +104,11 @@ class InvestigationRead(BaseModel):
             evidence_hash=investigation.evidence_hash,
             evidence_chars=investigation.evidence_chars,
             evidence_truncated=investigation.evidence_truncated,
+            retrieval=(
+                RetrievalRead.model_validate(investigation.retrieval)
+                if investigation.retrieval
+                else None
+            ),
             job_id=investigation.job_id,
             status=job.status if job else None,
             error=job.error if job else None,

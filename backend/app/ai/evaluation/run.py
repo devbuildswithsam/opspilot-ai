@@ -10,6 +10,12 @@ upload the logs (they are parsed, grouped and redacted as usual), and start
 an investigation with the configured LLM provider (the offline mock unless
 LLM_PROVIDER is set). Then it scores the report (see metrics.py).
 
+For a prompt that uses knowledge (rca_v2, OPS-42) it first builds its own
+knowledge index from the synthetic sample incidents and documents, with the
+mock embedder (corpus.py), and guards each scenario against leakage: a past
+incident or past RCA report that contains the scenario's planted answer is
+left out of that scenario's evidence (see `leakage_guard`).
+
 Everything runs inside one database transaction that is rolled back at the
 end, so the database is left as it was. (Only the incident number counter
 moves on: database sequences ignore rollbacks.) Uploaded files go to a
@@ -31,6 +37,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.evaluation import judge
+from app.ai.evaluation.corpus import Corpus, build_corpus
 from app.ai.evaluation.metrics import (
     TOP_K,
     JudgeDecision,
@@ -43,23 +50,27 @@ from app.ai.evaluation.metrics import (
     score_causes,
     scorecard,
 )
-from app.ai.evaluation.scenarios import EvaluationScenario, load_scenarios
-from app.ai.prompts import CURRENT_RCA_PROMPT
+from app.ai.evaluation.scenarios import EvaluationScenario, GroundTruth, load_scenarios
+from app.ai.prompts import current_rca_prompt
 from app.ai.providers import create_provider
 from app.ai.providers.base import LLMError, LLMProvider
 from app.ai.rca_schema import RCA_SCHEMA_VERSION, RcaReport
 from app.core.config import get_settings
 from app.db.session import get_engine
 from app.evidence.ids import (
+    DocumentChunkEvidence,
     GroupEvidence,
+    IncidentEvidence,
     InvalidEvidenceId,
     LogEvidence,
     find_evidence_ids,
     log_evidence_id,
     parse_evidence_id,
 )
+from app.evidence.knowledge_context import RetrievedItem
 from app.jobs.runner import run_job
 from app.jobs.types import investigation as investigation_job
+from app.models.document import DocumentCategory
 from app.models.job import JobStatus
 from app.models.llm_call import LlmCall
 from app.models.root_cause import RootCause, RootCauseStatus
@@ -75,11 +86,57 @@ from app.services.llm_service import CallContext, LlmService
 from app.services.log_file_service import LogFileService
 
 JUDGE_PURPOSE = "eval_judge"
+LEAK = "contains this scenario's planted answer (evaluation leakage guard)"
+NOT_IN_CORPUS = "not part of the evaluation corpus"
 
 
 def make_judge_provider() -> LLMProvider:
     """The judge uses the configured provider (tests replace this function)."""
     return create_provider(get_settings())
+
+
+# --- leakage ------------------------------------------------------------------------
+
+
+def leakage_guard(truth: GroundTruth, corpus: Corpus):
+    """What a scenario's investigation may not see: it decides per retrieved item.
+
+    The scenarios replay the sample incidents' stories, and the sample data
+    holds their confirmed causes and resolutions. Without a guard, rca_v2
+    could copy the answer from a past incident instead of finding it in the
+    logs, and the scores would mean nothing. Left out:
+
+    - a past incident whose indexed profile (with its confirmed root cause
+      and validated resolution) matches the scenario's `match_terms` rubric,
+      the same rule that scores a suspected cause as a hit;
+    - a passage of a past **RCA report** that matches the rubric, or any
+      passage of the RCA report of an incident left out above (its INC- code
+      in the title);
+    - anything not in the evaluation corpus (never happens: only the corpus
+      is indexed; a safety net).
+
+    SOPs and guides stay: they describe procedures, not this incident's
+    answer, which is the knowledge a real team would have.
+    """
+    leaking_refs = {ref for ref, profile in corpus.incidents.values() if truth.matches(profile)}
+
+    def guard(item: RetrievedItem) -> str | None:
+        if item.kind == "incident":
+            if item.incident_id not in corpus.incidents:
+                return NOT_IN_CORPUS
+            if item.external_ref in leaking_refs or truth.matches(item.text):
+                return LEAK
+            return None
+        if item.document_id not in corpus.documents:
+            return NOT_IN_CORPUS
+        title, category = corpus.documents[item.document_id]
+        if category == DocumentCategory.RCA and (
+            truth.matches(item.text) or any(ref in title for ref in leaking_refs)
+        ):
+            return LEAK
+        return None
+
+    return guard
 
 
 # --- one scenario -------------------------------------------------------------------
@@ -95,8 +152,10 @@ class ScenarioRun:
         upload_dir: Path,
         prompt_version: str,
         judge_provider: LLMProvider | None,
+        corpus: Corpus | None = None,
     ) -> None:
         self.session = session
+        self.corpus = corpus
         self.scenario = scenario
         self.truth = scenario.ground_truth
         self.upload_dir = upload_dir
@@ -118,8 +177,15 @@ class ScenarioRun:
         file_ids = self._upload_logs(incident_id)
 
         started = time.perf_counter()
-        investigation = InvestigationService(self.session).start(incident_id, self.prompt_version)
-        self._run_queued_jobs(incident_id)
+        guard = leakage_guard(self.truth, self.corpus) if self.corpus else None
+        investigation_job.retrieval_guard = guard
+        try:
+            investigation = InvestigationService(self.session).start(
+                incident_id, self.prompt_version
+            )
+            self._run_queued_jobs(incident_id)
+        finally:
+            investigation_job.retrieval_guard = None
         self.session.refresh(investigation)
         result.latency_ms = round((time.perf_counter() - started) * 1000)
         self._add_llm_usage(result, investigation.id)
@@ -142,7 +208,9 @@ class ScenarioRun:
         cited = RcaReport.model_validate(content).cited_evidence_ids()
         result.citation_score = report.citation_score
         result.citations_total = len(cited)
-        self._key_evidence(result, incident_id, file_ids, cited)
+        retrieval = investigation.retrieval or {}
+        self._key_evidence(result, incident_id, file_ids, cited, retrieval.get("used_chars", 0))
+        self._knowledge(result, retrieval, report.citation_check or {})
 
         saved = self.session.scalars(
             select(RootCause.status).where(RootCause.investigation_id == investigation.id)
@@ -213,10 +281,19 @@ class ScenarioRun:
             )
 
     def _key_evidence(
-        self, result: ScenarioResult, incident_id: int, file_ids: dict[str, int], cited: list[str]
+        self,
+        result: ScenarioResult,
+        incident_id: int,
+        file_ids: dict[str, int],
+        cited: list[str],
+        knowledge_chars: int = 0,
     ) -> None:
-        """Count key lines cited (directly or via their group) and present in the pack."""
-        pack = find_evidence_ids(EvidenceService(self.session).summary(incident_id).text)
+        """Count key lines cited (directly or via their group) and present in the pack.
+
+        The log part of the pack is rebuilt with the size it had: the limit minus
+        what the retrieved knowledge took (OPS-42)."""
+        budget = get_settings().evidence_summary_max_chars - knowledge_chars
+        pack = find_evidence_ids(EvidenceService(self.session, budget).summary(incident_id).text)
         cited_ids, cited_groups = set(cited), self._groups_of(cited)
         pack_ids, pack_groups = set(pack), self._groups_of(pack)
         for key in self.scenario.key_lines:
@@ -226,6 +303,36 @@ class ScenarioRun:
                 result.key_evidence_cited += 1
             if evidence_id in pack_ids or (group is not None and group in pack_groups):
                 result.key_evidence_available += 1
+
+    @staticmethod
+    def _knowledge(
+        result: ScenarioResult, retrieval: dict[str, Any], citation_check: dict[str, Any]
+    ) -> None:
+        """What the retrieval steps put in the pack, what the report cited, what the guard
+        left out (OPS-42)."""
+        valid = {i for item in citation_check.get("items", []) for i in item["valid_ids"]}
+        items = {
+            item["evidence_id"]: item
+            for key in ("knowledge_search", "similar_incidents")
+            for item in (retrieval.get(key) or {}).get("items", [])
+        }
+        result.knowledge = [
+            {
+                "evidence_id": evidence_id,
+                "title": items[evidence_id]["title"] if evidence_id in items else "",
+                "score": items[evidence_id]["score"] if evidence_id in items else None,
+                "cited": evidence_id in valid,
+            }
+            for evidence_id in retrieval.get("in_pack", [])
+        ]
+        result.knowledge_excluded = [
+            excluded
+            for key in ("knowledge_search", "similar_incidents")
+            for excluded in (retrieval.get(key) or {}).get("excluded", [])
+        ]
+        result.knowledge_cited = sum(
+            1 for i in valid if isinstance(_parse(i), DocumentChunkEvidence | IncidentEvidence)
+        )
 
     def _groups_of(self, evidence_ids: list[str]) -> set[str]:
         """The group fingerprints that a list of evidence IDs points at."""
@@ -268,6 +375,13 @@ class ScenarioRun:
         )
 
 
+def _parse(evidence_id: str):
+    try:
+        return parse_evidence_id(evidence_id)
+    except InvalidEvidenceId:
+        return None
+
+
 # --- the whole run --------------------------------------------------------------------
 
 
@@ -281,11 +395,15 @@ def run_scenarios(
     """Run and score every scenario in `session`. Returns the run (without comparison)."""
     judge_provider = make_judge_provider() if use_judge else None
     results, decisions, meta = [], [], {}
+    uses_knowledge = getattr(investigation_job.PROMPTS[prompt_version], "USES_KNOWLEDGE", False)
     with tempfile.TemporaryDirectory(prefix="opspilot-eval-") as upload_dir:
+        corpus = (
+            build_corpus(session, get_settings(), Path(upload_dir), log) if uses_knowledge else None
+        )
         for number, scenario in enumerate(scenarios, start=1):
             log(f"[{number}/{len(scenarios)}] {scenario.name} …")
             runner = ScenarioRun(
-                session, scenario, Path(upload_dir), prompt_version, judge_provider
+                session, scenario, Path(upload_dir), prompt_version, judge_provider, corpus
             )
             try:
                 result = runner.run()
@@ -314,6 +432,16 @@ def run_scenarios(
         "model": meta.get("model", configured.model),
         "schema_version": RCA_SCHEMA_VERSION,
         "judge": use_judge,
+        "knowledge_corpus": (
+            {
+                "embedding": "mock",
+                "incidents": len(corpus.incidents),
+                "documents": len(corpus.documents),
+                "chunks": corpus.chunks,
+            }
+            if corpus
+            else None
+        ),
         "metrics": scorecard(results),
         "scenarios": [result_to_dict(result) for result in results],
         "judge_decisions": [vars(decision) for decision in decisions],
@@ -353,7 +481,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--prompt-version",
         choices=sorted(investigation_job.PROMPTS),
-        default=CURRENT_RCA_PROMPT.VERSION,
+        default=current_rca_prompt().VERSION,
         help="RCA prompt to evaluate (default: the current one)",
     )
     parser.add_argument(

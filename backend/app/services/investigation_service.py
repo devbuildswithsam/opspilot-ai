@@ -10,7 +10,7 @@ starting a second one meanwhile is answered with 409.
 
 from sqlalchemy.orm import Session
 
-from app.ai.prompts import CURRENT_RCA_PROMPT
+from app.ai.prompts import current_rca_prompt
 from app.core.errors import NotFoundError, RequestRejected
 from app.jobs.types import investigation as investigation_job
 from app.models.investigation import Investigation
@@ -30,9 +30,9 @@ class InvestigationService:
         self.audit = audit or AuditService(session)
 
     def start(self, incident_id: int, prompt_version: str | None = None) -> Investigation:
-        """Queue an investigation. `prompt_version` (default: the current prompt) is
-        only chosen by the evaluation runner; the API always uses the current one."""
-        version = prompt_version or CURRENT_RCA_PROMPT.VERSION
+        """Queue an investigation. `prompt_version` (default: RCA_PROMPT_VERSION) is
+        only chosen by the evaluation runner; the API always uses the setting."""
+        version = prompt_version or current_rca_prompt().VERSION
         if version not in investigation_job.PROMPTS:
             raise RequestRejected(422, f"Unknown prompt version {version!r}.")
         self._require_incident(incident_id)

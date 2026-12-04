@@ -16,6 +16,8 @@ import type {
   JobStep,
   PendingAction,
   RcaReportRecord,
+  Retrieval,
+  RetrievedItem,
   RootCause,
 } from '../../types/investigation'
 import type { ErrorGroup } from '../../types/logs'
@@ -134,6 +136,7 @@ function makeInvestigation(overrides: Partial<Investigation> = {}): Investigatio
     evidence_hash: 'f'.repeat(64),
     evidence_chars: 1200,
     evidence_truncated: false,
+    retrieval: null,
     job_id: 11,
     status: 'succeeded',
     error: null,
@@ -168,6 +171,85 @@ function makeAction(overrides: Partial<PendingAction> = {}): PendingAction {
     error: null,
     ...overrides,
   }
+}
+
+const SOP_PASSAGE: RetrievedItem = {
+  evidence_id: 'EV-DOC-4#c1',
+  kind: 'document',
+  title: 'SOP-PAY-07: Payment gateway database connection pool exhaustion',
+  where: 'Diagnosis',
+  text: 'Check the pool metrics: active connections at the maximum means the pool is exhausted.',
+  score: 0.34,
+  document_id: 4,
+  chunk_index: 1,
+  incident_id: null,
+  external_ref: null,
+  has_resolution: false,
+}
+
+const PAST_INCIDENT: RetrievedItem = {
+  evidence_id: 'EV-INC-10011',
+  kind: 'incident',
+  title: 'INC-10011: Payment gateway timeouts during evening peak',
+  where: '',
+  text: 'Confirmed root cause: pool too small',
+  score: 0.5,
+  document_id: null,
+  chunk_index: null,
+  incident_id: 9,
+  external_ref: 'INC-10011',
+  has_resolution: true,
+}
+
+const RETRIEVAL: Retrieval = {
+  knowledge_search: {
+    status: 'ok',
+    message: 'Found 1 passage(s).',
+    query: 'Payment gateway timeouts',
+    items: [SOP_PASSAGE],
+    excluded: [],
+  },
+  similar_incidents: {
+    status: 'ok',
+    message: 'Found 1 similar incident(s).',
+    query: null,
+    items: [PAST_INCIDENT],
+    excluded: [],
+  },
+  budget_chars: 3600,
+  used_chars: 900,
+  in_pack: ['EV-DOC-4#c1', 'EV-INC-10011'],
+  left_out: [],
+}
+
+/** A report (prompt rca_v2) citing the SOP passage and the past incident. */
+function makeKnowledgeInvestigation(retrieval: Retrieval = RETRIEVAL): Investigation {
+  return makeInvestigation({
+    prompt_version: 'rca_v2',
+    retrieval,
+    report: {
+      ...REPORT,
+      prompt_version: 'rca_v2',
+      content: {
+        ...REPORT.content,
+        recommended_checks: [
+          {
+            action: 'Follow the pool exhaustion SOP.',
+            reason: null,
+            evidence_ids: ['EV-DOC-4#c1', 'EV-INC-10011'],
+          },
+        ],
+      },
+      citation_check: {
+        ...REPORT.citation_check!,
+        items: REPORT.citation_check!.items.map((item) =>
+          item.section === 'recommended_checks'
+            ? { ...item, valid_ids: ['EV-DOC-4#c1', 'EV-INC-10011'] }
+            : item,
+        ),
+      },
+    },
+  })
 }
 
 const GROUP = {
@@ -310,6 +392,67 @@ describe('Investigations tab', () => {
     expect(within(report).getByText("(doesn't exist)")).toBeInTheDocument()
     expect(within(report).getAllByText('Unsupported')).toHaveLength(1)
     expect(within(report).getByText('Suspected')).toBeInTheDocument()
+  })
+
+  it('opens the cited SOP passage and links the cited past incident', async () => {
+    mockInvestigationBackend({ investigations: () => [makeKnowledgeInvestigation()] })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const report = await screen.findByRole('article', { name: 'RCA report' })
+    const checks = within(report)
+      .getByText('Follow the pool exhaustion SOP.')
+      .closest('li') as HTMLElement
+    // EV-INC opens the past incident's page.
+    expect(within(checks).getByRole('link', { name: 'INC-10011' })).toHaveAttribute(
+      'href',
+      '/incidents/9',
+    )
+    // EV-DOC opens the passage the model was shown.
+    await userEvent.click(within(checks).getByRole('button', { name: /SOP-PAY-07.*Diagnosis/ }))
+    const panel = screen.getByRole('dialog', { name: 'Passage EV-DOC-4#c1' })
+    expect(within(panel).getByText(/active connections at the maximum/)).toBeInTheDocument()
+    expect(within(panel).getByText(/document 4, chunk 1/)).toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    // The "similar incidents and knowledge" section lists both.
+    const used = within(report).getByRole('region', { name: 'Similar incidents and knowledge' })
+    expect(
+      within(used).getByRole('link', { name: /INC-10011: Payment gateway timeouts/ }),
+    ).toHaveAttribute('href', '/incidents/9')
+    expect(within(used).getByText(/has a validated resolution/)).toBeInTheDocument()
+    await userEvent.click(within(used).getByRole('button', { name: /SOP-PAY-07/ }))
+    expect(screen.getByRole('dialog', { name: 'Passage EV-DOC-4#c1' })).toBeInTheDocument()
+  })
+
+  it('says when the knowledge search found nothing or was skipped', async () => {
+    const empty: Retrieval = {
+      ...RETRIEVAL,
+      knowledge_search: {
+        status: 'skipped',
+        message: 'Skipped: the knowledge search failed (embedder down).',
+        query: null,
+        items: [],
+        excluded: [],
+      },
+      similar_incidents: {
+        status: 'none_found',
+        message: 'None found: no other incident is similar enough.',
+        query: null,
+        items: [],
+        excluded: [],
+      },
+      in_pack: [],
+    }
+    mockInvestigationBackend({ investigations: () => [makeKnowledgeInvestigation(empty)] })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const used = await screen.findByRole('region', { name: 'Similar incidents and knowledge' })
+    expect(within(used).getByText(/Skipped: the knowledge search failed/)).toBeInTheDocument()
+    expect(within(used).getByText(/None found: no other incident/)).toBeInTheDocument()
+    // Citations of items the model wasn't shown stay plain text.
+    const report = screen.getByRole('article', { name: 'RCA report' })
+    expect(within(report).getByText('EV-INC-10011')).toBeInTheDocument()
   })
 
   it('confirms a cause only with a note', async () => {

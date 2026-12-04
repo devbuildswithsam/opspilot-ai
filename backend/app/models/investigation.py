@@ -43,6 +43,10 @@ class Investigation(Base):
     evidence_hash: Mapped[str | None] = mapped_column(String(64))  # SHA-256, hex
     evidence_chars: Mapped[int | None] = mapped_column(Integer)
     evidence_truncated: Mapped[bool | None] = mapped_column(Boolean)
+    # OPS-42: what the knowledge search and the similar-incident search found,
+    # and the passages and past incidents the model was shown (redacted).
+    # None for rca_v1 investigations and those made before OPS-42.
+    retrieval: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     job: Mapped[Job | None] = relationship(lazy="joined")
     report: Mapped["RcaReportRecord | None"] = relationship(

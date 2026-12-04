@@ -337,6 +337,12 @@ migration runs `CREATE EXTENSION IF NOT EXISTS vector`.
   spec's example (`EV-INC-10011` for INC-10011). `GET /api/evidence/EV-INC-…`
   answers `kind: "incident"` with the `incident_id`.
 
+### 10. Inside investigations (added in OPS-42)
+
+Investigations use both searches through two job steps, with their own
+relevance rules (no keyword check for passages, stricter floors) and a share
+of the evidence size limit. See [ADR 0013](0013-knowledge-in-investigations.md).
+
 ## Settings (added in OPS-37)
 
 | Setting                        | Default   | Meaning                                                      |

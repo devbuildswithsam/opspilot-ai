@@ -46,6 +46,15 @@ def run_job(session: Session, job: Job) -> Job:
         job_type = get_job_type(job.type)
     except UnknownJobType as error:
         return _fail_job(session, job, str(error))
+    if [row.name for row in job.steps] != [step.name for step in job_type.steps]:
+        # Created before the job type's steps changed (e.g. OPS-42 added two to
+        # "investigation"): it can't continue where it stopped.
+        return _fail_job(
+            session,
+            job,
+            f"This {job.type} job was created with an older list of steps and can't be "
+            "resumed. Start a new one instead.",
+        )
 
     if job.status != JobStatus.RUNNING:  # inline runs skip claim_next_job
         job.status = JobStatus.RUNNING

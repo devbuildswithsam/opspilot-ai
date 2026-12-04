@@ -222,6 +222,36 @@ class Settings(BaseSettings):
     # Turn off to index only with `python -m app.scripts.embed_incidents`.
     similar_incidents_auto_embed: bool = True
 
+    # --- Knowledge inside investigations (OPS-42, ADR 0013) -------------------
+    # The RCA prompt new investigations use. rca_v2 (the default) also gets the
+    # knowledge base passages and similar past incidents found for the
+    # incident; rca_v1 sees only the log evidence. Kept selectable so the
+    # evaluation can compare the two.
+    rca_prompt_version: Literal["rca_v1", "rca_v2"] = "rca_v2"
+    # The largest share of EVIDENCE_SUMMARY_MAX_CHARS that retrieved passages
+    # and incidents may take. The log evidence keeps the rest (and any part of
+    # this share retrieval doesn't use). 0 turns retrieval off.
+    investigation_retrieval_share: float = Field(default=0.3, ge=0, le=0.5)
+    # At most this many knowledge base passages and similar incidents per
+    # investigation (fewer if they don't fit the share above).
+    investigation_rag_top_k: int = Field(default=3, ge=1, le=20)
+    investigation_similar_top_k: int = Field(default=3, ge=1, le=20)
+    # The lowest cosine score a passage needs to go into an investigation's
+    # evidence. No keyword-coverage check here (unlike RAG_MIN_KEYWORD_COVERAGE
+    # for questions): the search text is built from the incident and its error
+    # templates, so it is long and no passage contains most of its words.
+    # Measured with the mock embedder on the 16 evaluation scenarios: relevant
+    # SOP passages scored 0.17 to 0.35, unrelated ones up to 0.15. With a real
+    # model start near 0.5.
+    investigation_rag_min_score: float = Field(default=0.15, ge=-1, le=1)
+    # The lowest similarity (before the resolution boost) a past incident needs
+    # to go into an investigation's evidence. Stricter than
+    # SIMILAR_INCIDENTS_MIN_SCORE (a list an engineer browses): a weak match
+    # in the model's evidence is noise. Measured with the mock: related
+    # incidents 0.17 to 0.62, unrelated ones up to 0.16. With a real model
+    # start near 0.6.
+    investigation_similar_min_score: float = Field(default=0.16, ge=-1, le=1)
+
     @model_validator(mode="after")
     def _check_embedding_settings(self) -> Self:
         if self.embedding_provider == "openai_compatible" and not (

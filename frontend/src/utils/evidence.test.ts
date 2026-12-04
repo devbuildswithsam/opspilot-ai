@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { evidenceUrl, parseLogEvidenceId } from './evidence'
+import {
+  evidenceUrl,
+  isDocumentEvidenceId,
+  isIncidentEvidenceId,
+  parseLogEvidenceId,
+} from './evidence'
 
 describe('parseLogEvidenceId', () => {
   it('reads the file and line of a log evidence ID', () => {
@@ -27,5 +32,17 @@ describe('parseLogEvidenceId', () => {
 describe('evidenceUrl', () => {
   it('opens the logs tab at the line', () => {
     expect(evidenceUrl(7, 'EV-LOG-12:47')).toBe('/incidents/7?tab=logs&ev=EV-LOG-12%3A47')
+  })
+})
+
+describe('knowledge evidence IDs (OPS-42)', () => {
+  it('recognises passages and past incidents', () => {
+    expect(isDocumentEvidenceId('EV-DOC-3#c0')).toBe(true)
+    expect(isDocumentEvidenceId('EV-DOC-3#c12')).toBe(true)
+    expect(isDocumentEvidenceId('EV-DOC-03#c1')).toBe(false)
+    expect(isDocumentEvidenceId('EV-DOC-3')).toBe(false)
+    expect(isIncidentEvidenceId('EV-INC-10011')).toBe(true)
+    expect(isIncidentEvidenceId('EV-INC-0')).toBe(false)
+    expect(isIncidentEvidenceId('EV-LOG-1:2')).toBe(false)
   })
 })

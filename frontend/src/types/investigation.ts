@@ -108,6 +108,40 @@ export interface RootCause {
   created_at: string
 }
 
+/** A knowledge base passage or past incident an investigation found (OPS-42).
+ * `text` is the redacted text the model was shown. */
+export interface RetrievedItem {
+  evidence_id: string
+  kind: 'document' | 'incident'
+  title: string
+  where: string
+  text: string
+  score: number
+  document_id: number | null
+  chunk_index: number | null
+  incident_id: number | null
+  external_ref: string | null
+  has_resolution: boolean
+}
+
+export interface RetrievalStep {
+  status: 'ok' | 'none_found' | 'skipped'
+  message: string
+  query: string | null
+  items: RetrievedItem[]
+  excluded: { evidence_id: string; reason: string }[]
+}
+
+/** What "search knowledge" and "find similar incidents" found; `in_pack` went to the model. */
+export interface Retrieval {
+  knowledge_search: RetrievalStep | null
+  similar_incidents: RetrievalStep | null
+  budget_chars: number
+  used_chars: number
+  in_pack: string[]
+  left_out: string[]
+}
+
 export interface Investigation {
   id: number
   incident_id: number
@@ -119,6 +153,8 @@ export interface Investigation {
   evidence_hash: string | null
   evidence_chars: number | null
   evidence_truncated: boolean | null
+  /** OPS-42; null for rca_v1 investigations and older ones. */
+  retrieval: Retrieval | null
   job_id: number | null
   status: JobStatus | null
   error: string | null

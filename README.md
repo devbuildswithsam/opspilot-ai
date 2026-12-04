@@ -363,13 +363,24 @@ Prompts and answers aren't stored there. Rate limits (429), server errors and ti
 ### Investigations (AI root cause analysis)
 
 An **investigation** runs the AI analysis of one incident as a background job
-with five steps:
+with seven steps:
 
 1. **collect**: the incident and its parsed log files
-2. **preprocess**: the redacted evidence summary and its SHA-256 hash
-3. **analyse**: one LLM call with the versioned prompt (`app/ai/prompts/rca_v1.py`)
-4. **validate**: the answer must be a valid RCA report (`app/ai/rca_schema.py`). If it isn't, the model gets **one** repair attempt, with its own answer and the list of problems.
-5. **report**: save the report
+2. **search_knowledge** (OPS-42): knowledge base passages for the incident (SOPs, runbooks, past RCA reports)
+3. **similar_incidents** (OPS-42): similar past incidents, with their confirmed cause and validated resolution
+4. **preprocess**: the evidence pack (the redacted log evidence summary plus the passages and incidents found) and its SHA-256 hash
+5. **analyse**: one LLM call with the versioned prompt (`RCA_PROMPT_VERSION`, default `rca_v2`; `rca_v1` = logs only)
+6. **validate**: the answer must be a valid RCA report (`app/ai/rca_schema.py`). If it isn't, the model gets **one** repair attempt, with its own answer and the list of problems.
+7. **report**: save the report
+
+**Knowledge in investigations (OPS-42, [ADR 0013](docs/decisions/0013-knowledge-in-investigations.md)):**
+
+- The search text is built from the incident (title, system, description) and its top 5 error templates.
+- Passages need a score of at least `INVESTIGATION_RAG_MIN_SCORE` (no keyword-coverage check: the search text is long); at most `INVESTIGATION_RAG_TOP_K`. Past incidents need a similarity of at least `INVESTIGATION_SIMILAR_MIN_SCORE`; at most `INVESTIGATION_SIMILAR_TOP_K`.
+- **Size budget:** retrieved items get at most `INVESTIGATION_RETRIEVAL_SHARE` (default 30%) of `EVIDENCE_SUMMARY_MAX_CHARS`, whole items only; the log evidence keeps the rest.
+- They reach the model in a separate `<knowledge>` block, one fenced `<reference>` block each, as untrusted reference data. Reports cite them as `EV-DOC-…` and `EV-INC-…`; only items that were in the pack count as valid citations.
+- **Never fatal:** an empty knowledge base, the embedder down or a re-index in progress makes the step say "None found" or "Skipped", and the report is written from the logs alone.
+- `GET /api/investigations/{id}` returns `retrieval`: what each step found, what went into the pack (`in_pack`) and the redacted text the model was shown.
 
 | Endpoint | What it does |
 |---|---|
@@ -383,7 +394,7 @@ with five steps:
   - A timeline item, finding or suspected cause without a valid citation is marked **unsupported**. It is kept and shown with a warning, not hidden. Recommended checks may go without citations.
   - The report stores `citation_score` (valid citations ÷ all citations; `null` if nothing was cited) and `citation_check` (the result per item). The validate step's message sums it up, e.g. "5 of 6 citations valid; 1 of 4 claims unsupported."
 - **Safety:**
-  - The model only ever sees the redacted summary.
+  - The model only ever sees redacted text (the summary, and passages and incidents that were redacted when indexed).
   - The evidence sits inside `<evidence>` tags. The prompt tells the model it's data, not instructions, and any `<evidence>` tags inside the logs are removed so they can't close the block early.
   - The AI can only produce causes with status `suspected`.
 - **Try it:** with the API and worker running, `POST /api/incidents/1/investigations`. Then poll `GET /api/investigations/<id>`. With `LLM_PROVIDER=mock` the report is a clearly labelled placeholder.
@@ -445,8 +456,8 @@ draft ──► approved ──► executed
 
 **In the browser** (incident → **Investigations** tab):
 
-1. Press **Investigate** and watch the five steps progress.
-2. Read the report. Every citation links to the log line, error group or marker. Claims without valid evidence are marked **Unsupported**.
+1. Press **Investigate** and watch the seven steps progress.
+2. Read the report. Every citation links to the log line, error group or marker. A knowledge base citation opens the passage the model was shown; a past incident's citation opens that incident. **Similar incidents and knowledge** lists both. Claims without valid evidence are marked **Unsupported**.
 3. Move a suspected cause to *Under investigation*, *Confirmed* or *Rejected*. Confirming or rejecting asks for a note.
 4. Press **Draft a work note and a defect**. Then edit, **Approve** and **Send** (the mock executor), or **Reject**.
 5. Everything appears in the incident's History on the Overview tab.
@@ -489,19 +500,22 @@ uv run python -m app.ai.evaluation.run --judge   # also ask the LLM to review ru
 
 Nothing is left in the database. Each run is compared with the previous one: setting changes (e.g. the prompt version), metric deltas and flipped scenarios.
 
-**Latest scores** (run `20261203-203011`, prompt `rca_v1`, **offline mock provider**, 16 scenarios):
+**Latest scores** (runs `20261204-141325` with `rca_v1` and `20261204-141349` with `rca_v2`, **offline mock provider**, 16 scenarios):
 
-| Metric | Score |
-|---|---|
-| Root cause hit, top-1 / top-3 | 0% / 0% |
-| Citation validity | 100% |
-| Key evidence recall | 21% |
-| Key evidence in the evidence pack | 71% |
-| No hypothesis labelled confirmed | 100% |
-| Insufficient-evidence handling | 0% |
-| Latency (mean) | 272 ms |
+| Metric | rca_v1 | rca_v2 |
+|---|---|---|
+| Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% |
+| Citation validity | 100% | 100% |
+| Key evidence recall | 21% | 21% |
+| Key evidence in the evidence pack | 71% | 71% |
+| No hypothesis labelled confirmed | 100% | 100% |
+| Insufficient-evidence handling | 0% | 0% |
+| Reports citing knowledge (EV-DOC / EV-INC) | 0% | 31% |
+| Latency (mean) | 529 ms | 608 ms |
 
 The mock doesn't analyse anything (it cites the first IDs it sees), so these are the floor: they show that the measuring works. Real-model scores come once an LLM provider is configured. One finding already: 29% of the key evidence lines never reach the evidence pack the model sees. These are mostly INFO-level change lines such as a new version starting.
+
+For `rca_v2` the runner builds its own knowledge index from the sample data (mock embedder) and leaves out any past incident or past RCA report that holds a scenario's planted answer, so the comparison isn't leaked. Details and the full comparison: [docs/evaluation.md](docs/evaluation.md#knowledge-in-investigations-rca_v1-vs-rca_v2-ops-42).
 
 ### Knowledge base (RAG, P4 in progress)
 

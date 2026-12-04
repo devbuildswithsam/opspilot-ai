@@ -915,6 +915,54 @@ code {
   color: #b42318;
 }
 
+/* Buttons that look like links: open a knowledge base passage (OPS-42). */
+.link-button,
+.citation--reference {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.citation--reference {
+  font-family: inherit;
+}
+
+.knowledge-used h4 {
+  margin: 0.75rem 0 0.25rem;
+}
+
+/* The passage behind an EV-DOC citation, floating over the report. */
+.reference-panel {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 20;
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: 70vh;
+  overflow: auto;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+}
+
+.reference-panel__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.reference-panel__head p {
+  margin: 0.25rem 0 0;
+}
+
+.reference-panel__text {
+  white-space: pre-wrap;
+  font-size: 0.9em;
+}
+
 .warning {
   color: #93370d;
 }

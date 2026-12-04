@@ -43,6 +43,7 @@ const INVESTIGATION: Investigation = {
   evidence_hash: 'f'.repeat(64),
   evidence_chars: 100,
   evidence_truncated: false,
+  retrieval: null,
   job_id: 11,
   status: 'succeeded',
   error: null,

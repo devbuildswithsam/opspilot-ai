@@ -9,7 +9,7 @@ import json
 import pytest
 from sqlalchemy import select
 
-from app.ai.prompts import rca_v1
+from app.ai.prompts import rca_v1, rca_v2
 from app.ai.providers import MockProvider
 from app.ai.providers.base import StructuredRequest
 from app.ai.providers.mock import MOCK_MODEL, mock_rca_answer
@@ -107,19 +107,21 @@ def test_investigation_saves_a_schema_valid_report(api, db_session):  # noqa: F8
     assert body["status"] == "succeeded", body["error"]
     assert [s["name"] for s in body["steps"]] == [
         "collect",
+        "search_knowledge",
+        "similar_incidents",
         "preprocess",
         "analyse",
         "validate",
         "report",
     ]
     assert all(s["status"] == "succeeded" for s in body["steps"])
-    assert body["prompt_version"] == rca_v1.VERSION
+    assert body["prompt_version"] == rca_v2.VERSION  # the default (OPS-42)
     assert (body["provider"], body["model"]) == ("mock", MOCK_MODEL)
     assert body["evidence_chars"] > 0 and len(body["evidence_hash"]) == 64
 
     report = body["report"]
     assert report["schema_version"] == RCA_SCHEMA_VERSION
-    assert report["prompt_version"] == rca_v1.VERSION
+    assert report["prompt_version"] == rca_v2.VERSION
     assert report["model"] == MOCK_MODEL
     assert report["repaired"] is False
     assert report["evidence_hash"] == body["evidence_hash"]
@@ -148,7 +150,7 @@ def test_llm_calls_are_linked_to_the_investigation(api, db_session):  # noqa: F8
     body = start(api, incident_with_logs(api)).json()
 
     calls = db_session.scalars(select(LlmCall)).all()
-    assert [(c.purpose, c.prompt_version) for c in calls] == [("rca", rca_v1.VERSION)]
+    assert [(c.purpose, c.prompt_version) for c in calls] == [("rca", rca_v2.VERSION)]
     assert calls[0].investigation_id == body["id"]
     assert calls[0].job_id == body["job_id"]
 
@@ -210,7 +212,7 @@ def test_starting_is_audited(api, db_session):  # noqa: F811
         select(AuditEvent).where(AuditEvent.action == "investigation.started")
     ).one()
     assert event.entity_id == str(body["id"])
-    assert event.after["prompt_version"] == rca_v1.VERSION
+    assert event.after["prompt_version"] == rca_v2.VERSION
 
 
 # --- the API --------------------------------------------------------------
