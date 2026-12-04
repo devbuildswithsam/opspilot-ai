@@ -19,6 +19,9 @@ data only** and makes it the active one:
 
 Nothing else is indexed in it, so the incidents the runner creates for the
 scenarios (and any incident or document of your own) can never be found.
+(The runner turns the automatic embedding of changed incidents off for the
+run, or each scenario incident would be added to this index: see
+`NO_AUTO_EMBED` in run.py.)
 The transaction is rolled back at the end, so all of this disappears again.
 """
 
@@ -55,11 +58,21 @@ class Corpus:
     incidents: dict[int, tuple[str, str]] = field(default_factory=dict)
     # document id -> (title, category)
     documents: dict[int, tuple[str, DocumentCategory]] = field(default_factory=dict)
+    # document id -> its file name in the sample manifest (the ground truth's name for it)
+    files: dict[int, str] = field(default_factory=dict)
     chunks: int = 0
 
 
-def corpus_settings(settings: Settings) -> Settings:
-    """The settings the corpus is built with: the mock embedder, own version."""
+def corpus_settings(settings: Settings, configured_embedder: bool = False) -> Settings:
+    """The settings the corpus is built with: the mock embedder, own version.
+
+    With `configured_embedder` (OPS-45: `--configured-embedder`) the embedder
+    from your settings is used instead (e.g. a real model through
+    EMBEDDING_PROVIDER=openai_compatible), still under its own model version
+    so it never collides with your own index."""
+    if configured_embedder:
+        version = f"{CORPUS_VERSION}+{settings.embedding_model_version or 'default'}"
+        return settings.model_copy(update={"embedding_model_version": version})
     return settings.model_copy(
         update={
             "embedding_provider": "mock",
@@ -71,10 +84,14 @@ def corpus_settings(settings: Settings) -> Settings:
 
 
 def build_corpus(
-    session: Session, settings: Settings, upload_dir: Path, log: Callable[[str], None] = print
+    session: Session,
+    settings: Settings,
+    upload_dir: Path,
+    log: Callable[[str], None] = print,
+    configured_embedder: bool = False,
 ) -> Corpus:
     """Build and activate the evaluation index in `session` (see the module docstring)."""
-    own = corpus_settings(settings)
+    own = corpus_settings(settings, configured_embedder)
     index = KnowledgeIndexService(session, own)
     config = index.current_config()
     for other in session.scalars(
@@ -93,7 +110,8 @@ def build_corpus(
     session.commit()  # releases the savepoint; the outer transaction is still rolled back
     log(
         f"Evaluation corpus: {len(corpus.incidents)} sample incidents, "
-        f"{len(corpus.documents)} sample documents ({corpus.chunks} chunks), mock embedder."
+        f"{len(corpus.documents)} sample documents ({corpus.chunks} chunks), "
+        f"{config.provider} embedder ({config.model})."
     )
     return corpus
 
@@ -144,6 +162,7 @@ def _documents(
         config, rows = index.chunk_document(document, pages)
         index.embed_document(document, config)
         corpus.documents[document.id] = (document.title, document.category)
+        corpus.files[document.id] = entry["file"]
         corpus.chunks += len(rows)
 
 

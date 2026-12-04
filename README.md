@@ -517,6 +517,16 @@ The mock doesn't analyse anything (it cites the first IDs it sees), so these are
 
 For `rca_v2` the runner builds its own knowledge index from the sample data (mock embedder) and leaves out any past incident or past RCA report that holds a scenario's planted answer, so the comparison isn't leaked. Details and the full comparison: [docs/evaluation.md](docs/evaluation.md#knowledge-in-investigations-rca_v1-vs-rca_v2-ops-42).
 
+**Retrieval metrics** (OPS-45): each scenario's ground truth also lists the sample documents (and sections) and past incidents a good search finds. `rca_v2` runs score the investigation's own searches with recall@3, recall@5, MRR, recall after the score floors and noise. Try other retrieval settings for one run without touching `.env`:
+
+```powershell
+uv run python -m app.ai.evaluation.run --chunk-size 800 --chunk-overlap 150
+uv run python -m app.ai.evaluation.run --embedding-dimension 768 --rag-min-score 0.10 --similar-min-score 0.20
+uv run python -m app.ai.evaluation.run --configured-embedder   # measure your EMBEDDING_* model instead of the mock
+```
+
+With the defaults (run `20261204-182245`, mock embedder): documents and similar incidents recall@3 100%, MRR 1.00; document **sections** recall@3 67%, MRR 0.83. The tried alternatives (smaller chunks, other mock dimensions, other floors) were not better, so the defaults stay and no re-embedding is needed. The comparison and the reasoning: [docs/evaluation.md](docs/evaluation.md#retrieval-metrics-recallk-and-mrr-ops-45) and [ADR 0011](docs/decisions/0011-rag-chunking-embeddings-and-pgvector.md) section 11. These numbers come from the lexical mock embedder; re-measure a real model with `--configured-embedder`.
+
 ### Knowledge base (RAG, P4 in progress)
 
 The design is in [ADR 0011](docs/decisions/0011-rag-chunking-embeddings-and-pgvector.md):

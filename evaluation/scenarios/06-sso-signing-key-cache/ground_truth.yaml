@@ -23,3 +23,10 @@ key_evidence:
 - file: backoffice-portal.log
   contains: not found in cached JWKS
   why: tokens signed with the new key are rejected
+
+# Retrieval ground truth (OPS-45): what the knowledge search and the similar-incident
+# search should find, judged by reading the sample documents and incidents.
+# INC-10013 is the same SSO key-cache failure. No sample document covers SSO.
+expected_documents: []
+expected_incidents:
+- INC-10013

@@ -46,7 +46,11 @@ from app.preprocessing.redaction import Redactor
 from app.repositories.error_group_repository import ErrorGroupRepository
 from app.repositories.incident_repository import IncidentRepository
 from app.services.knowledge_search_service import KnowledgeSearchService, SearchStatus
-from app.services.similar_incident_service import SimilarIncidentService, SimilarStatus
+from app.services.similar_incident_service import (
+    SimilarIncident,
+    SimilarIncidentService,
+    SimilarStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +99,42 @@ def _no_llm() -> LLMProvider:
     raise RuntimeError("An investigation's knowledge search never calls the LLM itself.")
 
 
+def incident_item(similar: SimilarIncident, redactor: Redactor) -> RetrievedItem:
+    """A similar past incident as a retrieved item: a short redacted text with its
+    title, system, confirmed root cause and validated resolution."""
+    other = similar.incident
+    title = f"{other.external_ref}: {redactor.redact(other.title).text}"
+    cause = similar.root_cause
+    lines = [
+        f"Title: {redactor.redact(other.title).text}",
+        f"System: {redactor.redact(other.affected_system).text} ({other.category.value})",
+        f"Similarity: {similar.similarity:.2f}",
+    ]
+    if cause is not None:
+        text = cause.title.strip().rstrip(".")
+        if cause.description and cause.description.strip():
+            text = f"{text}. {cause.description.strip()}"
+        lines.append(f"Confirmed root cause: {clip(redactor.redact(text).text, MAX_ROOT_CAUSE)}")
+    else:
+        lines.append("Confirmed root cause: none recorded")
+    if similar.resolution is not None:
+        resolution = clip(redactor.redact(similar.resolution.text).text, MAX_RESOLUTION)
+        lines.append(f"Validated resolution: {resolution}")
+    else:
+        lines.append("Validated resolution: none recorded")
+    return RetrievedItem(
+        evidence_id=similar.evidence_id,
+        kind="incident",
+        title=title,
+        where="",
+        text="\n".join(lines),
+        score=similar.score,
+        incident_id=other.id,
+        external_ref=other.external_ref,
+        has_resolution=similar.resolution is not None,
+    )
+
+
 class InvestigationKnowledgeService:
     def __init__(
         self,
@@ -115,15 +155,21 @@ class InvestigationKnowledgeService:
         except Exception as error:  # never fail the investigation for this
             return self._skipped("knowledge search", error)
 
-    def _search_knowledge(self, incident_id: int, guard: Guard | None) -> RetrievalResult:
+    def knowledge_query(self, incident_id: int) -> str:
+        """The search text for an incident: title, system, description and its top
+        error templates (unredacted; the search redacts it). The evaluation's
+        retrieval metrics (OPS-45) use the same text."""
         incident = self._incident(incident_id)
         groups = ErrorGroupRepository(self.session).list_for_incident(incident.id, 5)
-        query = retrieval_query(
+        return retrieval_query(
             incident.title,
             incident.affected_system,
             incident.description or "",
             [group.template for group in groups],
         )
+
+    def _search_knowledge(self, incident_id: int, guard: Guard | None) -> RetrievalResult:
+        query = self.knowledge_query(incident_id)
         search = KnowledgeSearchService(
             self.session, _no_llm, self.settings, embedder_for=self.embedder_for
         ).search(query, top_k=self.settings.investigation_rag_top_k)
@@ -191,39 +237,7 @@ class InvestigationKnowledgeService:
         for similar in outcome.results:
             if similar.similarity < floor:
                 continue
-            other = similar.incident
-            title = f"{other.external_ref}: {redactor.redact(other.title).text}"
-            cause = similar.root_cause
-            lines = [
-                f"Title: {redactor.redact(other.title).text}",
-                f"System: {redactor.redact(other.affected_system).text} ({other.category.value})",
-                f"Similarity: {similar.similarity:.2f}",
-            ]
-            if cause is not None:
-                text = cause.title.strip().rstrip(".")
-                if cause.description and cause.description.strip():
-                    text = f"{text}. {cause.description.strip()}"
-                lines.append(
-                    f"Confirmed root cause: {clip(redactor.redact(text).text, MAX_ROOT_CAUSE)}"
-                )
-            else:
-                lines.append("Confirmed root cause: none recorded")
-            if similar.resolution is not None:
-                resolution = clip(redactor.redact(similar.resolution.text).text, MAX_RESOLUTION)
-                lines.append(f"Validated resolution: {resolution}")
-            else:
-                lines.append("Validated resolution: none recorded")
-            item = RetrievedItem(
-                evidence_id=similar.evidence_id,
-                kind="incident",
-                title=title,
-                where="",
-                text="\n".join(lines),
-                score=similar.score,
-                incident_id=other.id,
-                external_ref=other.external_ref,
-                has_resolution=similar.resolution is not None,
-            )
+            item = incident_item(similar, redactor)
             self._keep(result, item, guard)
 
         if result.items:

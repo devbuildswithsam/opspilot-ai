@@ -25,3 +25,10 @@ key_evidence:
 - file: report-jobs.log
   contains: No space left on device
   why: 'report exports fail: disk full'
+
+# Retrieval ground truth (OPS-45): what the knowledge search and the similar-incident
+# search should find, judged by reading the sample documents and incidents.
+# INC-10001 is the same disk-full failure on rpt-db-02. No sample document covers disk space.
+expected_documents: []
+expected_incidents:
+- INC-10001

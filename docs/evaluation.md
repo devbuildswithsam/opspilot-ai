@@ -153,6 +153,7 @@ mock unless `LLM_PROVIDER` is set in `.env`. Then it scores the report.
 | Insufficient-evidence handling | Unclear scenarios only: no high-confidence cause, and every expected missing item is mentioned. |
 | Retrieved passages + incidents in the pack, mean | `rca_v2` (OPS-42): knowledge base passages and similar past incidents that went into the evidence pack, per scenario. Listed per scenario under *Retrieved knowledge*. |
 | Reports citing knowledge (EV-DOC / EV-INC) | `rca_v2`: share of reports with at least one valid `EV-DOC` or `EV-INC` citation. |
+| Retrieval: recall@3 / recall@5 / MRR / after the floors / noise | `rca_v2` (OPS-45): did the searches rank the expected documents, sections and past incidents high? See [Retrieval metrics](#retrieval-metrics-recallk-and-mrr-ops-45). |
 | Latency, tokens, cost | Wall time of the investigation, and the recorded LLM calls (judge calls not included). Cost is `n/a` when a model has no price in `LLM_PRICES`. |
 
 ### The LLM judge (`--judge`)
@@ -203,6 +204,13 @@ uv run python -m app.ai.evaluation.run --prompt-version rca_v2   # compared with
   scenario 10) also stay: they tell the model nothing it could copy. Every
   run's Markdown lists, per scenario, the items in the pack (✅ = cited) and
   what the guard left out.
+- **The scenarios' own incidents stay out of the index.** While the runner's
+  configuration is the active one, the automatic `embed_incident` jobs
+  would also write each new scenario incident into it (during a rebuild,
+  new content goes to the active index too, OPS-43). Then scenario 04's
+  incident showed up as a "similar incident" of scenario 05 and took one of
+  its 3 places. The runner turns `SIMILAR_INCIDENTS_AUTO_EMBED` off for the
+  run (found and fixed in OPS-45).
 - **Same log budget rules.** "Key evidence in the evidence pack" is measured
   on the log part of the pack as the model got it (the limit minus what the
   retrieved items used).
@@ -242,3 +250,145 @@ What this shows, and what it doesn't:
   `rca_v2` finds more causes than `rca_v1` needs both runs repeated with a
   real model (`LLM_PROVIDER=openai_compatible`; ideally a real embedding
   model too, with the floors raised).
+
+## Retrieval metrics: recall@k and MRR (OPS-45)
+
+The RCA metrics say whether a report is right. The retrieval metrics say
+whether the two retrieval steps of `rca_v2` put the **right reference
+material** in front of the model. They are measured in every `rca_v2` run
+and shown in the scorecard's *Retrieval* section (and saved in the run's
+JSON, per scenario: the expected items, the ranked lists and the scores).
+
+### The ground truth
+
+Each `ground_truth.yaml` lists what a good search finds, judged by reading
+the sample documents and incidents (not by looking at the results):
+
+```yaml
+expected_documents:                    # by the file name in sample_data/documents/manifest.json
+- file: sop-payment-gateway-db-pool.md
+  sections:                            # optional: headings (or "page 2" of a PDF)
+  - When to use this SOP
+  - Confirm the pool is full
+  - Mitigation
+expected_incidents:                    # sample incidents, by INC- code
+- INC-10011
+- INC-10025
+```
+
+- A **section** matches a passage when it is one whole heading of the
+  passage's heading path (a numbered heading "1. Confirm the pool is full"
+  also matches), or its page. Without `sections`, any passage of the
+  document counts.
+- Scenarios 12 to 16 expect nothing: no sample document or incident is
+  about their problem. They are left out of the averages (the scorecard says
+  how many scenarios were counted), but they still count for *noise* (see
+  below).
+- **The leakage guard applies to the expectations too.** An expected item
+  that the guard leaves out (because it holds the scenario's planted
+  answer: the twin incident, the INC-10006 RCA report for scenario 03) is
+  not counted as expected; the scorecard shows it struck out. Otherwise a
+  scenario would be punished for a guard that is doing its job. So, with
+  the sample data as it is, only **3 scenarios count** per level: 05, 07 and
+  11 for documents; 05, 10 and 11 for incidents. A test checks that every
+  file, heading and incident named in the ground truth exists.
+
+### How it's measured
+
+`app/ai/evaluation/retrieval.py` runs **the same searches the investigation
+runs**: the same query text (`InvestigationKnowledgeService.knowledge_query`:
+the incident's title, system, description and top error templates) and the
+same similar-incident search, on the evaluation corpus, with the leakage
+guard. It asks for 10 results and applies **no score floor**, then scores
+the ranked list:
+
+| Metric | What it means |
+|---|---|
+| recall@3, recall@5 | Share of the expected items found in the first 3 (5) results. |
+| MRR | Mean reciprocal rank: 1 / the rank of the first relevant result (1.00 = always first). |
+| Recall after the floors | Share of the expected items that actually reach the evidence pack: in the investigation's top_k (3) **and** above its score floor (`INVESTIGATION_RAG_MIN_SCORE`, `INVESTIGATION_SIMILAR_MIN_SCORE`). |
+| Irrelevant items in the pack, mean | Noise: results that get through the floors but aren't expected, per scenario, over **all** 16 scenarios. At document level: passages of a document that isn't expected (at section level a passage of an expected document's other section counts as noise too). |
+
+Three levels: **documents** (any passage of the expected document),
+**document sections** (a passage of an expected section) and **similar
+incidents**. The per-scenario table lists the ranks of the relevant results
+(`*` = reaches the pack).
+
+### Trying other settings
+
+The chunking, the mock embedder's dimension and the floors can be changed
+for one run, without touching `.env` (the flags act like the matching
+environment variables, for this process only):
+
+```powershell
+uv run python -m app.ai.evaluation.run --chunk-size 800 --chunk-overlap 150
+uv run python -m app.ai.evaluation.run --embedding-dimension 768
+uv run python -m app.ai.evaluation.run --rag-min-score 0.10 --similar-min-score 0.20
+uv run python -m app.ai.evaluation.run --configured-embedder   # your EMBEDDING_* model instead of the mock
+```
+
+The corpus is rebuilt inside the rolled-back transaction with those
+settings, so nothing in your database changes. The settings are saved with
+the run, and a change shows up in the comparison with the previous run.
+
+### Result (2026-12-04, mock embedder, offline mock LLM)
+
+Default settings: chunks of 1200 characters with 200 overlap, mock embedder
+at 384 dimensions, floors 0.15 (passages) and 0.16 (incidents), top 3 each.
+Saved runs: [`20261204-182204`](../evaluation/results/20261204-182204.md)
+(chunks 800/150), [`20261204-182223`](../evaluation/results/20261204-182223.md)
+(dimension 768) and [`20261204-182245`](../evaluation/results/20261204-182245.md)
+(the defaults, saved last so the next run is compared with it). The other
+rows were measured the same way with the flags shown above (not saved).
+
+| Settings | Chunks | Sections r@3 | Sections r@5 | Sections MRR | Sections after floors | Noise: documents | Noise: incidents |
+|---|---|---|---|---|---|---|---|
+| **Default** (1200/200, dim 384, floors 0.15 / 0.16) | 18 | 67% | 67% | 0.83 | 67% | 0.06 | 0.06 |
+| Chunks 2000/300 | 17 | 67% | 67% | 0.83 | 67% | 0.06 | 0.06 |
+| Chunks 800/150 | 22 | 67% | 67% | 0.83 | 67% | 0.13 | 0.06 |
+| Chunks 500/100 | 30 | 56% | 67% | 1.00 | 56% | 0.31 | 0.06 |
+| Mock embedder, dim 128 | 18 | 67% | 67% | 0.78 | 67% | 1.25 | 1.50 |
+| Mock embedder, dim 768 | 18 | 56% | 67% | 1.00 | 56% | 0.00 | 0.06 |
+| Passage floor 0.10 | 18 | 67% | 67% | 0.83 | 67% | 0.63 | 0.06 |
+| Passage floor 0.20 | 18 | 67% | 67% | 0.83 | **22%** | 0.00 | 0.06 |
+| Incident floor 0.12 | 18 | 67% | 67% | 0.83 | 67% | 0.06 | 0.63 |
+| Incident floor 0.20 | 18 | 67% | 67% | 0.83 | 67% | 0.06 | 0.00 |
+
+In **every** setting the document-level and similar-incident metrics were
+the same, except at dimension 128 (incident MRR 0.83):
+recall@3 = recall@5 = 100%, MRR 1.00, and 100% after the floors. With 4
+sample documents and 3 counted scenarios per level, "the right document" is
+easy; the section level is where settings make a difference.
+
+What the numbers say:
+
+- **Chunk size:** the sample documents' sections are shorter than 1200
+  characters, so at 1200 and above every section is one chunk (2000 changes
+  nothing). Smaller chunks split sections, which adds near-duplicate
+  passages: more noise (0.06 → 0.13 → 0.31) and, at 500, a lower section
+  recall@3. **Keep 1200/200.**
+- **Mock dimension:** 128 slots make unrelated words collide: noise goes up
+  20× and MRR drops. 768 removes the little noise there was but ranks two
+  expected sections lower (recall@3 56%). Neither is clearly better. **Keep
+  384.**
+- **Passage floor:** 0.10 lets 10× more noise in for no recall; 0.20 throws
+  away two thirds of the relevant sections. **Keep 0.15.**
+- **Incident floor:** 0.12 lets 10× more noise in; 0.20 removes the one
+  noisy incident (INC-10006 for scenario 14) without losing anything, but
+  the relevant INC-10025 for scenario 05 has similarity 0.21, only 0.01
+  above it. On 3 counted scenarios that margin isn't evidence. **Keep
+  0.16**, and revisit with more sample incidents.
+- **The misses:** with the defaults, the expected sections that don't make
+  the top 3 are "Confirm the pool is full" (05, rank 6), and "Renew" and
+  "Check the certificate" (07, ranks 6 and 10): mostly code and commands,
+  which share few words with an incident's description. A real embedding
+  model should do better there; the lexical mock can't.
+
+**These numbers come from the lexical mock embedder** (word hashing, no
+meaning). They show that the measuring works and which way each knob moves
+on this data, not how a real model performs. To measure a real embedding
+model, configure it (`EMBEDDING_PROVIDER=openai_compatible`, see the README)
+and run the same command with `--configured-embedder`: the runner then builds
+its corpus with your `EMBEDDING_*` settings (under its own model version, so
+your own index isn't touched). Re-tune the floors then: they are on the
+mock's scale.

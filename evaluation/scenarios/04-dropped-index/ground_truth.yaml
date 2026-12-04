@@ -23,3 +23,10 @@ key_evidence:
 - file: inventory-db.log
   contains: SUM(quantity)
   why: the report query now takes about 4 minutes
+
+# Retrieval ground truth (OPS-45): what the knowledge search and the similar-incident
+# search should find, judged by reading the sample documents and incidents.
+# INC-10008 is the same dropped-index slowdown. No sample document covers it.
+expected_documents: []
+expected_incidents:
+- INC-10008

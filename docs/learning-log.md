@@ -1499,3 +1499,43 @@ queries; one `GROUP BY source_id` query for the whole page gives them all.
 enabled when the status says a rebuild is needed (the backend answers 409
 otherwise), and it asks for a confirmation, because a rebuild can call a paid
 embedding API for every chunk.
+
+## OPS-45: Measuring retrieval with recall@k and MRR (2026-12-04)
+
+**Measure the search, not only the answer.** A report can be wrong because
+the model reasoned badly or because the search never showed it the right
+SOP. Recall@k ("how many of the expected items are in the first k
+results?") and MRR ("how high is the first right one?", 1 / its rank) look
+at the search alone, so the two causes can be told apart.
+
+**Measure before the cut, then count what survives it.** The investigation
+keeps at most 3 results above a score floor. Measuring only what survives
+would hide whether the right passage was ranked 4th or not found at all. So
+the runner asks the same searches for 10 results without a floor, scores
+that list, and separately reports "recall after the floors" and the noise
+that gets through. Raising a floor trades one for the other, and the table
+shows by how much.
+
+**Same rules for the answer key as for the search.** The leakage guard
+hides a scenario's twin incident from the investigation. If the twin still
+counted as "expected", every guarded scenario would score 0 for a guard
+doing its job. So an expected item the guard removes isn't counted, and the
+scorecard says how many scenarios are left (3 per level, which is small:
+the write-up says so).
+
+**A number can be too good.** Document-level recall was 100% in every
+setting: with 4 sample documents, finding the right one is easy. The
+section level is where the settings differ. A saturated metric isn't
+evidence; look for the one that moves.
+
+**A new metric finds old bugs.** The first run showed scenario incidents
+ranked as "similar incidents" of later scenarios: since OPS-43, new content
+is also written to the active index during a rebuild, and the evaluation
+index looks like one. Turning automatic embedding off for the run fixed it.
+Tests now check that only sample incidents can appear.
+
+**Flags that act like environment variables.** `--chunk-size 800` simply
+sets `CHUNK_SIZE_CHARS` for this process and reloads the settings, so the
+values are validated exactly like `.env` values and `.env` itself is never
+edited.
+

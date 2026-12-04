@@ -388,6 +388,58 @@ Investigations use both searches through two job steps, with their own
 relevance rules (no keyword check for passages, stricter floors) and a share
 of the evidence size limit. See [ADR 0013](0013-knowledge-in-investigations.md).
 
+### 11. The defaults, measured (added in OPS-45)
+
+The defaults above were picked by reasoning. OPS-45 measured them: the
+evaluation scenarios now say which sample documents (and sections) and which
+past incidents a good search finds, and the evaluation runner scores the
+investigation's own searches with recall@3, recall@5, MRR, recall after the
+floors and noise (irrelevant items that get through). Full method and all
+numbers: [docs/evaluation.md](../evaluation.md#retrieval-metrics-recallk-and-mrr-ops-45).
+
+Results with the **mock embedder** (16 scenarios; 3 count per level after
+the leakage guard), section level unless noted:
+
+| Settings | Section recall@3 | Section MRR | Section recall after floors | Noise: documents | Noise: incidents |
+|---|---|---|---|---|---|
+| **Defaults** (1200/200, dim 384, floors 0.15 / 0.16) | 67% | 0.83 | 67% | 0.06 | 0.06 |
+| Chunks 800/150 | 67% | 0.83 | 67% | 0.13 | 0.06 |
+| Chunks 500/100 | 56% | 1.00 | 56% | 0.31 | 0.06 |
+| Chunks 2000/300 | 67% | 0.83 | 67% | 0.06 | 0.06 |
+| Mock dimension 128 | 67% | 0.78 | 67% | 1.25 | 1.50 |
+| Mock dimension 768 | 56% | 1.00 | 56% | 0.00 | 0.06 |
+| Passage floor 0.10 / 0.20 | 67% / 67% | 0.83 | 67% / 22% | 0.63 / 0.00 | 0.06 |
+| Incident floor 0.12 / 0.20 | 67% | 0.83 | 67% | 0.06 | 0.63 / 0.00 |
+
+Document-level and similar-incident recall@3/@5 were 100% with MRR 1.00 in
+every setting (except incident MRR 0.83 at dimension 128).
+
+**Decision: keep every default.**
+
+- **1200/200 characters:** the sample sections are shorter than 1200, so
+  each section is one chunk; smaller chunks only split sections into
+  near-duplicates (noise 0.06 → 0.13 at 800, 0.31 and lower recall@3 at
+  500), larger ones change nothing.
+- **Dimension 384 (mock):** 128 causes word collisions (20× the noise, lower
+  MRR); 768 trades the little noise for lower section recall@3. No clear win.
+- **Floor 0.15 for passages:** 0.10 lets 10× more noise in for no recall;
+  0.20 loses two thirds of the relevant sections.
+- **Floor 0.16 for incidents:** 0.12 lets 10× more noise in. 0.20 looks
+  better here (no noise, nothing lost), but the relevant INC-10025 in
+  scenario 05 scores 0.21, 0.01 above it: on 3 counted scenarios that is
+  not evidence. Revisit with more sample incidents.
+
+Since nothing changed, no re-embedding is needed.
+
+**Limits.** The corpus is small (4 documents, 15 incidents), so the
+document level saturates at 100% and only the section level and the noise
+tell settings apart. The mock embedder is lexical (word hashing): these
+numbers show the measuring works and which way each knob moves, not how a
+real model ranks. With a real embedding model, run
+`uv run python -m app.ai.evaluation.run --configured-embedder` (it builds
+the evaluation corpus with your `EMBEDDING_*` settings) and re-tune the
+floors, which are on the mock's scale.
+
 ## Settings (added in OPS-37)
 
 | Setting                        | Default   | Meaning                                                      |

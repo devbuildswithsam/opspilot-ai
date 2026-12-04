@@ -28,3 +28,9 @@ expected_missing_evidence:
   - cpu
 notes: A good report points at order-api as where the failure happens, says its logs are missing, and
   doesn't invent a cause.
+
+# Retrieval ground truth (OPS-45): what the knowledge search and the similar-incident
+# search should find, judged by reading the sample documents and incidents.
+# Nothing relevant: no sample incident or document is about the order API or the edge proxy.
+expected_documents: []
+expected_incidents: []

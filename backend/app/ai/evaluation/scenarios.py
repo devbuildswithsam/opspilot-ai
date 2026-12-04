@@ -7,8 +7,10 @@ One folder per scenario in evaluation/scenarios/:
                             (symptoms only: it must not give the cause away)
         logs/*.log|*.jsonl  generated: python -m app.scripts.generate_eval_logs
         ground_truth.yaml   written by hand: the planted cause and how to
-                            recognise it, the key evidence lines, and what
-                            evidence a good answer says is missing
+                            recognise it, the key evidence lines, what
+                            evidence a good answer says is missing, and
+                            which sample documents and past incidents a
+                            good retrieval finds (OPS-45)
 
 `load_scenarios()` reads and checks every folder. Any problem (a missing
 file, an unknown field, a key evidence line that isn't in the logs) raises
@@ -89,6 +91,24 @@ class ExpectedMissing(_Strict):
     terms: list[Phrase] = Field(min_length=1)  # any one of them in a missing_evidence item
 
 
+IncidentRef = Annotated[str, StringConstraints(pattern=r"^INC-\d{4,}$")]
+
+
+class ExpectedDocument(_Strict):
+    """A sample document a good knowledge search finds for the scenario (OPS-45).
+
+    `file` is the document's file name in sample_data/documents/manifest.json
+    (stable, unlike database IDs or chunk numbers). `sections` optionally
+    narrows it down to the relevant parts: a heading of a Markdown document
+    ("Check the acquirer") or "page 2" of a PDF. A chunk is relevant at
+    section level when its heading path (or "page N") contains one of them.
+    Without sections, any chunk of the document counts.
+    """
+
+    file: Phrase
+    sections: list[Phrase] = []
+
+
 class GroundTruth(_Strict):
     failure_type: FailureType
     root_cause: Phrase
@@ -100,6 +120,11 @@ class GroundTruth(_Strict):
     key_evidence: list[KeyEvidence] = Field(min_length=1)
     expected_missing_evidence: list[ExpectedMissing] = []
     insufficient_evidence: bool = False
+    # Retrieval ground truth (OPS-45): what the investigation's knowledge
+    # search and similar-incident search should find. Empty when the sample
+    # data holds nothing relevant; such scenarios don't count in the averages.
+    expected_documents: list[ExpectedDocument] = []
+    expected_incidents: list[IncidentRef] = []
     notes: str | None = None
 
     @model_validator(mode="after")

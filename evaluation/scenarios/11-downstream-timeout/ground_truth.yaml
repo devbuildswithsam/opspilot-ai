@@ -27,3 +27,15 @@ key_evidence:
 - file: payment-gateway.log
   contains: waiting for a free acquirer connection
   why: authorisations time out waiting for a connection
+
+# Retrieval ground truth (OPS-45): what the knowledge search and the similar-incident
+# search should find, judged by reading the sample documents and incidents.
+# SOP-PAY-07's 'Check the acquirer' step is about acquirer timeouts holding connections. INC-10025
+# is the same failure (gateway 2.4); INC-10011 is another payment gateway timeout.
+expected_documents:
+- file: sop-payment-gateway-db-pool.md
+  sections:
+  - Check the acquirer
+expected_incidents:
+- INC-10025
+- INC-10011

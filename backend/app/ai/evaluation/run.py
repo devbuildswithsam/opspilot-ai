@@ -4,6 +4,11 @@
     uv run python -m app.ai.evaluation.run --judge         # + LLM-as-judge
     uv run python -m app.ai.evaluation.run --prompt-version rca_v1
     uv run python -m app.ai.evaluation.run --scenario 01-disk-full --no-save
+    uv run python -m app.ai.evaluation.run --chunk-size 800 --chunk-overlap 150
+
+The last form tries other retrieval settings for this run only (OPS-45);
+see `--help` for the flags. They act like the matching environment
+variables, so .env is never touched.
 
 For each scenario it does what an engineer would do: create the incident,
 upload the logs (they are parsed, grouped and redacted as usual), and start
@@ -14,7 +19,9 @@ For a prompt that uses knowledge (rca_v2, OPS-42) it first builds its own
 knowledge index from the synthetic sample incidents and documents, with the
 mock embedder (corpus.py), and guards each scenario against leakage: a past
 incident or past RCA report that contains the scenario's planted answer is
-left out of that scenario's evidence (see `leakage_guard`).
+left out of that scenario's evidence (see `leakage_guard`). It also measures
+the retrieval itself against the ground truth: recall@3, recall@5 and MRR of
+the expected documents and similar incidents (retrieval.py, OPS-45).
 
 Everything runs inside one database transaction that is rolled back at the
 end, so the database is left as it was. (Only the incident number counter
@@ -26,9 +33,12 @@ previous run).
 
 import argparse
 import json
+import os
+import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -50,6 +60,7 @@ from app.ai.evaluation.metrics import (
     score_causes,
     scorecard,
 )
+from app.ai.evaluation.retrieval import PROBE_DEPTH, RetrievalProbe
 from app.ai.evaluation.scenarios import EvaluationScenario, GroundTruth, load_scenarios
 from app.ai.prompts import current_rca_prompt
 from app.ai.providers import create_provider
@@ -153,9 +164,11 @@ class ScenarioRun:
         prompt_version: str,
         judge_provider: LLMProvider | None,
         corpus: Corpus | None = None,
+        probe: RetrievalProbe | None = None,
     ) -> None:
         self.session = session
         self.corpus = corpus
+        self.probe = probe
         self.scenario = scenario
         self.truth = scenario.ground_truth
         self.upload_dir = upload_dir
@@ -176,8 +189,11 @@ class ScenarioRun:
         incident_id = self._create_incident()
         file_ids = self._upload_logs(incident_id)
 
-        started = time.perf_counter()
         guard = leakage_guard(self.truth, self.corpus) if self.corpus else None
+        if self.probe is not None:  # the same searches the investigation runs (OPS-45)
+            result.retrieval = self.probe.measure(self.truth, incident_id, guard)
+
+        started = time.perf_counter()
         investigation_job.retrieval_guard = guard
         try:
             investigation = InvestigationService(self.session).start(
@@ -385,25 +401,72 @@ def _parse(evidence_id: str):
 # --- the whole run --------------------------------------------------------------------
 
 
+@contextmanager
+def settings_override(values: dict[str, str]) -> Iterator[None]:
+    """Use other settings (as environment variables) inside the block, then restore."""
+    before = {name: os.environ.get(name) for name in values}
+    os.environ.update(values)
+    get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        get_settings.cache_clear()
+
+
+# While the evaluation corpus is the active index, the incidents the runner
+# creates must not be added to it: the automatic `embed_incident` jobs write
+# to the active configuration too while the settings point to another one
+# (OPS-43), and then one scenario's incident showed up as a "similar
+# incident" of the next one, taking a top_k place (found by OPS-45).
+NO_AUTO_EMBED = {"SIMILAR_INCIDENTS_AUTO_EMBED": "false"}
+
+
 def run_scenarios(
     session: Session,
     scenarios: Sequence[EvaluationScenario],
     prompt_version: str,
     use_judge: bool = False,
     log=print,
+    configured_embedder: bool = False,
 ) -> dict[str, Any]:
-    """Run and score every scenario in `session`. Returns the run (without comparison)."""
+    """Run and score every scenario in `session`. Returns the run (without comparison).
+
+    The knowledge corpus uses the offline mock embedder, or with
+    `configured_embedder` the one from your settings (OPS-45)."""
+    uses_knowledge = getattr(investigation_job.PROMPTS[prompt_version], "USES_KNOWLEDGE", False)
+    with settings_override(NO_AUTO_EMBED if uses_knowledge else {}):
+        return _run_scenarios(
+            session, scenarios, prompt_version, use_judge, log, configured_embedder
+        )
+
+
+def _run_scenarios(
+    session: Session,
+    scenarios: Sequence[EvaluationScenario],
+    prompt_version: str,
+    use_judge: bool,
+    log,
+    configured_embedder: bool,
+) -> dict[str, Any]:
     judge_provider = make_judge_provider() if use_judge else None
     results, decisions, meta = [], [], {}
     uses_knowledge = getattr(investigation_job.PROMPTS[prompt_version], "USES_KNOWLEDGE", False)
     with tempfile.TemporaryDirectory(prefix="opspilot-eval-") as upload_dir:
         corpus = (
-            build_corpus(session, get_settings(), Path(upload_dir), log) if uses_knowledge else None
+            build_corpus(session, get_settings(), Path(upload_dir), log, configured_embedder)
+            if uses_knowledge
+            else None
         )
+        probe = RetrievalProbe(session, corpus, get_settings()) if corpus else None
         for number, scenario in enumerate(scenarios, start=1):
             log(f"[{number}/{len(scenarios)}] {scenario.name} …")
             runner = ScenarioRun(
-                session, scenario, Path(upload_dir), prompt_version, judge_provider, corpus
+                session, scenario, Path(upload_dir), prompt_version, judge_provider, corpus, probe
             )
             try:
                 result = runner.run()
@@ -434,7 +497,8 @@ def run_scenarios(
         "judge": use_judge,
         "knowledge_corpus": (
             {
-                "embedding": "mock",
+                "embedding": corpus.config.provider,
+                "embedding_model": corpus.config.model,
                 "incidents": len(corpus.incidents),
                 "documents": len(corpus.documents),
                 "chunks": corpus.chunks,
@@ -442,10 +506,62 @@ def run_scenarios(
             if corpus
             else None
         ),
+        "retrieval_settings": retrieval_settings(corpus) if corpus else None,
         "metrics": scorecard(results),
         "scenarios": [result_to_dict(result) for result in results],
         "judge_decisions": [vars(decision) for decision in decisions],
     }
+
+
+# CLI flag -> (setting / environment variable, type). For trying other retrieval
+# settings in one run without touching .env (OPS-45).
+OVERRIDES = {
+    "chunk_size": ("chunk_size_chars", int),
+    "chunk_overlap": ("chunk_overlap_chars", int),
+    "embedding_dimension": ("embedding_dimension", int),
+    "rag_min_score": ("investigation_rag_min_score", float),
+    "similar_min_score": ("investigation_similar_min_score", float),
+}
+
+
+def retrieval_settings(corpus: Corpus | None = None) -> dict[str, Any]:
+    """The settings the retrieval metrics depend on (saved with the run)."""
+    settings = get_settings()
+    return {
+        "chunk_size_chars": settings.chunk_size_chars,
+        "chunk_overlap_chars": settings.chunk_overlap_chars,
+        "embedding": f"{corpus.config.provider}/{corpus.config.model}" if corpus else "mock",
+        "embedding_dimension": corpus.config.dimension if corpus else settings.embedding_dimension,
+        "investigation_rag_top_k": settings.investigation_rag_top_k,
+        "investigation_rag_min_score": settings.investigation_rag_min_score,
+        "investigation_similar_top_k": settings.investigation_similar_top_k,
+        "investigation_similar_min_score": settings.investigation_similar_min_score,
+        "probe_depth": PROBE_DEPTH,
+    }
+
+
+def apply_overrides(args: argparse.Namespace) -> dict[str, Any]:
+    """Set the overridden settings for this process (as environment variables, which
+    win over .env) and reload the settings. Returns what was overridden."""
+    applied = {}
+    for flag, (name, _) in OVERRIDES.items():
+        value = getattr(args, flag, None)
+        if value is not None:
+            os.environ[name.upper()] = str(value)
+            applied[name] = value
+    if applied:
+        get_settings.cache_clear()
+        get_settings()  # fails here, with the setting's own message, if a value is invalid
+    return applied
+
+
+def use_utf8_output() -> None:
+    """The scorecard has ✅ and → in it; a Windows console defaults to a code page
+    without them. Print UTF-8 (or a replacement character) instead of crashing."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None and (stream.encoding or "").lower() not in ("utf-8", "utf8"):
+            reconfigure(encoding="utf-8", errors="replace")
 
 
 def previous_run(results_dir: Path, before: str) -> dict[str, Any] | None:
@@ -472,7 +588,7 @@ def finish(run: dict[str, Any], results_dir: Path, save: bool = True) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    settings = get_settings()
+    use_utf8_output()
     parser = argparse.ArgumentParser(
         prog="python -m app.ai.evaluation.run",
         description="Investigate every evaluation scenario and score the reports.",
@@ -488,9 +604,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--scenario", action="append", default=[], metavar="NAME", help="only this scenario"
     )
     parser.add_argument("--no-save", action="store_true", help="print the scorecard only")
-    parser.add_argument("--root", type=Path, default=settings.evaluation_dir / "scenarios")
-    parser.add_argument("--results", type=Path, default=settings.evaluation_dir / "results")
+    parser.add_argument("--root", type=Path, help="scenarios folder (default: EVALUATION_DIR)")
+    parser.add_argument("--results", type=Path, help="results folder (default: EVALUATION_DIR)")
+    parser.add_argument(
+        "--configured-embedder",
+        action="store_true",
+        help="build the knowledge corpus with the EMBEDDING_* embedder from your settings "
+        "instead of the offline mock (to measure a real model's retrieval)",
+    )
+    tuning = parser.add_argument_group(
+        "retrieval settings for this run only (OPS-45; rca_v2; default: your settings)"
+    )
+    for flag, (name, kind) in OVERRIDES.items():
+        tuning.add_argument(
+            f"--{flag.replace('_', '-')}", type=kind, metavar="N", help=f"sets {name.upper()}"
+        )
     args = parser.parse_args(argv)
+    try:
+        apply_overrides(args)
+    except ValueError as error:  # pydantic's ValidationError is a ValueError
+        parser.error(f"invalid retrieval setting: {error}")
+    settings = get_settings()
+    args.root = args.root or settings.evaluation_dir / "scenarios"
+    args.results = args.results or settings.evaluation_dir / "results"
 
     scenarios = load_scenarios(args.root)
     if args.scenario:
@@ -503,7 +639,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         transaction = connection.begin()
         session = Session(bind=connection, join_transaction_mode="create_savepoint")
         try:
-            run = run_scenarios(session, scenarios, args.prompt_version, args.judge)
+            run = run_scenarios(
+                session,
+                scenarios,
+                args.prompt_version,
+                args.judge,
+                configured_embedder=args.configured_embedder,
+            )
         finally:
             session.close()
             transaction.rollback()  # leave the database as it was
