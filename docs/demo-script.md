@@ -60,10 +60,11 @@ Open <http://localhost:8080>.
 On the **Overview** tab:
 
 - the incident's fields and a status control
-- **Similar incidents**: **INC-10011** comes first (score about 0.33) with a
+- **Similar incidents**: **INC-10011** comes first (score about 0.2; it rises
+  to about 0.3 once the logs are uploaded and the profile includes the errors) with a
   *Validated resolution* badge, its confirmed root cause "Payment gateway
   database connection pool exhausted" and the resolution summary.
-  INC-10015 follows far behind.
+  INC-10015 and INC-10004 follow far behind.
 - **History**: so far only "incident created" by `seed`.
 
 *Say:* the similarity comes from a redacted profile of each incident (title,
@@ -83,7 +84,7 @@ and entry count (253 and 240).
 Then show:
 
 - **Error groups:** two spikes on top: "Authorisation `<ID>` timed out after
-  `<ID>` waiting for a free acquirer connection" (50 times, payment-gateway)
+  `<ID>` waiting for a free acquirer connection" (50 times, in `payment-gateway.log`)
   and "Card transaction timed out after `<ID>`" (40 times, POS).
   **Sample 1** jumps to the exact line, highlighted.
 - **Entries:** filter by level `ERROR` or search for `timed out`.
@@ -210,10 +211,12 @@ $inc = (Invoke-RestMethod "$api/incidents?q=INC-10025").items[0].id
 (Invoke-RestMethod "$api/incidents/$inc/similar").results | Select-Object key, score, has_validated_resolution
 
 # Upload the logs (curl.exe, because PowerShell 5.1 has no multipart -Form)
-curl.exe -F "file=@sample_data/logs/INC-10025/payment-gateway.log" "$api/incidents/$inc/logs"
-curl.exe -F "file=@sample_data/logs/INC-10025/pos-terminals.jsonl" "$api/incidents/$inc/logs"
-Invoke-RestMethod "$api/incidents/$inc/logs" | Select-Object id, status, format, entry_count   # wait for "parsed"
-Invoke-RestMethod "$api/incidents/$inc/error-groups?limit=3"
+curl.exe -s -F "file=@sample_data/logs/INC-10025/payment-gateway.log" "$api/incidents/$inc/logs"
+curl.exe -s -F "file=@sample_data/logs/INC-10025/pos-terminals.jsonl" "$api/incidents/$inc/logs"
+do { Start-Sleep 1; $logs = Invoke-RestMethod "$api/incidents/$inc/logs" } while ($logs.status -contains 'uploaded')
+$logs | Select-Object id, status, format, entry_count                # parsed, text 253 / jsonl 240
+$groups = Invoke-RestMethod "$api/incidents/$inc/error-groups?limit=3"
+$groups | Select-Object rank, count, is_spike, template
 
 # Investigate and wait for the seven steps
 $inv = (Invoke-RestMethod -Method Post "$api/incidents/$inc/investigations").id
@@ -243,8 +246,14 @@ $body = @{ question = 'How do I renew the TLS certificate of the API gateway?' }
 Invoke-RestMethod -Method Post "$api/knowledge/ask" -ContentType 'application/json' -Body $body | Select-Object status, answer
 
 # Audit trail
-(Invoke-RestMethod "$api/incidents/$inc/audit") | Select-Object occurred_at, actor, action
+$audit = Invoke-RestMethod "$api/incidents/$inc/audit"
+$audit | Select-Object occurred_at, actor, action
 ```
+
+PowerShell 5.1 tip: when an endpoint returns a JSON **list**,
+`Invoke-RestMethod ... | Select-Object` shows empty rows, because the whole
+list goes down the pipe as one object. Store it in a variable first (as
+above), or wrap the call in parentheses.
 
 ## Resetting the demo
 

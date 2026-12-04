@@ -114,9 +114,10 @@ cp .env.example .env              # PowerShell: Copy-Item .env.example .env
 docker compose up --build -d --wait
 ```
 
-The first build takes a few minutes. `--wait` returns once all four services
-(db, backend, worker, frontend) are healthy; check with `docker compose ps`.
-The backend applies the database migrations itself.
+The first build takes a few minutes. `--wait` returns once the four services
+are up (db, backend and frontend report *healthy*, the worker *running*);
+check with `docker compose ps`. The backend applies the database migrations
+itself.
 
 Load the sample data (fictional incidents, their reviews, four knowledge base
 documents) and make the incidents searchable as "similar incidents":
@@ -127,7 +128,10 @@ docker compose exec backend python -m app.scripts.load_documents
 docker compose exec backend python -m app.scripts.embed_incidents
 ```
 
-All three are safe to run again. Then open:
+All three are safe to run again. `seed` should report `created 15`,
+`load_documents` `uploaded 4` (the `worker` service ingests them within
+seconds; its hint about `uv run … worker` is for setups without Docker) and
+`embed_incidents` `embedded 15`. Then open:
 
 | What | URL |
 |---|---|
