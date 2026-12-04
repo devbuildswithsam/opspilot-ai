@@ -16,10 +16,16 @@ The same content is returned twice: as `text` (for the prompt) and as `data`
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from app.evidence.timeline import GroupFacts, IncidentTimes, TimelineEvent
+from app.evidence.timeline import (
+    GroupFacts,
+    IncidentTimes,
+    TimelineEvent,
+    change_distance,
+    incident_anchor,
+)
 from app.preprocessing.redaction import Redactor
 
 MAX_DESCRIPTION = 600
@@ -180,6 +186,28 @@ class _Builder:
         return "\n".join(lines) + "\n", data
 
 
+def _timeline_order(timeline: list[TimelineEvent], anchor: datetime | None) -> list[int]:
+    """Indexes of the timeline events, most important first.
+
+    1. PRIORITY_KINDS (the incident's own times, the engineers' markers);
+    2. changes found in the logs, nearest the incident start first (OPS-55):
+       they are only in the timeline, while every error group also has its
+       own block further down, and a change just before the start is the
+       most likely cause;
+    3. the rest (error groups first / last seen), oldest first.
+    """
+
+    def rank(index: int) -> tuple[int, timedelta, int]:
+        event = timeline[index]
+        if event.kind in PRIORITY_KINDS:
+            return (0, timedelta(0), index)
+        if event.kind == "change":
+            return (1, change_distance(event.time, anchor), index)
+        return (2, timedelta(0), index)
+
+    return sorted(range(len(timeline)), key=rank)
+
+
 def build_summary(
     incident: IncidentFacts,
     timeline: list[TimelineEvent],
@@ -194,21 +222,18 @@ def build_summary(
 
     # Timeline: as many events as fit, at most MAX_TIMELINE_EVENTS and at most
     # TIMELINE_SHARE of the budget, so the error groups always get room. The
-    # PRIORITY_KINDS go in first, then the others, oldest first; the chosen
-    # events are then shown in time order.
+    # events go in by importance (see _timeline_order); the chosen ones are
+    # then shown in time order.
     timeline_text = "\nTIMELINE (UTC)\n"
     limit = min(len(text) + int(max_chars * TIMELINE_SHARE), max_chars) - len(text)
     used = len(timeline_text)
     chosen: dict[int, tuple[str, dict[str, Any]]] = {}
-    for priority in (True, False):
-        for index, event in enumerate(timeline):
-            if (event.kind in PRIORITY_KINDS) != priority:
-                continue
-            line, data = builder.event(event)
-            if len(chosen) >= MAX_TIMELINE_EVENTS or used + len(line) > limit:
-                break
-            chosen[index] = (line, data)
-            used += len(line)
+    for index in _timeline_order(timeline, incident_anchor(incident.times)):
+        line, data = builder.event(timeline[index])
+        if len(chosen) >= MAX_TIMELINE_EVENTS or used + len(line) > limit:
+            break
+        chosen[index] = (line, data)
+        used += len(line)
     events = [chosen[index][1] for index in sorted(chosen)]
     timeline_text += "".join(chosen[index][0] for index in sorted(chosen))
     if not timeline:

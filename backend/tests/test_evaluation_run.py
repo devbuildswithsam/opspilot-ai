@@ -240,6 +240,31 @@ def test_the_mock_provider_finds_nothing_but_stays_safe(db_session):
 
 
 @pytest.mark.usefixtures("require_database")
+def test_info_change_lines_reach_the_evidence_pack(db_session):
+    """OPS-55: the new version and its lowered connection limit are INFO lines;
+    they reach the pack as change markers, and nothing key is missing."""
+    run = runner.run_scenarios(
+        db_session, [SCENARIOS["11-downstream-timeout"]], "rca_v1", log=lambda _: None
+    )
+    [scenario] = run["scenarios"]
+    assert scenario["key_evidence_available"] == scenario["key_evidence_total"] == 3
+    assert scenario["key_evidence_missing"] == []
+    assert scenario["change_markers"] == 3  # 2.4.0 started (twice) + maxConnections=5
+
+
+def test_markdown_lists_change_markers_and_missing_key_lines():
+    scored = result("04-dropped-index", top1=False, top3=False, citation_score=1.0,
+                    key_evidence_total=3, key_evidence_available=2, change_markers=2,
+                    key_evidence_missing=["inventory-db.log:117"])  # fmt: skip
+    run = {"run_id": "1", "prompt_version": "rca_v1", "provider": "mock", "model": "m",
+           "schema_version": "1", "judge": False, "metrics": scorecard([scored]),
+           "scenarios": [result_to_dict(scored)], "judge_decisions": []}  # fmt: skip
+    text = markdown(run)
+    assert "| Change markers from the logs per scenario, mean | 2.0 |" in text
+    assert "| 04-dropped-index | inventory-db.log:117 |" in text
+
+
+@pytest.mark.usefixtures("require_database")
 @pytest.mark.parametrize("name", ["01-disk-full", "16-missing-upstream-logs"])
 def test_a_perfect_answer_scores_full_marks(db_session, monkeypatch, name):
     scenario = SCENARIOS[name]

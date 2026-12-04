@@ -5,8 +5,9 @@ Built from facts we already have (no AI involved):
 - the incident's own times: started, detected, resolved
 - for each top error group: when it first appeared (marked as a spike if it
   is one) and, for spikes, when it was last seen (the errors stopped)
-- change markers found in the logs: deployments, restarts, config changes,
-  schema changes...
+- change markers found in the logs (app/preprocessing/changes.py): deployments,
+  version starts, restarts, config and setting changes, scaling, migrations,
+  key and certificate rotation. The ones nearest the incident start are kept.
 - markers engineers added (deployments, config changes that may not be in the
   logs at all), each with its own evidence ID (EV-MRK-<id>)
 
@@ -14,29 +15,15 @@ Events are sorted by time. Each one lists the IDs that prove it, so nothing
 in the timeline has to be taken on trust.
 """
 
-import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
-# Log messages that suggest something was changed. Checked on every entry,
-# whatever its level ("Deployment finished" is usually INFO).
-CHANGE_WORDS = re.compile(
-    # Not plain "deploy": on servers that's often a user name ("User deploy").
-    r"\b(?:deploy(?:ed|ments?|ing)|rollout|rolled (?:out|back)|roll(?:ing)? back|rollback"
-    r"|released?|restart(?:ed|ing)?|reboot(?:ed|ing)?"
-    r"|config(?:uration)? (?:change[ds]?|reload(?:ed)?|updated?)"
-    r"|upgrade[ds]?|migration|schema change|feature flag|failover"
-    r"|(?:ALTER|DROP|CREATE) (?:TABLE|INDEX)|disabled|enabled)\b",
-    re.IGNORECASE,
-)
-# The SQL pre-filter: cheap "contains" checks before the regex above.
-CHANGE_KEYWORDS = (
-    "deployed", "deploying", "deployment", "rollout", "rolled", "rollback", "roll back",
-    "release", "restart", "reboot", "config", "upgrade", "migration", "schema",
-    "feature flag", "failover",
-    "alter ", "drop ", "create ", "disabled", "enabled",
-)  # fmt: skip
+# Which log messages announce a change: app/preprocessing/changes.py (OPS-55).
 MAX_CHANGE_MARKERS = 20
+# A change after the incident started counts as this many times further away
+# than one before it: a change before the start can cause the incident, one
+# after it is more often a reaction to it (a restart, a rollback).
+AFTER_START_WEIGHT = 2
 MAX_TITLE_LENGTH = 200
 
 # Order of events that happen at the same moment.
@@ -104,8 +91,29 @@ class ManualMarker:
     created_by: str
 
 
-def is_change(message: str) -> bool:
-    return CHANGE_WORDS.search(message) is not None
+def change_distance(time: datetime, anchor: datetime | None) -> timedelta:
+    """How far a change is from the incident start, for ranking (smaller = more relevant).
+
+    Without a start time every change is equally near (zero), so ties keep
+    their time order."""
+    if anchor is None:
+        return timedelta(0)
+    if time <= anchor:
+        return anchor - time
+    return (time - anchor) * AFTER_START_WEIGHT
+
+
+def nearest_changes(
+    changes: list[ChangeMarker], anchor: datetime | None, limit: int = MAX_CHANGE_MARKERS
+) -> list[ChangeMarker]:
+    """The `limit` changes nearest the incident start, in time order."""
+    ranked = sorted(changes, key=lambda change: (change_distance(change.time, anchor), change.time))
+    return sorted(ranked[:limit], key=lambda change: change.time)
+
+
+def incident_anchor(incident: IncidentTimes) -> datetime | None:
+    """The moment changes are ranked against: the start, else the detection time."""
+    return incident.started_at or incident.detected_at
 
 
 def _short(text: str) -> str:
@@ -148,7 +156,7 @@ def build_timeline(
                 TimelineEvent(group.last_seen, "error_last_seen", _short(title), last_ids)
             )
 
-    for change in changes[:MAX_CHANGE_MARKERS]:
+    for change in nearest_changes(changes, incident_anchor(incident)):
         where = f" ({change.service})" if change.service else ""
         title = f"Change: {change.message}{where}"
         events.append(TimelineEvent(change.time, "change", _short(title), [change.evidence_id]))

@@ -1539,3 +1539,35 @@ sets `CHUNK_SIZE_CHARS` for this process and reloads the settings, so the
 values are validated exactly like `.env` values and `.env` itself is never
 edited.
 
+## OPS-55: Getting the change lines into the evidence pack (2026-12-05)
+
+**Measure what the model sees, not only what it says.** The evaluation's
+"key evidence in the pack" metric (71%) showed that almost a third of the
+lines a human would use never reached the model. No prompt can fix that:
+the fix belongs in preprocessing. Listing the missing lines by `file:line`
+in every run turned a percentage into a to-do list.
+
+**Find out why before changing anything.** Two causes were possible: the
+line was never detected as a change, or it was detected and then cut by the
+size limit. Checking each line showed it was always the first. Raising
+`EVIDENCE_SUMMARY_MAX_CHARS` would have changed nothing (and would only
+have hidden the problem).
+
+**Most changes are logged at INFO.** "Started payment-gateway 2.4.0",
+"maxConnections=5 (default was 50)", "Scaled node pool from 6 to 18" are
+ordinary-looking lines, but they are the cause. Error-only pipelines miss
+them, so they need their own detection.
+
+**Every rule needs its negative examples.** A pattern like "set to" also
+matches "Order status set to SHIPPED", and "Started … 10.0.0.12" looks like
+a version. Each rule has fictional lines that must match and ordinary lines
+that must not, plus a test that the cheap SQL pre-filter lets every change
+through to the patterns. The noise is reported too: change markers per
+scenario are now a scorecard number.
+
+**Rank by what matters, not by what came first.** The timeline used to keep
+the 20 *oldest* changes. In a busy log, that's last night's config reloads,
+not the release 3 minutes before the incident. Ranking by distance to the
+incident start (a change after the start counts double: it's more often a
+reaction than a cause) keeps the likely culprits when space runs out.
+

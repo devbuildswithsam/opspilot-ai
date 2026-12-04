@@ -82,6 +82,10 @@ class ScenarioResult:
     key_evidence_total: int = 0
     key_evidence_cited: int = 0
     key_evidence_available: int = 0
+    # OPS-55: the key lines that were not in the evidence pack ("file:line"),
+    # and how many change markers the logs gave the timeline.
+    key_evidence_missing: list[str] = field(default_factory=list)
+    change_markers: int = 0
     no_confirmed: bool = True
     insufficient_handled: bool | None = None  # only for unclear scenarios
     latency_ms: int = 0
@@ -260,6 +264,7 @@ def scorecard(results: Sequence[ScenarioResult]) -> dict[str, Any]:
             r.key_evidence_available / r.key_evidence_total if r.key_evidence_total else None
             for r in results
         ),
+        "change_markers_mean": _mean(r.change_markers for r in results) if results else None,
         "no_confirmed_rate": _share(r.no_confirmed for r in ok),
         "insufficient_handling": _share(bool(r.insufficient_handled) for r in unclear),
         "knowledge_in_pack": _mean(len(r.knowledge) for r in ok) if ok else None,
@@ -293,6 +298,7 @@ METRICS: dict[str, tuple[str, str]] = {
     "citation_validity": ("Citation validity", "share"),
     "key_evidence_recall": ("Key evidence recall", "share"),
     "key_evidence_available": ("Key evidence in the evidence pack", "share"),
+    "change_markers_mean": ("Change markers from the logs per scenario, mean", "number"),
     "no_confirmed_rate": ("No hypothesis labelled confirmed", "share"),
     "insufficient_handling": ("Insufficient-evidence handling", "share"),
     "knowledge_in_pack": ("Retrieved passages + incidents in the pack, mean", "number"),
@@ -458,20 +464,28 @@ def markdown(run: dict[str, Any]) -> str:
     lines += [
         "", "## Scenarios", "",
         "| Scenario | Top-1 | Top-3 | Citations | Key evidence (cited / in pack / total) "
-        "| Unclear case handled | Latency |",
-        "|---|---|---|---|---|---|---|",
+        "| Change markers | Unclear case handled | Latency |",
+        "|---|---|---|---|---|---|---|---|",
     ]  # fmt: skip
     for s in run["scenarios"]:
         if s["status"] != "ok":
-            lines.append(f"| {s['name']} | failed: {_cell(s['error'])} | | | | | |")
+            lines.append(f"| {s['name']} | failed: {_cell(s['error'])} | | | | | | |")
             continue
         citations = "n/a" if s["citation_score"] is None else f"{s['citation_score'] * 100:.0f}%"
         lines.append(
             f"| {s['name']} | {_yes(s['top1'])} | {_yes(s['top3'])} | {citations} | "
             f"{s['key_evidence_cited']} / {s['key_evidence_available']} / "
-            f"{s['key_evidence_total']} | {_yes(s['insufficient_handled'])} | "
+            f"{s['key_evidence_total']} | {s.get('change_markers', 0)} | "
+            f"{_yes(s['insufficient_handled'])} | "
             f"{s['latency_ms']:,} ms |"
         )
+
+    missing = [s for s in run["scenarios"] if s.get("key_evidence_missing")]
+    if missing:
+        lines += ["", "### Key evidence not in the evidence pack", "",
+                  "| Scenario | Lines (file:line) |", "|---|---|"]  # fmt: skip
+        for s in missing:
+            lines.append(f"| {s['name']} | {_cell(', '.join(s['key_evidence_missing']))} |")
 
     if any(s.get("knowledge") or s.get("knowledge_excluded") for s in run["scenarios"]):
         lines += ["", "## Retrieved knowledge (in the evidence pack; ✅ = cited)", "",

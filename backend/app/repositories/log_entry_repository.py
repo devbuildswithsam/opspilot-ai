@@ -126,9 +126,21 @@ class LogEntryRepository:
         return self.session.scalars(query).first()
 
     def change_candidates(
-        self, incident_id: int, keywords: Sequence[str], limit: int
+        self,
+        incident_id: int,
+        keywords: Sequence[str],
+        limit: int,
+        near: datetime | None = None,
     ) -> list[LogEntry]:
-        """Entries whose message contains one of the keywords (any level), oldest first."""
+        """Entries whose message contains one of the keywords (any level).
+
+        Nearest `near` first (the incident start) when given, else oldest first.
+        Entries without a timestamp come last."""
+        order = (
+            [func.abs(func.extract("epoch", LogEntry.timestamp - near)).asc().nulls_last()]
+            if near is not None
+            else []
+        )
         query = (
             select(LogEntry)
             .join(LogFile, LogFile.id == LogEntry.log_file_id)
@@ -136,7 +148,7 @@ class LogEntryRepository:
                 LogFile.incident_id == incident_id,
                 or_(*(LogEntry.message.ilike(f"%{word}%") for word in keywords)),
             )
-            .order_by(LogEntry.timestamp.asc().nulls_last(), LogEntry.id)
+            .order_by(*order, LogEntry.timestamp.asc().nulls_last(), LogEntry.id)
             .limit(limit)
         )
         return list(self.session.scalars(query))
