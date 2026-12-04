@@ -28,7 +28,10 @@ def get_evidence_service(db: Annotated[Session, Depends(get_db)]) -> EvidenceSer
 Service = Annotated[EvidenceService, Depends(get_evidence_service)]
 EvidenceId = Annotated[
     str,
-    Path(max_length=80, description="For example EV-LOG-12:47, EV-GRP-7-3f2a9c01b4de or EV-MRK-5"),
+    Path(
+        max_length=80,
+        description="For example EV-LOG-12:47, EV-GRP-7-3f2a9c01b4de, EV-MRK-5 or EV-INC-10011",
+    ),
 ]
 INCIDENT_NOT_FOUND: dict[int | str, dict[str, str]] = {404: {"description": "Incident not found"}}
 
@@ -41,7 +44,8 @@ INCIDENT_NOT_FOUND: dict[int | str, dict[str, str]] = {404: {"description": "Inc
     },
 )
 def get_evidence(evidence_id: EvidenceId, service: Service) -> EvidenceRead:
-    """The record behind an evidence ID: a log entry, an error group or a marker."""
+    """The record behind an evidence ID: a log entry, an error group, a marker, or
+    (EV-INC-<number>) a whole incident cited as a similar past incident."""
     found = service.resolve(evidence_id)
     log_entry = None
     if found.log_entry is not None and found.log_file is not None:

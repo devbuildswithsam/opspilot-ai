@@ -251,6 +251,7 @@ Every fact the AI will use (from P3) has an **evidence ID** an engineer can open
 | `EV-LOG-12:47` | log file 12, the entry covering line 47 (a line inside a stack trace finds its entry) |
 | `EV-GRP-7-3f2a9c01b4de` | incident 7's error group with that fingerprint (stable when groups are recomputed) |
 | `EV-MRK-5` | timeline marker 5, a change an engineer added (see below) |
+| `EV-INC-10011` | incident INC-10011, cited as a similar past incident (OPS-41; the lookup returns its `incident_id`) |
 
 | Method and path | What it does |
 |---|---|
@@ -589,6 +590,43 @@ curl.exe -F "file=@sample_data/documents/rca-INC-10006-loyalty-consumer-oom.pdf"
 
 ```powershell
 curl.exe -X POST http://127.0.0.1:8000/api/knowledge/ask -H "Content-Type: application/json" -d '{\"question\": \"How do I renew the TLS certificate of the API gateway?\"}'
+```
+
+#### Similar past incidents and validated resolutions (OPS-41)
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/incidents/{id}/similar?top_k=5` | The past incidents most like this one, best first (never itself). Each has its `evidence_id` (`EV-INC-10011`), `key`, title, status, `score`, `similarity`, `resolution_boost`, `has_validated_resolution` with a short redacted `resolution_summary`, and its `confirmed_root_cause`. The response also shows the incident's redacted `profile` that was compared |
+| `GET /api/evidence/EV-INC-10011` | `kind: "incident"` and the `incident_id` behind the ID |
+
+- **What is compared:** each incident has one *profile*: its title, system,
+  description, top 5 error templates, **confirmed** root cause and
+  **validated** resolution, redacted. Not its code, status, priority or dates.
+  The profile is embedded (without labels and filler words) into
+  `knowledge_chunks` (`source_type = incident`) with the current embedding
+  configuration; searches use the **active** one only.
+- **Ranking:** `score = similarity + SIMILAR_INCIDENTS_RESOLUTION_BOOST` (default
+  0.05) for an incident with a validated resolution, so a past incident that says
+  how it was fixed comes first among about equally similar ones. Incidents below
+  `SIMILAR_INCIDENTS_MIN_SCORE` (default 0.05) are left out. There is no keyword
+  check here: two incidents with the same cause are often described in different
+  words. With a real embedding model, raise the minimum score (start near 0.5).
+- **Kept up to date:** creating an incident, changing its title, description,
+  system, category or window, a parsed log upload, confirming (or un-confirming) a
+  root cause and saving the validated resolution each queue a small
+  `embed_incident` job (at most one waiting per incident). It only calls the
+  embedding provider when the profile's hash changed.
+  `SIMILAR_INCIDENTS_AUTO_EMBED=false` turns that off.
+- **Backfill** (incidents from before OPS-41, or after seeding):
+
+  ```powershell
+  cd backend
+  uv run python -m app.scripts.seed              # also adds 6 past incidents' confirmed causes and resolutions
+  uv run python -m app.scripts.embed_incidents   # safe to run again: unchanged profiles are skipped
+  ```
+
+```powershell
+curl.exe http://127.0.0.1:8000/api/incidents/15/similar   # INC-10025 (POS timeouts) -> INC-10011 first
 ```
 
 Tests:

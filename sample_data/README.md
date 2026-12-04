@@ -32,6 +32,14 @@ docker compose exec backend python -m app.scripts.seed
   skipped and never overwritten, so your own edits survive.
 - **Audit:** each seeded incident gets an `incident.created` audit event with
   actor `seed`.
+- **Past incidents' reviews (OPS-41):** six closed/resolved incidents
+  (INC-10001, 10004, 10006, 10011, 10013, 10015) carry the `root_cause` their
+  (fictional) review confirmed and their validated `resolution`. The seed adds
+  them as an engineer-confirmed root cause and a validated resolution, also to
+  incidents that already exist, unless the incident already has a validated
+  resolution (yours is never overwritten). Then run
+  `uv run python -m app.scripts.embed_incidents` so they show up in
+  `GET /api/incidents/{id}/similar` (INC-10025's best match is INC-10011).
 - **Codes:** the samples keep their codes (INC-10001 … INC-10025). Afterwards,
   the database counter continues after the highest one, so the next new
   incident gets INC-10026.
@@ -42,7 +50,8 @@ docker compose exec backend python -m app.scripts.seed
 
 `incidents.json` holds `{"company", "notice", "incidents": [...]}`. Each incident
 has the same fields as the API's create schema, plus `external_ref`, `status`
-and, for Resolved/Closed incidents, `resolved_at`. Times are ISO 8601 with a
+and, for Resolved/Closed incidents, `resolved_at` and optionally `root_cause`
+(`{"title", "description"}`) and `resolution` (text). Times are ISO 8601 with a
 timezone (`2026-11-28T10:02:00Z`). The file is validated before anything is
 written. One mistake means nothing is loaded, with a clear error.
 

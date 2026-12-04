@@ -22,6 +22,7 @@ from app.models.root_cause import RootCause, RootCauseSource, RootCauseStatus
 from app.repositories.incident_repository import IncidentRepository
 from app.repositories.root_cause_repository import RootCauseRepository
 from app.services.audit_service import AuditService, snapshot
+from app.services.incident_index_service import IncidentIndexService
 
 ENTITY = "root_cause"
 AI_ACTOR = "opspilot-ai"  # the audit actor for causes the AI proposes
@@ -136,4 +137,7 @@ class RootCauseService:
             note=note,
         )
         self.session.commit()
+        if RootCauseStatus.CONFIRMED in (old_status, new_status):
+            # The confirmed cause is part of the similar-incidents profile (OPS-41).
+            IncidentIndexService(self.session).queue_embed(cause.incident_id)
         return cause

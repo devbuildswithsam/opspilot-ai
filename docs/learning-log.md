@@ -1354,3 +1354,37 @@ btree scan and a sort over the HNSW index. The `EXPLAIN` test turns table
 scans and sorts off, which proves the query *matches* the partial index
 (same expression, same filter) without pretending the planner would pick it
 on tiny data.
+
+## OPS-41: Similar incidents and validated resolutions (2026-12-04)
+
+**Decide what "an incident" is before you embed it.** An incident is spread
+over many tables. We build one short *profile* from the parts that say what
+went wrong and how it was fixed (title, system, description, top error
+templates, the confirmed cause, the validated resolution) and leave out the
+rest (code, status, priority, dates). A pure function builds it, so the same
+facts always give the same text and the same hash.
+
+**Labels are words too.** The first version embedded "System: …",
+"Confirmed root cause: …". With the keyword-level mock, every incident with a
+resolution looked like every other one, because they all shared those labels
+(unrelated pairs scored up to 0.35). Embedding the content without labels and
+filler words dropped the noise, and the POS timeout incident's best match
+became the past payment gateway timeout incident. The readable version, with
+labels, is still what we store and show.
+
+**A hash makes "re-embed when it changes" cheap.** Many things change an
+incident: edits, log uploads, a confirmed cause, a saved resolution. Each
+just queues a small `embed_incident` job (one waiting per incident at most).
+The job rebuilds the profile and compares its hash with the stored one, so a
+change that doesn't touch the profile costs no embedding call.
+
+**A boost is a ranking rule, so make it a setting.** A past incident that
+says how it was fixed is more useful than an equally similar one that doesn't.
+That's a product decision, not maths, so it's a visible, documented number
+(`SIMILAR_INCIDENTS_RESOLUTION_BOOST`) that you can set to 0.
+
+**Make the demo data tell the story.** The sample incidents had no confirmed
+causes or resolutions, so the "done when" check couldn't pass honestly. The
+seed file now carries six past incidents' (fictional) review results, and the
+seed adds them without ever overwriting an engineer's own resolution.
+

@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.models.audit_event import AuditEvent
+from app.models.feedback import ValidatedResolution
 from app.models.incident import Incident, IncidentPriority, IncidentStatus
+from app.models.root_cause import RootCause, RootCauseSource, RootCauseStatus
 from app.schemas.incident import IncidentCreate
 from app.schemas.sample_data import SampleIncidentFile
 from app.scripts import seed
@@ -74,6 +76,7 @@ def incident(**overrides: Any) -> dict[str, Any]:
         ([incident(resolved_at="2026-11-01T10:00:00Z")], "can't have a resolved_at"),
         ([incident(external_ref="INC-12")], "external_ref"),
         ([incident(priority="P9")], "priority"),
+        ([incident(resolution="Restarted it.")], "only a Resolved or Closed incident"),
         ([], "incidents"),
     ],
 )
@@ -100,7 +103,11 @@ def test_seed_creates_all_then_nothing_on_second_run(
     assert second.created == []
     assert len(second.skipped) == 15
     assert count(db_session, Incident) == 15
-    assert count(db_session, AuditEvent) == 15  # no duplicate audit events either
+    # 15 incidents, plus 6 past incidents' confirmed causes and validated resolutions.
+    assert len(first.resolved) == 6 and second.resolved == []
+    assert count(db_session, RootCause) == 6
+    assert count(db_session, ValidatedResolution) == 6
+    assert count(db_session, AuditEvent) == 15 + 6 + 6  # no duplicate audit events either
 
 
 def test_seeded_incidents_keep_their_values(
@@ -122,7 +129,12 @@ def test_each_seeded_incident_has_an_audit_event(
 
     events = db_session.scalars(select(AuditEvent)).all()
 
-    assert {event.action for event in events} == {"incident.created"}
+    assert {event.action for event in events} == {
+        "incident.created",
+        "root_cause.created",  # OPS-41: past incidents' confirmed causes ...
+        "validated_resolution.saved",  # ... and validated resolutions
+    }
+    assert len([e for e in events if e.action == "incident.created"]) == 15
     assert {event.actor for event in events} == {"seed"}
     assert all("Synthetic sample data" in event.note for event in events)
 
@@ -146,6 +158,52 @@ def test_existing_incidents_are_skipped_not_overwritten(
     assert len(result.created) == 14
     mine = db_session.scalars(select(Incident).where(Incident.external_ref == "INC-10001")).one()
     assert mine.title == "My own edited title"
+
+
+def test_past_incidents_get_their_confirmed_cause_and_validated_resolution(
+    db_session: Session, sample: SampleIncidentFile
+) -> None:
+    SampleDataService(db_session).seed_incidents(sample)
+
+    past = db_session.scalars(select(Incident).where(Incident.external_ref == "INC-10011")).one()
+    [cause] = db_session.scalars(select(RootCause).where(RootCause.incident_id == past.id)).all()
+    resolution = db_session.scalars(
+        select(ValidatedResolution).where(ValidatedResolution.incident_id == past.id)
+    ).one()
+
+    assert cause.status is RootCauseStatus.CONFIRMED
+    assert cause.source is RootCauseSource.ENGINEER  # a past human decision, not the AI's
+    assert "post-incident review" in cause.status_note
+    assert resolution.root_cause_id == cause.id
+    assert "pool from 20 to 50" in resolution.text
+
+
+def test_an_engineers_resolution_is_never_overwritten(
+    db_session: Session, sample: SampleIncidentFile
+) -> None:
+    mine = Incident(
+        external_ref="INC-10011",
+        title="Payment gateway timeouts",
+        priority=IncidentPriority.P1,
+        affected_system="Payment gateway",
+    )
+    db_session.add(mine)
+    db_session.flush()
+    db_session.add(
+        ValidatedResolution(
+            incident_id=mine.id, text="My own resolution", created_by="me", updated_by="me"
+        )
+    )
+    db_session.flush()
+
+    result = SampleDataService(db_session).seed_incidents(sample)
+
+    assert "INC-10011" in result.skipped and "INC-10011" not in result.resolved
+    assert len(result.resolved) == 5
+    texts = db_session.scalars(
+        select(ValidatedResolution.text).where(ValidatedResolution.incident_id == mine.id)
+    ).all()
+    assert texts == ["My own resolution"]
 
 
 def test_next_incident_gets_a_code_after_the_seeded_ones(

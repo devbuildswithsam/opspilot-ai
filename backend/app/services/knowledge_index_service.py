@@ -25,7 +25,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.ai.embeddings import EmbeddingProvider, embedding_provider_for
+from app.ai.providers import LLMError
 from app.core.config import Settings, get_settings
+from app.core.errors import RequestRejected
 from app.models.document import Document, DocumentPage
 from app.models.knowledge import (
     EmbeddingConfig,
@@ -41,6 +43,11 @@ from app.services.llm_service import CallContext
 
 CONFIG_ENTITY = "embedding_config"
 DOCUMENT = KnowledgeSourceType.DOCUMENT
+
+
+class IndexUnavailable(Exception):
+    """The active configuration's embedder can't be used, and the settings point to
+    a new configuration (a rebuild is pending): the caller answers "re-indexing"."""
 
 
 @dataclass(frozen=True)
@@ -124,6 +131,37 @@ class KnowledgeIndexService:
             model=config.model,
             dimension=config.dimension,
         )
+
+    def embed_for_search(
+        self,
+        config: EmbeddingConfig,
+        text: str,
+        context: CallContext,
+        *,
+        embedder_for: Callable[[EmbeddingConfig], EmbeddingProvider] | None = None,
+        as_query: bool = True,
+        what: str = "the question",
+    ) -> list[float]:
+        """Embed a (redacted) search text with `config`'s own embedder, so it can be
+        compared with that configuration's vectors (OPS-40, used by OPS-41 too).
+
+        A question is embedded as a query (`embed_query`); a whole text that is
+        compared with texts of the same kind (an incident profile) as a document.
+        If the embedder fails: IndexUnavailable during a rebuild (the old embedder
+        may be gone; never mix configurations), otherwise a 503.
+        """
+        rebuilding = config.fingerprint != self.settings.embedding_fingerprint
+        try:
+            service = EmbeddingService(self.session, (embedder_for or self.provider_for)(config))
+            if as_query:
+                return service.embed_query(text, context)
+            return service.embed([text], context)[0]
+        except (LLMError, ValueError) as error:
+            if rebuilding:
+                raise IndexUnavailable(str(error)) from error
+            raise RequestRejected(
+                503, f"The embedding provider could not embed {what}: {error}"
+            ) from error
 
     # --- Documents -------------------------------------------------------------------
 

@@ -1,5 +1,7 @@
 """Database queries for report feedback and validated resolutions. No commits."""
 
+from collections.abc import Iterable
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -33,6 +35,15 @@ class FeedbackRepository:
             .order_by(ReportFeedback.prompt_version)
         )
         return [(prompt, rating, count) for prompt, rating, count in self.session.execute(query)]
+
+    def resolutions_for_incidents(
+        self, incident_ids: Iterable[int]
+    ) -> dict[int, ValidatedResolution]:
+        ids = list(incident_ids)
+        if not ids:
+            return {}
+        query = select(ValidatedResolution).where(ValidatedResolution.incident_id.in_(ids))
+        return {resolution.incident_id: resolution for resolution in self.session.scalars(query)}
 
     def resolution_for_incident(self, incident_id: int) -> ValidatedResolution | None:
         query = select(ValidatedResolution).where(ValidatedResolution.incident_id == incident_id)

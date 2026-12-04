@@ -1,5 +1,7 @@
 """Database queries for incidents. No business rules, no commits."""
 
+from collections.abc import Iterable
+
 from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -33,6 +35,21 @@ class IncidentRepository:
 
     def get(self, incident_id: int) -> Incident | None:
         return self.session.get(Incident, incident_id)
+
+    def get_by_ref(self, external_ref: str) -> Incident | None:
+        return self.session.scalars(
+            select(Incident).where(Incident.external_ref == external_ref)
+        ).first()
+
+    def get_many(self, incident_ids: Iterable[int]) -> dict[int, Incident]:
+        ids = list(incident_ids)
+        if not ids:
+            return {}
+        rows = self.session.scalars(select(Incident).where(Incident.id.in_(ids)))
+        return {incident.id: incident for incident in rows}
+
+    def all_ids(self) -> list[int]:
+        return list(self.session.scalars(select(Incident.id).order_by(Incident.id)))
 
     def add(self, incident: Incident) -> Incident:
         self.session.add(incident)

@@ -43,6 +43,19 @@ class JobRepository:
         )
         return list(self.session.scalars(query))
 
+    def queued_for_incident(self, job_type: str, incident_id: int) -> Job | None:
+        """A job of this type for this incident that hasn't started yet."""
+        query = (
+            select(Job)
+            .where(
+                Job.type == job_type,
+                Job.incident_id == incident_id,
+                Job.status == JobStatus.QUEUED,
+            )
+            .limit(1)
+        )
+        return self.session.scalars(query).first()
+
     def list_recent(self, incident_id: int | None = None, limit: int = 20) -> list[Job]:
         """Newest first, optionally only one incident's jobs."""
         query = select(Job).order_by(Job.id.desc()).limit(limit)

@@ -202,6 +202,26 @@ class Settings(BaseSettings):
     rag_min_score: float = Field(default=0.08, ge=-1, le=1)
     rag_min_keyword_coverage: float = Field(default=0.6, ge=0, le=1)
 
+    # --- Similar incidents (OPS-41, ADR 0011 section 9) ----------------------
+    # How many similar incidents GET /api/incidents/{id}/similar returns.
+    similar_incidents_top_k: int = Field(default=5, ge=1, le=20)
+    # The lowest cosine similarity an incident needs to be listed. No keyword
+    # check here (unlike knowledge questions): two incidents with the same
+    # cause are often told in different words. The default suits the
+    # keyword-level mock embedder, whose scores are small (on the sample
+    # incidents the best real match scores 0.16 and unrelated pairs mostly
+    # below 0.05); with a real model start near 0.5.
+    similar_incidents_min_score: float = Field(default=0.05, ge=-1, le=1)
+    # Added to the score of an incident that has a validated resolution, so a
+    # past incident that says how it was fixed ranks above an about equally
+    # similar one that doesn't. 0 turns the boost off. Keep it small next to
+    # the scores your embedder gives (0.05 for the mock; ~0.03 with a real model).
+    similar_incidents_resolution_boost: float = Field(default=0.05, ge=0, le=1)
+    # Re-embed an incident in the background (an `embed_incident` job) when its
+    # text, error groups, confirmed root cause or validated resolution change.
+    # Turn off to index only with `python -m app.scripts.embed_incidents`.
+    similar_incidents_auto_embed: bool = True
+
     @model_validator(mode="after")
     def _check_embedding_settings(self) -> Self:
         if self.embedding_provider == "openai_compatible" and not (

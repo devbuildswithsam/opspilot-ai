@@ -37,7 +37,9 @@ class LogEntryEvidence(BaseModel):
 
 class EvidenceRead(BaseModel):
     evidence_id: str
-    kind: Literal["log_entry", "error_group", "timeline_marker"]
+    # "incident" (EV-INC-<number>, OPS-41): incident_id is that incident; read it
+    # with GET /api/incidents/{incident_id}.
+    kind: Literal["log_entry", "error_group", "timeline_marker", "incident"]
     incident_id: int
     log_entry: LogEntryEvidence | None = None
     error_group: ErrorGroupRead | None = None

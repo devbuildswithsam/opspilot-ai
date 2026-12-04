@@ -54,6 +54,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"Sample incidents from {path}: created {len(result.created)}, "
         f"skipped {len(result.skipped)} (already present)."
     )
+    if result.resolved:
+        print(
+            f"Added the confirmed root cause and validated resolution of "
+            f"{len(result.resolved)} past incident(s): {', '.join(result.resolved)}.\n"
+            "Make them searchable as similar incidents with: "
+            "python -m app.scripts.embed_incidents"
+        )
     return 0
 
 

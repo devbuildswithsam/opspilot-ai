@@ -8,9 +8,10 @@ configurations are never compared.
 
     building ──► active ──► retired        (at most one "active" row)
 
-**knowledge_chunks**: one row per chunk **per configuration**. Documents now;
-incidents and validated resolutions later (OPS-41) share the same table, told
-apart by `source_type` + `source_id`. The `embedding` column is a pgvector
+**knowledge_chunks**: one row per chunk **per configuration**. Documents
+(OPS-39) and incidents (OPS-41: one "incident profile" chunk each, see
+app/evidence/incident_profile.py) share the same table, told apart by
+`source_type` + `source_id`. The `embedding` column is a pgvector
 `vector` with no fixed dimension, so configurations with different models can
 live side by side; each configuration gets its own partial HNSW index (see
 KnowledgeRepository.create_vector_index).
@@ -48,7 +49,9 @@ class EmbeddingConfigStatus(StrEnum):
 class KnowledgeSourceType(StrEnum):
     DOCUMENT = "document"  # documents.id (OPS-39)
     INCIDENT = "incident"  # incidents.id (OPS-41)
-    RESOLUTION = "resolution"  # validated_resolutions.id (OPS-41)
+    # validated_resolutions.id. Reserved: OPS-41 puts the validated resolution
+    # inside its incident's profile instead of indexing it on its own.
+    RESOLUTION = "resolution"
 
 
 def _enum(enum_class: type[StrEnum], name: str) -> Enum:
@@ -114,6 +117,9 @@ class KnowledgeChunk(Base):
     char_start: Mapped[int] = mapped_column(Integer)
     char_end: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)  # always redacted
+    # SHA-256 of what was embedded (OPS-41, incidents only for now): an
+    # unchanged incident is not sent to the embedding provider again.
+    content_hash: Mapped[str | None] = mapped_column(String(64))
     # NULL between the "chunk" and the "embed" steps of ingestion.
     embedding: Mapped[list[float] | None] = mapped_column(Vector())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
