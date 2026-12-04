@@ -44,6 +44,25 @@ class DocumentDetail(DocumentRead):
     embedded_chunk_count: int = 0
 
 
+class EmbeddingModelRead(BaseModel):
+    """Which embedding model made a document's vectors (short form for the list)."""
+
+    provider: str
+    model: str
+    model_version: str
+    dimension: int
+
+
+class DocumentListItem(DocumentRead):
+    """A document in the list (OPS-44): its chunk counts in the current embedding
+    configuration and that configuration's model, from one extra query for the page."""
+
+    chunk_count: int = 0
+    embedded_chunk_count: int = 0
+    # None until at least one of its chunks is embedded with the current settings.
+    embedding_model: EmbeddingModelRead | None = None
+
+
 class DocumentPageRead(BaseModel):
     """One page of the document's cleaned, **redacted** text."""
 

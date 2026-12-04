@@ -6,8 +6,9 @@ import {
   useRetryInvestigation,
   useStartInvestigation,
 } from '../../hooks/useInvestigations'
-import type { Investigation, JobStep, StepStatus } from '../../types/investigation'
+import type { Investigation, JobStep } from '../../types/investigation'
 import { formatTime } from '../../utils/format'
+import { JobSteps } from '../JobSteps'
 import { ActionsPanel } from './ActionsPanel'
 import { FeedbackSummary } from './FeedbackPanel'
 import { ReportView } from './ReportView'
@@ -20,13 +21,6 @@ const STEP_LABELS: Record<string, string> = {
   analyse: 'Ask the AI model',
   validate: 'Check the answer and its citations',
   report: 'Save the report',
-}
-
-const STEP_ICONS: Record<StepStatus, string> = {
-  pending: '○',
-  running: '◐',
-  succeeded: '✓',
-  failed: '✗',
 }
 
 /**
@@ -153,16 +147,5 @@ function InvestigationView({ investigation }: { investigation: Investigation }) 
 }
 
 function Steps({ steps }: { steps: JobStep[] }) {
-  return (
-    <ol className="steps" aria-label="Investigation steps">
-      {steps.map((step) => (
-        <li key={step.position} className={`steps__item steps__item--${step.status}`}>
-          <span aria-hidden="true">{STEP_ICONS[step.status]}</span>{' '}
-          <strong>{STEP_LABELS[step.name] ?? step.name}</strong>{' '}
-          <span className="muted">({step.status})</span>
-          {step.message && <p className="steps__message muted">{step.message}</p>}
-        </li>
-      ))}
-    </ol>
-  )
+  return <JobSteps steps={steps} labels={STEP_LABELS} label="Investigation steps" />
 }

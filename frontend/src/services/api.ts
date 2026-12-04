@@ -23,6 +23,17 @@ import type {
   ValidatedResolution,
 } from '../types/investigation'
 import type {
+  AskResponse,
+  DocumentCategory,
+  DocumentChunks,
+  DocumentDetail,
+  DocumentListItem,
+  IndexStatus,
+  Job,
+  SearchResponse,
+  SimilarIncidentsResponse,
+} from '../types/knowledge'
+import type {
   EntryQuery,
   ErrorGroup,
   LogEntryPage,
@@ -221,7 +232,17 @@ export function uploadLogFile(
   file: File,
   onProgress?: (fraction: number) => void,
 ): Promise<LogFile> {
-  const path = `/api/incidents/${incidentId}/logs`
+  const form = new FormData()
+  form.append('file', file) // the backend reads the form field named "file"
+  return uploadForm<LogFile>(`/api/incidents/${incidentId}/logs`, form, onProgress)
+}
+
+/** POST a multipart form with XMLHttpRequest, reporting upload progress (0..1). */
+function uploadForm<T>(
+  path: string,
+  form: FormData,
+  onProgress?: (fraction: number) => void,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', path)
@@ -232,7 +253,7 @@ export function uploadLogFile(
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
-          resolve(JSON.parse(xhr.responseText) as LogFile)
+          resolve(JSON.parse(xhr.responseText) as T)
         } catch {
           reject(new ApiError(xhr.status, 'The server sent an unreadable answer.'))
         }
@@ -241,8 +262,6 @@ export function uploadLogFile(
       }
     }
     xhr.onerror = () => reject(new ApiError(0, 'Upload failed: the server could not be reached.'))
-    const form = new FormData()
-    form.append('file', file) // the backend reads the form field named "file"
     xhr.send(form)
   })
 }
@@ -361,4 +380,54 @@ export function saveResolution(
   data: { text: string; root_cause_id: number | null },
 ): Promise<ValidatedResolution> {
   return sendJson<ValidatedResolution>('PUT', `/api/incidents/${incidentId}/resolution`, data)
+}
+
+// --- Knowledge base (OPS-44) -----------------------------------------------------------
+
+/** Upload a document (PDF, TXT or Markdown). Ingestion then runs in the background. */
+export function uploadDocument(
+  data: { file: File; title: string | null; category: DocumentCategory },
+  onProgress?: (fraction: number) => void,
+): Promise<DocumentDetail> {
+  const form = new FormData()
+  form.append('file', data.file)
+  if (data.title) form.append('title', data.title)
+  form.append('category', data.category)
+  return uploadForm<DocumentDetail>('/api/documents', form, onProgress)
+}
+
+export function fetchDocuments(signal?: AbortSignal): Promise<DocumentListItem[]> {
+  return getJson<DocumentListItem[]>('/api/documents?limit=200', signal)
+}
+
+export function fetchDocument(id: number, signal?: AbortSignal): Promise<DocumentDetail> {
+  return getJson<DocumentDetail>(`/api/documents/${id}`, signal)
+}
+
+export function fetchDocumentChunks(id: number, signal?: AbortSignal): Promise<DocumentChunks> {
+  return getJson<DocumentChunks>(`/api/documents/${id}/chunks`, signal)
+}
+
+export function searchKnowledge(query: string): Promise<SearchResponse> {
+  return sendJson<SearchResponse>('POST', '/api/knowledge/search', { query })
+}
+
+export function askKnowledge(question: string): Promise<AskResponse> {
+  return sendJson<AskResponse>('POST', '/api/knowledge/ask', { question })
+}
+
+export function fetchIndexStatus(signal?: AbortSignal): Promise<IndexStatus> {
+  return getJson<IndexStatus>('/api/knowledge/reembed', signal)
+}
+
+/** Queue a re-embedding job (202), or get the one already queued or running. */
+export function startReembed(): Promise<Job> {
+  return sendJson<Job>('POST', '/api/knowledge/reembed', {})
+}
+
+export function fetchSimilarIncidents(
+  incidentId: number,
+  signal?: AbortSignal,
+): Promise<SimilarIncidentsResponse> {
+  return getJson<SimilarIncidentsResponse>(`/api/incidents/${incidentId}/similar`, signal)
 }

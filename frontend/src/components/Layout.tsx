@@ -14,6 +14,7 @@ export function Layout() {
         </NavLink>
         <nav aria-label="Main">
           <NavLink to="/incidents">Incidents</NavLink>
+          <NavLink to="/knowledge">Knowledge</NavLink>
           <NavLink to="/status">System status</NavLink>
         </nav>
       </header>

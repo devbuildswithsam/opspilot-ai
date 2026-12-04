@@ -4,6 +4,7 @@ import { Layout } from './components/Layout'
 import { EditIncidentPage } from './pages/EditIncidentPage'
 import { IncidentDetailPage } from './pages/IncidentDetailPage'
 import { IncidentListPage } from './pages/IncidentListPage'
+import { KnowledgePage } from './pages/KnowledgePage'
 import { NewIncidentPage } from './pages/NewIncidentPage'
 import { StatusPage } from './pages/StatusPage'
 
@@ -19,6 +20,7 @@ export default function App() {
         <Route path="incidents/new" element={<NewIncidentPage />} />
         <Route path="incidents/:id" element={<IncidentDetailPage />} />
         <Route path="incidents/:id/edit" element={<EditIncidentPage />} />
+        <Route path="knowledge" element={<KnowledgePage />} />
         <Route path="status" element={<StatusPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

@@ -173,6 +173,27 @@ class KnowledgeRepository:
         total, embedded = self.session.execute(query).one()
         return int(total), int(embedded)
 
+    def chunk_counts_by_source(
+        self, config_id: int, source_type: KnowledgeSourceType, source_ids: Sequence[int]
+    ) -> dict[int, tuple[int, int]]:
+        """(chunks, chunks with an embedding) per source, in one query. Sources without
+        chunks are left out."""
+        if not source_ids:
+            return {}
+        query = (
+            select(KnowledgeChunk.source_id, func.count(), func.count(KnowledgeChunk.embedding))
+            .where(
+                KnowledgeChunk.embedding_config_id == config_id,
+                KnowledgeChunk.source_type == source_type,
+                KnowledgeChunk.source_id.in_(list(source_ids)),
+            )
+            .group_by(KnowledgeChunk.source_id)
+        )
+        return {
+            int(source_id): (int(total), int(embedded))
+            for source_id, total, embedded in self.session.execute(query)
+        }
+
     # --- Search (OPS-40) -------------------------------------------------------------
 
     def search_statement(

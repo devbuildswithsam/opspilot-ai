@@ -275,6 +275,16 @@ class KnowledgeIndexService:
             return 0, 0
         return self.repository.chunk_counts(config.id, DOCUMENT, document_id)
 
+    def documents_counts(
+        self, document_ids: list[int]
+    ) -> tuple[EmbeddingConfig | None, dict[int, tuple[int, int]]]:
+        """The current configuration and, per document, (chunks, embedded chunks) in it,
+        for a whole list in one query. Documents without chunks are left out."""
+        config = self.find_current_config()
+        if config is None:
+            return None, {}
+        return config, self.repository.chunk_counts_by_source(config.id, DOCUMENT, document_ids)
+
     def document_chunks(
         self, document_id: int
     ) -> tuple[EmbeddingConfig | None, list[KnowledgeChunk]]:

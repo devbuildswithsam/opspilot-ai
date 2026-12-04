@@ -256,5 +256,27 @@ def test_chunks_of_another_configuration_are_not_shown(api, db_session, monkeypa
     assert db_session.scalars(select(EmbeddingConfig)).all()  # the old one is still there
 
 
+def test_the_list_shows_chunk_counts_and_the_embedding_model(api, monkeypatch):
+    """OPS-44: the Knowledge page shows each document's embedding model."""
+    body = upload(api, SOP, "sop")
+    item = next(d for d in api.get("/api/documents").json() if d["id"] == body["id"])
+    assert item["chunk_count"] == item["embedded_chunk_count"] == body["chunk_count"] > 0
+    assert item["embedding_model"] == {
+        "provider": "mock",
+        "model": "mock-hash",
+        "model_version": "1",
+        "dimension": 384,
+    }
+    assert "job" not in item  # the list stays light
+
+    monkeypatch.setattr(get_settings(), "embedding_dimension", 128)  # not embedded with it yet
+    item = next(d for d in api.get("/api/documents").json() if d["id"] == body["id"])
+    assert (item["chunk_count"], item["embedded_chunk_count"], item["embedding_model"]) == (
+        0,
+        0,
+        None,
+    )
+
+
 def test_chunks_of_an_unknown_document(api):
     assert api.get("/api/documents/999999/chunks").status_code == 404

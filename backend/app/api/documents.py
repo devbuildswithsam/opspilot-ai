@@ -21,9 +21,11 @@ from app.schemas.document import (
     DocumentChunkRead,
     DocumentChunks,
     DocumentDetail,
+    DocumentListItem,
     DocumentPageRead,
     DocumentRead,
     EmbeddingConfigRead,
+    EmbeddingModelRead,
 )
 from app.schemas.job import JobRead
 from app.services.document_service import DocumentService
@@ -126,10 +128,26 @@ def list_documents(
     status: DocumentStatus | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
-) -> list[DocumentRead]:
-    """Knowledge base documents, newest upload first, with their ingestion status."""
+) -> list[DocumentListItem]:
+    """Knowledge base documents, newest upload first, with their ingestion status and
+    their chunk counts and embedding model in the current embedding configuration."""
     documents = service.list_documents(category, status, limit, offset)
-    return [DocumentRead.model_validate(document) for document in documents]
+    config, counts = service.list_chunk_counts(documents)
+    model = EmbeddingModelRead.model_validate(config, from_attributes=True) if config else None
+    items = []
+    for document in documents:
+        chunks, embedded = counts.get(document.id, (0, 0))
+        items.append(
+            DocumentListItem.model_validate(
+                {
+                    **DocumentRead.model_validate(document).model_dump(),
+                    "chunk_count": chunks,
+                    "embedded_chunk_count": embedded,
+                    "embedding_model": model if embedded else None,
+                }
+            )
+        )
+    return items
 
 
 @router.get("/{document_id}", responses=NOT_FOUND)

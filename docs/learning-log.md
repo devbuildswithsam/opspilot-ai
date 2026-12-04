@@ -1472,3 +1472,30 @@ dimensions gives two configurations whose vectors can't be mixed. The main
 test searches after every step of the rebuild and checks which index
 answered: the old one until the switch, the new one after it, and never an
 empty result.
+
+## OPS-44: The Knowledge page (2026-12-04)
+
+**Untrusted text stays text.** The AI's answer is written from documents
+anyone could upload, so it must never be rendered as HTML. A small function
+splits the answer at `[EV-DOC-…]` markers; the text parts become plain React
+text (React escapes it), and only the markers become buttons. A test types
+`<b>` into a fake answer and checks it shows up as the characters `<b>`.
+
+**Reuse the panel, convert the data.** The investigation report already had
+a panel that shows a passage. The search API returns a different shape, so a
+tiny `toReference()` converts a search hit into the panel's shape instead of
+building a second panel.
+
+**Poll only while something is running.** TanStack Query's `refetchInterval`
+can be a function: it returns one second while the document is uploaded or
+processing, and `false` once it's ready or failed. The steps move on screen
+without a timer of our own, and polling stops by itself.
+
+**One query for a list, not one per row.** Showing each document's embedding
+model needed its chunk counts. Asking for them per row would be N extra
+queries; one `GROUP BY source_id` query for the whole page gives them all.
+
+**Don't offer a button the server will refuse.** "Rebuild index" is only
+enabled when the status says a rebuild is needed (the backend answers 409
+otherwise), and it asks for a confirmation, because a rebuild can call a paid
+embedding API for every chunk.

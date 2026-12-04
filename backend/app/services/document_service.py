@@ -123,6 +123,13 @@ class DocumentService:
         """(chunks, embedded chunks) in the current embedding configuration."""
         return KnowledgeIndexService(self.session).document_counts(document.id)
 
+    def list_chunk_counts(
+        self, documents: list[Document]
+    ) -> tuple[EmbeddingConfig | None, dict[int, tuple[int, int]]]:
+        """For the list (OPS-44): the current configuration and each document's
+        (chunks, embedded chunks) in it, in one query."""
+        return KnowledgeIndexService(self.session).documents_counts([d.id for d in documents])
+
     def chunks(self, document_id: int) -> tuple[EmbeddingConfig | None, list[KnowledgeChunk]]:
         """The document's chunks (redacted text) and the configuration that made them."""
         self.get(document_id)
