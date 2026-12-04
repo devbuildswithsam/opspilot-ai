@@ -14,6 +14,8 @@ import { ReportView } from './ReportView'
 
 const STEP_LABELS: Record<string, string> = {
   collect: 'Collect the incident data',
+  search_knowledge: 'Search the knowledge base',
+  similar_incidents: 'Find similar past incidents',
   preprocess: 'Build the redacted evidence summary',
   analyse: 'Ask the AI model',
   validate: 'Check the answer and its citations',
@@ -54,7 +56,8 @@ export function InvestigationsTab({ incidentId }: { incidentId: number }) {
           {running ? 'Investigation running…' : 'Investigate'}
         </button>
         <span className="muted">
-          The AI reads the redacted evidence summary and suggests causes. You decide.
+          The AI reads the redacted evidence, related SOPs and similar past incidents, and suggests
+          causes. You decide.
         </span>
       </div>
       {start.isError && (

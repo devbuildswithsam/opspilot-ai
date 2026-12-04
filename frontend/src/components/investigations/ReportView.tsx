@@ -1,16 +1,19 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import type {
   CitationItem,
   Investigation,
   RcaReportRecord,
   ReportSection,
+  RetrievedItem,
   RootCause,
 } from '../../types/investigation'
 import { ROOT_CAUSE_STATUS_LABELS } from '../../types/investigation'
 import { formatTime } from '../../utils/format'
 import { CitationLinks } from './CitationLinks'
 import { FeedbackPanel } from './FeedbackPanel'
+import { KnowledgeUsed, ReferencePanel } from './KnowledgeUsed'
+import { referencesOf } from './references'
 import { RootCauseStatusForm } from './RootCauseStatusForm'
 
 /**
@@ -28,10 +31,18 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
   const check = (section: ReportSection, index: number) => checks.get(`${section}:${index}`)
   const causes = new Map(investigation.root_causes.map((c) => [c.report_index, c]))
   const unsupported = report.citation_check?.unsupported_claims ?? 0
+  const references = referencesOf(investigation.retrieval)
+  const [openReference, setOpenReference] = useState<RetrievedItem | null>(null)
 
   const cited = (section: ReportSection, index: number, ids: string[]) => (
     <Cited check={check(section, index)}>
-      <CitationLinks incidentId={incidentId} ids={ids} check={check(section, index)} />
+      <CitationLinks
+        incidentId={incidentId}
+        ids={ids}
+        check={check(section, index)}
+        references={references}
+        onOpenReference={setOpenReference}
+      />
     </Cited>
   )
 
@@ -142,6 +153,14 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
             </li>
           ))}
         </ul>
+      )}
+
+      {investigation.retrieval && (
+        <KnowledgeUsed retrieval={investigation.retrieval} onOpenReference={setOpenReference} />
+      )}
+
+      {openReference && (
+        <ReferencePanel item={openReference} onClose={() => setOpenReference(null)} />
       )}
 
       <FeedbackPanel report={report} incidentId={incidentId} />

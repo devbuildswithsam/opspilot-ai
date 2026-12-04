@@ -20,6 +20,11 @@ Metrics (spec Module 8):
 - **Insufficient-evidence handling** (unclear scenarios only): no cause with
   high confidence, and every expected missing item is mentioned.
 - **Latency, tokens, cost:** from the run and the recorded LLM calls.
+- **Knowledge (OPS-42, rca_v2):** how many retrieved passages and past
+  incidents went into the evidence pack, and the share of reports that cite
+  at least one of them (EV-DOC / EV-INC). The Markdown lists them per
+  scenario, so a person can judge whether they were relevant, plus what the
+  leakage guard left out.
 """
 
 from collections.abc import Iterable, Sequence
@@ -77,6 +82,12 @@ class ScenarioResult:
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float | None = None  # None when a model has no price
+    # OPS-42: retrieved items in the pack ({evidence_id, title, score, cited}),
+    # items the leakage guard left out ({evidence_id, reason}), and how many
+    # EV-DOC / EV-INC citations of the report were valid.
+    knowledge: list[dict[str, Any]] = field(default_factory=list)
+    knowledge_excluded: list[dict[str, str]] = field(default_factory=list)
+    knowledge_cited: int = 0
 
     @property
     def key_evidence_recall(self) -> float:
@@ -174,6 +185,8 @@ def scorecard(results: Sequence[ScenarioResult]) -> dict[str, Any]:
         ),
         "no_confirmed_rate": _share(r.no_confirmed for r in ok),
         "insufficient_handling": _share(bool(r.insufficient_handled) for r in unclear),
+        "knowledge_in_pack": _mean(len(r.knowledge) for r in ok) if ok else None,
+        "knowledge_cited_rate": _share(r.knowledge_cited > 0 for r in ok),
         "latency_ms_mean": round(mean(r.latency_ms for r in ok)) if ok else None,
         "latency_ms_p95": _p95([r.latency_ms for r in ok]),
         "input_tokens": sum(r.input_tokens for r in results),
@@ -204,6 +217,8 @@ METRICS: dict[str, tuple[str, str]] = {
     "key_evidence_available": ("Key evidence in the evidence pack", "share"),
     "no_confirmed_rate": ("No hypothesis labelled confirmed", "share"),
     "insufficient_handling": ("Insufficient-evidence handling", "share"),
+    "knowledge_in_pack": ("Retrieved passages + incidents in the pack, mean", "number"),
+    "knowledge_cited_rate": ("Reports citing knowledge (EV-DOC / EV-INC)", "share"),
     "failed_runs": ("Failed runs", "count"),
     "latency_ms_mean": ("Latency, mean", "ms"),
     "latency_ms_p95": ("Latency, p95", "ms"),
@@ -260,6 +275,8 @@ def _fmt(value: Any, kind: str) -> str:
         return f"{value:,.0f} ms"
     if kind == "usd":
         return f"${value:.4f}"
+    if kind == "number":
+        return f"{value:,.1f}"
     return f"{value:,}"
 
 
@@ -276,6 +293,8 @@ def _fmt_delta(value: float | None, kind: str) -> str:
         return f"{sign}${size:.4f}"
     if kind == "ms":
         return f"{sign}{size:,.0f} ms"
+    if kind == "number":
+        return f"{sign}{size:,.1f}"
     return f"{sign}{size:,.0f}"
 
 
@@ -298,6 +317,13 @@ def markdown(run: dict[str, Any]) -> str:
         f"model: `{run['model']}` · RCA schema: `{run['schema_version']}`",
         f"- Scenarios: {metrics['scenarios']} · LLM judge: {'on' if run['judge'] else 'off'}",
     ]
+    corpus = run.get("knowledge_corpus")
+    if corpus:
+        lines.append(
+            f"- Knowledge index (built for the run, {corpus['embedding']} embedder): "
+            f"{corpus['incidents']} sample incidents, {corpus['documents']} sample documents "
+            f"({corpus['chunks']} chunks)"
+        )
     if comparison:
         lines.append(f"- Compared with: `{comparison['previous_run']}`")
         for key, change in comparison["config_changes"].items():
@@ -343,6 +369,19 @@ def markdown(run: dict[str, Any]) -> str:
             f"{s['key_evidence_total']} | {_yes(s['insufficient_handled'])} | "
             f"{s['latency_ms']:,} ms |"
         )
+
+    if any(s.get("knowledge") or s.get("knowledge_excluded") for s in run["scenarios"]):
+        lines += ["", "## Retrieved knowledge (in the evidence pack; ✅ = cited)", "",
+                  "| Scenario | In the pack | Left out by the leakage guard |",
+                  "|---|---|---|"]  # fmt: skip
+        for s in run["scenarios"]:
+            used = "<br>".join(
+                f"{'✅ ' if k['cited'] else ''}`{k['evidence_id']}` {_cell(k['title'])}"
+                + (f" ({k['score']:.2f})" if k.get("score") is not None else "")
+                for k in s.get("knowledge", [])
+            )
+            excluded = ", ".join(f"`{e['evidence_id']}`" for e in s.get("knowledge_excluded", []))
+            lines.append(f"| {s['name']} | {used or '–'} | {excluded or '–'} |")
 
     if run.get("judge_decisions"):
         lines += ["", "## LLM judge decisions (spot-check these)", "",

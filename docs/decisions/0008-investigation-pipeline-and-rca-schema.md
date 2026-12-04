@@ -107,7 +107,9 @@ RcaReport
    shown").
 4. Cited IDs are de-duplicated and kept in their original order.
 5. Valid types in P3: `EV-LOG-<file>:<line>`, `EV-GRP-<incident>-<fp>`,
-   `EV-MRK-<id>`. P4 adds documents and past incidents (`EV-DOC`, `EV-INC`).
+   `EV-MRK-<id>`. P4 adds documents and past incidents (`EV-DOC`, `EV-INC`):
+   OPS-42 puts them into the evidence pack, see
+   [ADR 0013](0013-knowledge-in-investigations.md).
 6. (OPS-29) "Exists and belongs to this incident" is checked strictly: the ID
    must be in the evidence pack the model was shown. The report stores a
    citation score (valid citations / all citations) and the result per item

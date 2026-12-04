@@ -1,17 +1,32 @@
 import { Link } from 'react-router'
 
 import { useErrorGroups, useLogFiles } from '../../hooks/useLogs'
-import type { CitationItem } from '../../types/investigation'
-import { evidenceUrl, parseLogEvidenceId, parseMarkerEvidenceId } from '../../utils/evidence'
+import type { CitationItem, RetrievedItem } from '../../types/investigation'
+import {
+  evidenceUrl,
+  isDocumentEvidenceId,
+  isIncidentEvidenceId,
+  parseLogEvidenceId,
+  parseMarkerEvidenceId,
+} from '../../utils/evidence'
 
 /**
  * The evidence IDs an item of the report cites, as links:
  * - a log line opens the log viewer at that line;
  * - an error group opens its first sample line;
- * - a marker opens the Timeline tab.
+ * - a marker opens the Timeline tab;
+ * - a knowledge base passage (EV-DOC) opens the passage the model was shown;
+ * - a similar past incident (EV-INC) opens that incident's page.
  * IDs the citation check rejected are struck through, with the reason.
  */
-export function CitationLinks(props: { incidentId: number; ids: string[]; check?: CitationItem }) {
+export function CitationLinks(props: {
+  incidentId: number
+  ids: string[]
+  check?: CitationItem
+  /** The investigation's retrieved passages and incidents, by evidence ID (OPS-42). */
+  references?: Map<string, RetrievedItem>
+  onOpenReference?: (item: RetrievedItem) => void
+}) {
   const files = useLogFiles(props.incidentId)
   const groups = useErrorGroups(props.incidentId)
   if (props.ids.length === 0) return null
@@ -29,6 +44,33 @@ export function CitationLinks(props: { incidentId: number; ids: string[]; check?
             <span key={id} className="citation citation--invalid" title={`Not valid: ${reason}`}>
               <s>{id}</s> <span className="muted">({reason})</span>
             </span>
+          )
+        }
+        const reference = props.references?.get(id)
+        if (reference && isDocumentEvidenceId(id)) {
+          return (
+            <button
+              key={id}
+              type="button"
+              className="citation citation--reference"
+              title={`${id}: open the passage`}
+              onClick={() => props.onOpenReference?.(reference)}
+            >
+              {reference.title}
+              {reference.where && ` · ${reference.where}`}
+            </button>
+          )
+        }
+        if (reference?.incident_id && isIncidentEvidenceId(id)) {
+          return (
+            <Link
+              key={id}
+              className="citation"
+              to={`/incidents/${reference.incident_id}`}
+              title={`${id}: ${reference.title}`}
+            >
+              {reference.external_ref ?? id}
+            </Link>
           )
         }
         const line = parseLogEvidenceId(id)

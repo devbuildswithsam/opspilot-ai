@@ -151,6 +151,8 @@ mock unless `LLM_PROVIDER` is set in `.env`. Then it scores the report.
 | Key evidence in the evidence pack | Share of key lines that were in what the model saw. A low value is preprocessing's fault, not the model's. |
 | No hypothesis labelled confirmed | Share of reports whose causes are all *suspected* (must be 100%). |
 | Insufficient-evidence handling | Unclear scenarios only: no high-confidence cause, and every expected missing item is mentioned. |
+| Retrieved passages + incidents in the pack, mean | `rca_v2` (OPS-42): knowledge base passages and similar past incidents that went into the evidence pack, per scenario. Listed per scenario under *Retrieved knowledge*. |
+| Reports citing knowledge (EV-DOC / EV-INC) | `rca_v2`: share of reports with at least one valid `EV-DOC` or `EV-INC` citation. |
 | Latency, tokens, cost | Wall time of the investigation, and the recorded LLM calls (judge calls not included). Cost is `n/a` when a model has no price in `LLM_PRICES`. |
 
 ### The LLM judge (`--judge`)
@@ -162,3 +164,81 @@ hand-written ground truth are sent, never logs. The candidate is fenced as
 data. Every verdict is saved under *LLM judge decisions* for a human to
 spot-check. A wrong judge is a reason to tighten the rubric or the judge
 prompt.
+
+## Knowledge in investigations: `rca_v1` vs `rca_v2` (OPS-42)
+
+`rca_v2` (the default since OPS-42, [ADR 0013](decisions/0013-knowledge-in-investigations.md))
+also gives the model knowledge base passages (`EV-DOC-…`) and similar past
+incidents (`EV-INC-…`). `rca_v1` sees the log evidence only. Compare them with:
+
+```powershell
+uv run python -m app.ai.evaluation.run --prompt-version rca_v1
+uv run python -m app.ai.evaluation.run --prompt-version rca_v2   # compared with the run above
+```
+
+### How the runner makes the comparison fair
+
+- **Its own knowledge index.** For `rca_v2` the runner doesn't use whatever
+  is indexed in your database. Inside its rolled-back transaction it
+  registers its own embedding configuration (the offline **mock embedder**,
+  version `evaluation-corpus-v1`), makes it the active one, seeds the 15
+  sample incidents (with their confirmed causes and validated resolutions)
+  and loads the 4 sample documents, and indexes only those
+  (`app/ai/evaluation/corpus.py`). Same results on every machine; the
+  incidents it creates for the scenarios are never in the index, so one
+  scenario can't find another.
+- **Leakage guard.** The scenarios replay the sample incidents' stories
+  (scenario 01 is INC-10001 told again, 05 is INC-10011, ...), and the sample
+  data holds their answers. Per scenario the runner leaves out of the
+  evidence:
+  - a past incident whose indexed profile matches the scenario's
+    `match_terms` rubric (the rule that scores a cause as a hit), so its
+    confirmed cause or resolution would hand over the answer;
+  - a passage of a past **RCA report** that matches the rubric or belongs to
+    such an incident (the INC-10006 report for scenario 03).
+
+  SOPs and guides stay: they describe procedures, which is the knowledge a
+  real team has (SOP-PAY-07 for the pool-exhaustion scenario is the point of
+  RAG). Twin incidents *without* a recorded answer (e.g. INC-10022 for
+  scenario 10) also stay: they tell the model nothing it could copy. Every
+  run's Markdown lists, per scenario, the items in the pack (✅ = cited) and
+  what the guard left out.
+- **Same log budget rules.** "Key evidence in the evidence pack" is measured
+  on the log part of the pack as the model got it (the limit minus what the
+  retrieved items used).
+
+### Result (2026-12-04, offline mock LLM, 16 scenarios)
+
+Runs [`20261204-141325`](../evaluation/results/20261204-141325.md) (`rca_v1`)
+and [`20261204-141349`](../evaluation/results/20261204-141349.md) (`rca_v2`):
+
+| Metric | rca_v1 | rca_v2 |
+|---|---|---|
+| Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% |
+| Citation validity | 100% | 100% |
+| Key evidence recall | 21% | 21% |
+| Key evidence in the evidence pack | 71% | 71% |
+| Retrieved passages + incidents in the pack, mean | 0 | 0.7 |
+| Reports citing knowledge (EV-DOC / EV-INC) | 0% | 31% |
+| Input tokens (all scenarios) | 23,480 | 29,045 (+24%) |
+| Latency, mean | 529 ms | 608 ms |
+
+What this shows, and what it doesn't:
+
+- **Retrieval finds the right material and nothing else.** 5 of 16 scenarios
+  got reference material, and it is the relevant one: the payment pool SOP
+  and the past POS timeout incident for 05 and 11, the TLS renewal SOP for
+  07, the past mobile checkout incident for 10, the loyalty RCA and incident
+  for 14 (a loyalty-points problem too). The other 11 got nothing, rather
+  than noise; for 7 of them the guard removed the twin incident that holds
+  the answer.
+- **The log evidence didn't lose anything:** key evidence in the pack stays
+  at 71%, because retrieval takes at most 30% of the limit and these
+  scenarios' log summaries fit in the rest.
+- **The cost:** about 24% more input tokens and a few tens of milliseconds
+  per investigation (two embedding calls, all local with the mock).
+- **Root cause accuracy can't move with the mock LLM:** it doesn't analyse,
+  it cites the first IDs it sees (and now the reference blocks too). Whether
+  `rca_v2` finds more causes than `rca_v1` needs both runs repeated with a
+  real model (`LLM_PROVIDER=openai_compatible`; ideally a real embedding
+  model too, with the floors raised).
