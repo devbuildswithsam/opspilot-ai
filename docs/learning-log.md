@@ -1429,3 +1429,46 @@ own scoring rubric. SOPs stay: procedures are the knowledge a real team has.
 can't change; what the comparison does show is that retrieval found the
 right SOPs and incidents (and nothing for the scenarios without one), that
 the log evidence lost nothing, and what it costs (+24% input tokens).
+
+
+## OPS-43: Re-embedding when the embedding settings change (2026-12-04)
+
+**Build the new index next to the old one, then flip a flag.** Deleting the
+old vectors and re-embedding in place would leave search empty for as long
+as the rebuild takes. Instead the new configuration's rows go into the same
+table beside the old ones, searches keep using the `active` one, and the
+switch is one transaction that changes two status values. A search sees
+either the complete old index or the complete new one, never half of each.
+
+**"No gap" needs two guarantees, not one.** Writing new uploads into both
+indexes during the rebuild covers the normal case. It can't cover a process
+that still runs with the old settings, so the last step also compares the
+two indexes ("does the new one have everything the old one can find?") and
+embeds what's missing before switching. Belt and braces, and the check is
+cheap: one grouped query per source type.
+
+**Lock the rows you are about to flip.** The final check and the switch run
+with both configuration rows locked (`SELECT ... FOR UPDATE`). Two switches
+can't interleave, and if something changed between the check and the lock,
+the job goes round again instead of switching an incomplete index.
+
+**Make a long job resumable by skipping what's done.** Every document and
+incident is committed as soon as it is embedded. A retried job asks "is this
+one already complete in the new index?" and skips it, so a rate limit in the
+middle costs one retry, not a full rebuild.
+
+**Re-derive, don't re-read.** Documents are re-chunked from their stored,
+already redacted pages, never from the uploaded files, and incident profiles
+are rebuilt from the current data. Redaction stays a one-way door: raw text
+is never read again just to re-index.
+
+**Detect automatically, act explicitly.** The API and the worker log a
+warning when the settings no longer match the active index, but they don't
+start the rebuild: it may call a paid API for every chunk. A status command
+and an explicit `--start` keep that decision with the engineer.
+
+**Test with two fake models.** The mock embedder at 384 and at 128
+dimensions gives two configurations whose vectors can't be mixed. The main
+test searches after every step of the rebuild and checks which index
+answered: the old one until the switch, the new one after it, and never an
+empty result.

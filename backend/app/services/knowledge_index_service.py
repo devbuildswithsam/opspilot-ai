@@ -9,7 +9,8 @@ Three jobs:
    a later one (the settings changed) stays "building" until the re-embedding
    job (OPS-43) has rebuilt the index with it and switches it on.
 2. **Chunking** a document's redacted pages into `knowledge_chunks` rows
-   (without vectors yet), for the current configuration.
+   (without vectors yet), for the current configuration and, during a
+   rebuild, for the active one too (`index_configs`, OPS-43).
 3. **Embedding** those rows in batches. Only rows without a vector are sent,
    so a retried job continues where it stopped.
 
@@ -163,18 +164,55 @@ class KnowledgeIndexService:
                 503, f"The embedding provider could not embed {what}: {error}"
             ) from error
 
+    def index_configs(self) -> list[EmbeddingConfig]:
+        """The configurations new or changed content is written to (OPS-43).
+
+        Normally just the current one (the settings'). During a rebuild, when
+        the settings point to a new configuration, the **active** one too: it
+        keeps answering searches until the switch, so it must not miss what is
+        added meanwhile (ADR 0011, section 7.5). The current one comes first.
+        """
+        current = self.current_config()
+        active = self.repository.active_config()
+        if active is None or active.id == current.id:
+            return [current]
+        return [current, active]
+
+    def chunk_sizes(self, config: EmbeddingConfig) -> tuple[int, int]:
+        """(chunk size, overlap) of a configuration, read from its chunking version
+        ("md-headings-v1:1200:200"), so an older configuration is chunked with its
+        own sizes. The current chunking rules are used either way: only their
+        sizes are configurable."""
+        try:
+            _rules, size, overlap = config.chunking_version.rsplit(":", 2)
+            return int(size), int(overlap)
+        except ValueError:  # not in the expected format: fall back to the settings
+            return self.settings.chunk_size_chars, self.settings.chunk_overlap_chars
+
     # --- Documents -------------------------------------------------------------------
 
     def chunk_document(
         self, document: Document, pages: list[DocumentPage]
     ) -> tuple[EmbeddingConfig, list[KnowledgeChunk]]:
-        """Replace the document's chunks (current configuration) with fresh ones, unembedded."""
-        config = self.current_config()
+        """Replace the document's chunks with fresh, unembedded ones in every
+        configuration that takes new content (`index_configs`: during a rebuild,
+        the active one too). Returns the current configuration and its rows."""
+        configs = self.index_configs()
+        rows = self.chunk_document_for(document, pages, configs[0])
+        for other in configs[1:]:
+            self.chunk_document_for(document, pages, other)
+        return configs[0], rows
+
+    def chunk_document_for(
+        self, document: Document, pages: list[DocumentPage], config: EmbeddingConfig
+    ) -> list[KnowledgeChunk]:
+        """Replace the document's chunks in one configuration, chunked with its sizes."""
+        size, overlap = self.chunk_sizes(config)
         chunks: list[Chunk] = chunk_document(
             [(page.page_number, page.text) for page in pages],
             document.file_type.value,
-            size=self.settings.chunk_size_chars,
-            overlap=self.settings.chunk_overlap_chars,
+            size=size,
+            overlap=overlap,
         )
         self.repository.delete_chunks(config.id, DOCUMENT, document.id)
         rows = [
@@ -193,7 +231,7 @@ class KnowledgeIndexService:
         ]
         self.repository.add_chunks(rows)
         self.session.flush()
-        return config, rows
+        return rows
 
     def embed_document(
         self,

@@ -4,9 +4,10 @@
     uv run python -m app.jobs.worker --once     # run what's queued now, then exit
 
 On start it marks jobs left "running" by a stopped or crashed worker as
-failed (they can be retried). Then it repeatedly claims the oldest queued job
-and runs it. You can start several workers: SKIP LOCKED makes sure each job
-is taken by exactly one.
+failed (they can be retried) and logs whether the knowledge index matches the
+embedding settings (OPS-43: a warning says how to rebuild it). Then it
+repeatedly claims the oldest queued job and runs it. You can start several
+workers: SKIP LOCKED makes sure each job is taken by exactly one.
 """
 
 import argparse
@@ -24,6 +25,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.jobs.runner import claim_next_job, fail_stale_jobs, run_job
+from app.services.reembed_service import log_index_status
 
 logger = logging.getLogger("app.jobs.worker")
 
@@ -87,6 +89,8 @@ def main(argv: Sequence[str] | None = None, session_factory: SessionFactory | No
     worker = Worker(session_factory)
     signal.signal(signal.SIGTERM, worker.stop)
     worker.recover()
+    with worker.session_factory() as session:
+        log_index_status(session)  # warns when the embedding settings changed (OPS-43)
     if args.once:
         count = worker.run_until_empty()
         logger.info("Ran %s job(s)", count)

@@ -38,6 +38,26 @@ class KnowledgeRepository:
         )
         return self.session.scalars(query).first()
 
+    def configs(self) -> list[EmbeddingConfig]:
+        """Every configuration ever registered, oldest first."""
+        return list(self.session.scalars(select(EmbeddingConfig).order_by(EmbeddingConfig.id)))
+
+    def configs_with_status(self, status: EmbeddingConfigStatus) -> list[EmbeddingConfig]:
+        query = select(EmbeddingConfig).where(EmbeddingConfig.status == status)
+        return list(self.session.scalars(query.order_by(EmbeddingConfig.id)))
+
+    def lock_configs(self, config_ids: Sequence[int]) -> list[EmbeddingConfig]:
+        """Lock these configuration rows until the transaction ends (SELECT ... FOR
+        UPDATE) and reload them: two switches can't run at the same time (OPS-43)."""
+        query = (
+            select(EmbeddingConfig)
+            .where(EmbeddingConfig.id.in_(config_ids))
+            .order_by(EmbeddingConfig.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return list(self.session.scalars(query))
+
     def add_config(self, config: EmbeddingConfig) -> EmbeddingConfig:
         self.session.add(config)
         self.session.flush()  # assigns the id (the index name needs it)
@@ -66,7 +86,45 @@ class KnowledgeRepository:
         query = text("SELECT 1 FROM pg_indexes WHERE indexname = :name")
         return bool(self.session.execute(query, {"name": vector_index_name(config)}).scalar())
 
+    def drop_vector_index(self, config: EmbeddingConfig) -> str:
+        """Drop this configuration's HNSW index (cleanup after a switch, OPS-43)."""
+        name = vector_index_name(config)
+        self.session.execute(text(f"DROP INDEX IF EXISTS {name}"))  # our own name, see above
+        return name
+
     # --- Chunks ----------------------------------------------------------------------
+
+    def delete_config_chunks(self, config_id: int) -> int:
+        """Delete every chunk of one configuration. Returns how many."""
+        result = self.session.execute(
+            delete(KnowledgeChunk).where(KnowledgeChunk.embedding_config_id == config_id)
+        )
+        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
+    def config_chunk_counts(self) -> dict[int, tuple[int, int]]:
+        """{config id: (chunks, chunks with a vector)} for every configuration with rows."""
+        query = select(
+            KnowledgeChunk.embedding_config_id, func.count(), func.count(KnowledgeChunk.embedding)
+        ).group_by(KnowledgeChunk.embedding_config_id)
+        return {
+            int(cid): (int(total), int(done)) for cid, total, done in self.session.execute(query)
+        }
+
+    def indexed_sources(self, config_id: int, source_type: KnowledgeSourceType) -> dict[int, bool]:
+        """{source id: complete?} for every source with rows in this configuration.
+        Complete means every one of its chunks has a vector."""
+        query = (
+            select(
+                KnowledgeChunk.source_id,
+                func.count() == func.count(KnowledgeChunk.embedding),
+            )
+            .where(
+                KnowledgeChunk.embedding_config_id == config_id,
+                KnowledgeChunk.source_type == source_type,
+            )
+            .group_by(KnowledgeChunk.source_id)
+        )
+        return {int(source_id): bool(done) for source_id, done in self.session.execute(query)}
 
     def delete_chunks(
         self, config_id: int, source_type: KnowledgeSourceType, source_id: int

@@ -22,19 +22,22 @@ sends nothing to the provider. `embed_all` does the same for every incident
 (the backfill script, `python -m app.scripts.embed_incidents`).
 
 Like documents, incidents are embedded with the **current** configuration
-(the settings' fingerprint). During a rebuild the active index keeps the old
-profiles until the re-embedding job (OPS-43) switches over.
+(the settings' fingerprint). During a rebuild (OPS-43) they are embedded
+into the still active configuration too, so the index that answers
+"similar incidents" stays up to date until the re-embedding job switches.
 
 Not audited, like error groups: the profile is derived data, rebuilt from
 facts whose changes are already in the audit log. The job and its
 `llm_calls` row record each embedding.
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from app.ai.providers import LLMError
 from app.core.config import Settings, get_settings
 from app.core.errors import NotFoundError
 from app.evidence.incident_profile import (
@@ -56,6 +59,8 @@ from app.repositories.root_cause_repository import RootCauseRepository
 from app.services.embedding_service import EMBEDDING_PURPOSE, EmbeddingService
 from app.services.knowledge_index_service import KnowledgeIndexService
 from app.services.llm_service import CallContext
+
+logger = logging.getLogger(__name__)
 
 JOB_TYPE = "embed_incident"
 INCIDENT = KnowledgeSourceType.INCIDENT
@@ -127,14 +132,50 @@ class IncidentIndexService:
     def embed_incident(
         self, incident_id: int, *, job_id: int | None = None
     ) -> IncidentEmbedOutcome:
-        """Store the incident's profile and its vector in the current configuration,
-        unless the stored one has the same hash. Flushes; the caller commits.
-        Raises the provider's LLMError if embedding fails."""
+        """Store the incident's profile and its vector in the current configuration
+        and, during a rebuild, in the still active one too (OPS-43), unless the
+        stored one has the same hash. Flushes; the caller commits.
+
+        Returns the outcome for the current configuration. Raises the provider's
+        LLMError if embedding fails for it; a failure for the old active
+        configuration is only logged (the new index has the profile, and the
+        re-embedding job's final check adds it again if needed)."""
+        incident = self._incident(incident_id)
+        profile = self.profile(incident)
+        configs = self.index.index_configs()  # the current one first
+        outcome = self._store(incident, profile, configs[0], job_id)
+        for other in configs[1:]:
+            try:
+                self._store(incident, profile, other, job_id)
+            except (LLMError, ValueError) as error:
+                logger.warning(
+                    "%s's profile not added to the old index (configuration %s): %s",
+                    incident.external_ref,
+                    other.id,
+                    error,
+                )
+        return outcome
+
+    def embed_into(
+        self, incident_id: int, config: EmbeddingConfig, *, job_id: int | None = None
+    ) -> IncidentEmbedOutcome:
+        """The same for one given configuration only (the re-embedding job, OPS-43)."""
+        incident = self._incident(incident_id)
+        return self._store(incident, self.profile(incident), config, job_id)
+
+    def _incident(self, incident_id: int) -> Incident:
         incident = self.incidents.get(incident_id)
         if incident is None:
             raise NotFoundError("Incident", incident_id)
-        config = self.index.current_config()
-        profile = self.profile(incident)
+        return incident
+
+    def _store(
+        self,
+        incident: Incident,
+        profile: IncidentProfile,
+        config: EmbeddingConfig,
+        job_id: int | None,
+    ) -> IncidentEmbedOutcome:
         stored = self.stored_chunk(config, incident.id)
         outcome = IncidentEmbedOutcome(
             incident.id, incident.external_ref, False, len(profile.text), config

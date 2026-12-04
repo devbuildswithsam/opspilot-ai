@@ -1,5 +1,6 @@
 """Database queries for background jobs. No business rules, no commits."""
 
+from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy import select
@@ -54,6 +55,15 @@ class JobRepository:
             )
             .limit(1)
         )
+        return self.session.scalars(query).first()
+
+    def latest_of_type(
+        self, job_type: str, statuses: Sequence[JobStatus] | None = None
+    ) -> Job | None:
+        """The newest job of this type (optionally only with one of these statuses)."""
+        query = select(Job).where(Job.type == job_type).order_by(Job.id.desc()).limit(1)
+        if statuses:
+            query = query.where(Job.status.in_(statuses))
         return self.session.scalars(query).first()
 
     def list_recent(self, incident_id: int | None = None, limit: int = 20) -> list[Job]:
