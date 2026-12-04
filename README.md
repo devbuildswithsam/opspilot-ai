@@ -556,6 +556,41 @@ curl.exe -F "file=@sample_data/documents/rca-INC-10006-loyalty-consumer-oom.pdf"
   file). Then the file is kept, and the job itself still succeeds.
 - Uploads and ingestion results are recorded in the audit log.
 
+#### Search and questions with citations (OPS-40)
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/knowledge/search` | `{"query": "...", "top_k": 5}` → the `top_k` closest chunks (cosine similarity), best first, from the **active** embedding configuration only. Each result has its `evidence_id` (`EV-DOC-<document>#c<chunk>`), document, `section` or `page`, text, `score`, `keyword_coverage` and whether it is `relevant` |
+| `POST /api/knowledge/ask` | `{"question": "..."}` → an answer written **only** from the relevant chunks, citing them as `[EV-DOC-3#c2]`, plus `citations` (document, page or heading, text), `invalid_citations`, `sources` (what the model was shown) and the `search` behind it |
+
+- **Relevance:** a chunk is used only if its score is at least `RAG_MIN_SCORE`
+  (default 0.08) **and** it contains at least `RAG_MIN_KEYWORD_COVERAGE`
+  (default 0.6) of the question's content words. If no chunk passes, the answer
+  is *"Insufficient evidence in the knowledge base"* and the LLM is not called,
+  so it can't guess. The defaults suit the keyword-level mock embedder; with a
+  real model (Ollama + `nomic-embed-text`) set `RAG_MIN_KEYWORD_COVERAGE=0` and
+  raise `RAG_MIN_SCORE` (start near 0.5, and check the scores `/search` shows).
+- **`status` of an answer:** `answered` (at least one valid citation),
+  `unsupported` (the model cited none of the passages it was shown: kept, with a
+  warning), `insufficient_evidence` or `reindexing`.
+- **Safety:** the question is redacted before it is embedded or sent; the chunks
+  are already redacted. Chunks go to the model inside `<source>` blocks as
+  untrusted data (prompt `kb_answer_v1`). Citations are checked like in
+  investigations: only IDs of passages the model was shown count.
+- **Re-indexing:** while new embedding settings wait for a rebuild, searches keep
+  using the active index, embedding the question with its own (old) embedder. If
+  that embedder can't be reached, both endpoints answer `reindexing` instead of
+  mixing vectors from different configurations.
+- **Mock LLM:** with the default `LLM_PROVIDER=mock` the answer is extractive: it
+  quotes the start of the top passages, each with its citation.
+- Embedding the question and each answer are rows in `llm_calls` (purposes
+  `knowledge_query`, `knowledge_answer`); each question is an audit event
+  (`knowledge.asked`, redacted question and outcome).
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/api/knowledge/ask -H "Content-Type: application/json" -d '{\"question\": \"How do I renew the TLS certificate of the API gateway?\"}'
+```
+
 Tests:
 
 ```powershell

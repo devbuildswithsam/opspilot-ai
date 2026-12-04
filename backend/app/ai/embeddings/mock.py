@@ -11,6 +11,12 @@ work offline. How it works (ADR 0011):
 Texts that share words get similar vectors. It doesn't understand meaning
 ("restart" and "reboot" are unrelated to it), but it gives the same vectors
 on every machine and every run, so tests can check exact results.
+
+A search question is embedded **without its filler words** ("how", "do",
+"the": see keywords.py). Those words are in every chunk, so with them every
+chunk looked a little similar to every question, even an off-topic one.
+Only the question changes: the stored chunk vectors stay exactly the same,
+so this doesn't change the embedding configuration (OPS-40).
 """
 
 import hashlib
@@ -18,6 +24,7 @@ import re
 from collections.abc import Sequence
 
 from app.ai.embeddings.base import EmbeddingResult, normalize
+from app.ai.embeddings.keywords import content_words
 
 WORD = re.compile(r"[a-z0-9]+")
 
@@ -45,6 +52,14 @@ class MockEmbeddingProvider:
     def embed(self, texts: Sequence[str]) -> EmbeddingResult:
         self.calls += 1
         return EmbeddingResult(vectors=[self.vector(text) for text in texts], model=self._model)
+
+    def embed_query(self, text: str) -> EmbeddingResult:
+        self.calls += 1
+        return EmbeddingResult(vectors=[self.query_vector(text)], model=self._model)
+
+    def query_vector(self, text: str) -> list[float]:
+        """The vector of a search question: its content words only."""
+        return self.vector(" ".join(content_words(text)))
 
     def vector(self, text: str) -> list[float]:
         words = WORD.findall(text.lower())

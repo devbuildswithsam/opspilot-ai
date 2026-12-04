@@ -3,8 +3,9 @@
     EV-LOG-12:47           log file 12, the log entry starting at line 47
     EV-GRP-7-3f2a9c01b4de  incident 7's error group with that fingerprint
     EV-MRK-5               timeline marker 5, added by an engineer
+    EV-DOC-3#c2            knowledge base document 3, chunk 2 (counted from 0)
 
-Later stories add EV-DOC-..., EV-MET-..., EV-INC-... The IDs are plain text,
+Later stories add EV-MET-..., EV-INC-... The IDs are plain text,
 so they survive being written into a prompt and copied back by an LLM, and
 `find_evidence_ids` can pick them out of any answer to check them.
 """
@@ -45,13 +46,26 @@ class MarkerEvidence:
         return f"EV-MRK-{self.marker_id}"
 
 
-EvidenceRef = LogEvidence | GroupEvidence | MarkerEvidence
+@dataclass(frozen=True)
+class DocumentChunkEvidence:
+    """A chunk of a knowledge base document (OPS-40), in the active embedding
+    configuration. `chunk_index` is the chunk's position, counted from 0."""
+
+    document_id: int
+    chunk_index: int
+
+    def __str__(self) -> str:
+        return f"EV-DOC-{self.document_id}#c{self.chunk_index}"
+
+
+EvidenceRef = LogEvidence | GroupEvidence | MarkerEvidence | DocumentChunkEvidence
 
 _NUMBER = r"[1-9]\d{0,9}"  # no leading zeros, so each ID has exactly one spelling
 _LOG = rf"EV-LOG-(?P<file>{_NUMBER}):(?P<line>{_NUMBER})"
 _GROUP = rf"EV-GRP-(?P<incident>{_NUMBER})-(?P<fingerprint>[0-9a-f]{{{FINGERPRINT_LENGTH}}})"
 _MARKER = rf"EV-MRK-(?P<marker>{_NUMBER})"
-_ANY = re.compile(rf"(?<![\w-])(?:{_LOG}|{_GROUP}|{_MARKER})(?![\w:-])")
+_DOC = rf"EV-DOC-(?P<document>{_NUMBER})#c(?P<chunk>0|{_NUMBER})"
+_ANY = re.compile(rf"(?<![\w-])(?:{_LOG}|{_GROUP}|{_MARKER}|{_DOC})(?![\w:#-])")
 MAX_INT = 2_147_483_647  # the database's integer limit
 
 
@@ -67,6 +81,10 @@ def marker_evidence_id(marker_id: int) -> str:
     return str(MarkerEvidence(marker_id))
 
 
+def document_chunk_evidence_id(document_id: int, chunk_index: int) -> str:
+    return str(DocumentChunkEvidence(document_id, chunk_index))
+
+
 def parse_evidence_id(text: str) -> EvidenceRef:
     """'EV-LOG-12:47' -> LogEvidence(12, 47). Raises InvalidEvidenceId."""
     match = _ANY.fullmatch(text.strip())
@@ -76,6 +94,9 @@ def parse_evidence_id(text: str) -> EvidenceRef:
     if match["file"] is not None:
         ref = LogEvidence(int(match["file"]), int(match["line"]))
         numbers = (ref.log_file_id, ref.line_no)
+    elif match["document"] is not None:
+        ref = DocumentChunkEvidence(int(match["document"]), int(match["chunk"]))
+        numbers = (ref.document_id, ref.chunk_index)
     elif match["marker"] is not None:
         ref = MarkerEvidence(int(match["marker"]))
         numbers = (ref.marker_id,)

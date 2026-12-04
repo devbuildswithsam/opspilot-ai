@@ -196,7 +196,8 @@ The chunk text is stored again for each configuration. That costs a little
 space, but each configuration is a complete, independent index: a chunk size
 change can't leave old vectors pointing at new chunks. The evidence ID of a
 chunk (for citations, spec "Assign evidence IDs") is built from the source and
-`chunk_index`, for example `DOC-12-C3`. An investigation saves the text it
+`chunk_index`, for example `EV-DOC-12#c3` (chunk 3 of document 12, counted
+from 0; the format was fixed in OPS-40, following the spec's example). An investigation saves the text it
 cited, so old reports stay readable after re-embedding.
 
 Documents, incidents and validated resolutions share one table, so there is
@@ -249,6 +250,43 @@ migration runs `CREATE EXTENSION IF NOT EXISTS vector`.
 6. When the job is done, one transaction marks the new configuration `active` and the old one `retired`. A later cleanup drops the retired rows and index.
 7. If the old configuration's embedder can't be rebuilt (for example a different hosted provider whose key is gone), search answers "the knowledge base is being re-indexed" until the switch. It never compares vectors from different configurations.
 
+### 8. Search and questions (added in OPS-40)
+
+- `POST /api/knowledge/search` embeds the (redacted) query with the **active**
+  configuration's embedder and runs the query from section 6. A test checks
+  with `EXPLAIN` that the configuration's HNSW index can serve it. With only a
+  few dozen chunks Postgres prefers a btree scan plus a sort, which is just as
+  fast at that size; the test switches table scans and sorts off to prove the
+  index matches.
+- **Relevance check.** A chunk is used to answer only if (1) its score is at
+  least `RAG_MIN_SCORE` **and** (2) it contains at least
+  `RAG_MIN_KEYWORD_COVERAGE` of the question's *content words* (filler words
+  such as "how" or "the" left out). If none passes, `/ask` answers
+  "insufficient evidence in the knowledge base" **without calling the LLM**.
+  Why two checks: with the mock embedder a score alone can't tell on-topic
+  from off-topic. Measured on the four sample documents, on-topic questions
+  scored 0.09 to 0.41 and off-topic ones up to 0.17 (hash collisions with a
+  short question are noise). Keyword coverage separates them: 12 of 14
+  on-topic questions pass with the defaults, 0 of 14 off-topic ones. A real
+  model gives meaningful scores but matches synonyms, so with one set the
+  coverage to 0 and tune the score (start near 0.5; `/search` shows scores).
+- **The mock embeds a question without its filler words.** Those words are in
+  every chunk, so they made every chunk look similar to every question. Only
+  the query vector changes, so stored vectors and the fingerprint don't. The
+  embedder interface gained `embed_query(text)` for this (the OpenAI-compatible
+  adapter simply embeds the text).
+- `POST /api/knowledge/ask` sends only the relevant chunks to the LLM, fenced
+  as untrusted `<source>` blocks (prompt `kb_answer_v1`), and asks for JSON
+  (`answer`, `evidence_ids`, `insufficient_evidence`). Like investigations: one
+  repair call if the JSON is invalid; then the P3 citation rule
+  (`split_citations`): only IDs of passages the model was shown count. An
+  answer with no valid citation is kept but marked `unsupported`, with a
+  warning. The model can also answer `insufficient_evidence` itself.
+- During a pending rebuild (section 7, step 4) the active index answers. If
+  its embedder can't be rebuilt or reached, both endpoints answer
+  `reindexing`. If the active configuration *is* the current one and its
+  embedder fails, the API answers 503.
+
 ## Settings (added in OPS-37)
 
 | Setting                        | Default   | Meaning                                                      |
@@ -264,7 +302,9 @@ migration runs `CREATE EXTENSION IF NOT EXISTS vector`.
 | `EMBEDDING_MAX_RETRIES`        | `2`       | extra attempts after a rate limit, server error or timeout   |
 | `CHUNK_SIZE_CHARS`             | `1200`    | 200 to 8000                                                  |
 | `CHUNK_OVERLAP_CHARS`          | `200`     | 0 to 2000, and less than half the chunk size                 |
-| `RAG_TOP_K`                    | `5`       | chunks returned by a search (OPS-40 may add a score cut-off) |
+| `RAG_TOP_K`                    | `5`       | chunks returned by a search                                  |
+| `RAG_MIN_SCORE`                | `0.08`    | OPS-40: lowest cosine score a chunk needs to be used         |
+| `RAG_MIN_KEYWORD_COVERAGE`     | `0.6`     | OPS-40: share of the question's content words a chunk needs  |
 
 Settings are checked at startup: `openai_compatible` without a base URL or
 model, or an overlap that is too big, stops the app with a clear message.

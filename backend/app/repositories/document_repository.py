@@ -13,6 +13,13 @@ class DocumentRepository:
     def get(self, document_id: int) -> Document | None:
         return self.session.get(Document, document_id)
 
+    def get_many(self, document_ids: list[int]) -> dict[int, Document]:
+        """The documents with these IDs, by ID (missing ones are left out)."""
+        if not document_ids:
+            return {}
+        query = select(Document).where(Document.id.in_(document_ids))
+        return {document.id: document for document in self.session.scalars(query)}
+
     def add(self, document: Document) -> Document:
         self.session.add(document)
         return document

@@ -5,8 +5,9 @@ new module, never an edit of an old one, so every stored report can say
 exactly which prompt produced it.
 """
 
-from app.ai.prompts import rca_v1
+from app.ai.prompts import kb_answer_v1, rca_v1
 
 CURRENT_RCA_PROMPT = rca_v1
+CURRENT_KB_PROMPT = kb_answer_v1  # knowledge base questions (OPS-40)
 
-__all__ = ["CURRENT_RCA_PROMPT", "rca_v1"]
+__all__ = ["CURRENT_KB_PROMPT", "CURRENT_RCA_PROMPT", "kb_answer_v1", "rca_v1"]
