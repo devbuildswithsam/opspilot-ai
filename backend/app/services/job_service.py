@@ -5,6 +5,7 @@ The worker process runs it later. With JOB_EXECUTION=inline (tests, quick
 experiments) it runs straight away instead, inside the caller's request.
 """
 
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -27,9 +28,18 @@ class JobService:
         self.audit = audit or AuditService(session)
 
     def enqueue(
-        self, job_type: str, payload: dict[str, Any], incident_id: int | None = None
+        self,
+        job_type: str,
+        payload: dict[str, Any],
+        incident_id: int | None = None,
+        *,
+        claim: bool = False,
     ) -> Job:
-        """Store a new queued job (commits). Unknown job types raise UnknownJobType."""
+        """Store a new queued job (commits). Unknown job types raise UnknownJobType.
+
+        `claim=True` stores it as already "running" instead, so no worker takes
+        it: the caller runs it itself with `run_job` (a CLI that shows progress).
+        """
         definition = get_job_type(job_type)
         job = self.jobs.add(
             Job(
@@ -44,7 +54,13 @@ class JobService:
                 ],
             )
         )
+        if claim:
+            job.status = JobStatus.RUNNING
+            job.attempts = 1
+            job.started_at = job.heartbeat_at = datetime.now(UTC)
         self.session.commit()
+        if claim:
+            return job
         return self._run_inline_if_configured(job)
 
     def get(self, job_id: int) -> Job:

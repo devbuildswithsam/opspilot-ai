@@ -1,12 +1,15 @@
-"""API shapes for knowledge base search and questions (OPS-40)."""
+"""API shapes for knowledge base search and questions (OPS-40) and re-embedding (OPS-43)."""
 
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.ai.citations import InvalidCitation
 from app.models.document import DocumentCategory
+from app.models.knowledge import EmbeddingConfig
 from app.schemas.document import EmbeddingConfigRead
+from app.schemas.job import JobRead
 from app.services.knowledge_search_service import (
     AnswerOutcome,
     AnswerStatus,
@@ -14,6 +17,7 @@ from app.services.knowledge_search_service import (
     SearchOutcome,
     SearchStatus,
 )
+from app.services.reembed_service import IndexStatus
 
 QueryText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 TopK = Annotated[int | None, Field(default=None, ge=1, le=50)]
@@ -124,4 +128,48 @@ class AskResponse(BaseModel):
             model=outcome.model,
             prompt_version=outcome.prompt_version,
             repaired=outcome.repaired,
+        )
+
+
+# --- Re-embedding (OPS-43) ---------------------------------------------------------------------
+
+
+class IndexConfigRead(EmbeddingConfigRead):
+    """One embedding configuration and how many chunks it holds."""
+
+    retired_at: datetime | None
+    chunks: int
+    embedded_chunks: int
+
+
+class IndexStatusResponse(BaseModel):
+    """Does the knowledge index use the configured embedding settings?"""
+
+    settings_fingerprint: str
+    rebuild_needed: bool  # the settings point to another configuration than the active one
+    message: str
+    active: IndexConfigRead | None  # the one searches use
+    target: IndexConfigRead | None  # the settings' configuration, when it isn't active yet
+    configs: list[IndexConfigRead]  # every configuration ever used
+    job: JobRead | None  # the latest re-embedding job, with its steps' progress
+
+    @classmethod
+    def from_status(cls, status: IndexStatus) -> "IndexStatusResponse":
+        def read(config: EmbeddingConfig | None) -> IndexConfigRead | None:
+            if config is None:
+                return None
+            chunks, embedded = status.chunk_counts.get(config.id, (0, 0))
+            base = EmbeddingConfigRead.model_validate(config).model_dump()
+            return IndexConfigRead(
+                **base, retired_at=config.retired_at, chunks=chunks, embedded_chunks=embedded
+            )
+
+        return cls(
+            settings_fingerprint=status.settings_fingerprint,
+            rebuild_needed=status.rebuild_needed,
+            message=status.message,
+            active=read(status.active),
+            target=read(status.target),
+            configs=[c for c in (read(config) for config in status.configs) if c is not None],
+            job=JobRead.model_validate(status.job) if status.job is not None else None,
         )

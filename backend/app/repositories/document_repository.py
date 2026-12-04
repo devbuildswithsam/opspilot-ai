@@ -42,6 +42,11 @@ class DocumentRepository:
             query = query.where(Document.status == status)
         return list(self.session.scalars(query.limit(limit).offset(offset)))
 
+    def ready_ids(self) -> list[int]:
+        """IDs of the documents whose redacted text is stored ("ready"), oldest first."""
+        query = select(Document.id).where(Document.status == DocumentStatus.READY)
+        return list(self.session.scalars(query.order_by(Document.id)))
+
     def pages(self, document_id: int) -> list[DocumentPage]:
         query = (
             select(DocumentPage)

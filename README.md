@@ -524,7 +524,7 @@ The design is in [ADR 0011](docs/decisions/0011-rag-chunking-embeddings-and-pgve
 - **Chunking:** plain Python (no LangChain). Markdown is split at headings, PDFs per page. Chunks are about 1200 characters with a 200-character overlap inside a section.
 - **Embeddings:** `EMBEDDING_PROVIDER=mock` (the default) is a built-in hashing embedder that needs no download or network. For real semantic search, use a local Ollama: `EMBEDDING_PROVIDER=openai_compatible`, `EMBEDDING_BASE_URL=http://localhost:11434/v1`, `EMBEDDING_MODEL=nomic-embed-text`, `EMBEDDING_DIMENSION=768`.
 - **Storage:** pgvector, with every vector tagged by its embedding configuration (provider, model, version, dimension, chunking version), and one HNSW index per configuration.
-- **Re-embedding:** changing any embedding or chunking setting changes the configuration's fingerprint. A background job rebuilds the vectors, and searches keep using the old ones until it's done.
+- **Re-embedding:** changing any embedding or chunking setting changes the configuration's fingerprint. A job rebuilds the vectors, and searches keep using the old ones until it's done (see [Re-embedding](#re-embedding-after-changing-the-embedding-settings-ops-43) below).
 
 Only redacted text is ever embedded. All the settings are in `.env.example`.
 
@@ -642,6 +642,43 @@ curl.exe -X POST http://127.0.0.1:8000/api/knowledge/ask -H "Content-Type: appli
 ```powershell
 curl.exe http://127.0.0.1:8000/api/incidents/15/similar   # INC-10025 (POS timeouts) -> INC-10011 first
 ```
+
+#### Re-embedding after changing the embedding settings (OPS-43)
+
+Vectors from different models (or chunk sizes) can't be compared, so a change
+to `EMBEDDING_PROVIDER`, `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`,
+`EMBEDDING_MODEL_VERSION`, `EMBEDDING_DIMENSION`, `CHUNK_SIZE_CHARS` or
+`CHUNK_OVERLAP_CHARS` needs a rebuilt index. Nothing starts by itself: the API
+and the worker log a **warning** at startup when the settings no longer match
+the active index, and you start the rebuild yourself.
+
+```powershell
+cd backend
+uv run python -m app.scripts.reembed                 # status: is a rebuild needed?
+uv run python -m app.scripts.reembed --start         # rebuild now (progress per step)
+uv run python -m app.scripts.reembed --cleanup       # afterwards: drop the old vectors
+```
+
+- **No gap.** Searches (knowledge search, `/ask`, similar incidents,
+  investigations) keep using the old **active** index until the new one is
+  complete. Then one transaction switches: the new configuration becomes
+  `active`, the old one `retired`.
+- **Nothing added meanwhile is lost.** During the rebuild, new uploads and
+  changed incidents are embedded into **both** indexes, and the last step checks
+  that the new index has everything the old one has before it switches.
+- **Resumable.** If the embedding provider fails, the job fails and the old
+  index keeps answering. Run `--start` again (or retry the job): finished
+  documents and incidents are skipped.
+- Documents are re-chunked from their stored **redacted** text, never from the
+  raw files. Incident profiles are rebuilt from the current data.
+- `--start --queue` only queues the job for the worker. `--cleanup` refuses the
+  active configuration; `--cleanup --config-id 3` cleans up only that one.
+  Switching back to an older configuration rebuilds it from scratch.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/knowledge/reembed` | `rebuild_needed`, a readable `message`, the `active` configuration and the settings' `target`, every configuration with its chunk counts, and the latest re-embedding `job` with its steps |
+| `POST /api/knowledge/reembed` | Queue the re-embedding job (202, the job; follow it with `GET /api/jobs/{id}`). Returns the running one if there is one; 409 if the index already matches the settings |
 
 Tests:
 

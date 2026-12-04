@@ -26,6 +26,11 @@ job, which can be retried (POST /api/jobs/{id}/retry).
 
 Chunking and embedding (OPS-39, ADR 0011) only read `document_pages`, which
 is already redacted, so only redacted text reaches the embedding provider.
+During a rebuild (the settings point to a new embedding configuration,
+OPS-43), "chunk" and "embed" write to **both** the new configuration and the
+still active one, so the index that answers searches doesn't miss the new
+document. If the old embedder fails, only the new index gets it (the job
+still succeeds); the re-embedding job's final check covers that case.
 "embed" saves each batch as it arrives: a retried job sends only the chunks
 that still have no vector. A provider error (rate limit that didn't clear,
 wrong dimension, unreachable Ollama) marks the document "failed" with the
@@ -34,6 +39,7 @@ Jobs created before the step list changed keep their old step rows; the
 runner needs the step lists to match, so finish or drop those first.
 """
 
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -45,7 +51,9 @@ from app.preprocessing.documents import ExtractedDocument, ExtractionError, extr
 from app.preprocessing.redaction import Redactor
 from app.repositories.document_repository import DocumentRepository
 from app.services.audit_service import AuditService
-from app.services.knowledge_index_service import KnowledgeIndexService
+from app.services.knowledge_index_service import DOCUMENT, KnowledgeIndexService
+
+logger = logging.getLogger(__name__)
 
 NAME = "ingest_document"
 ENTITY = "document"
@@ -149,30 +157,56 @@ def embed(context: JobContext) -> str:
         return SKIPPED
     document = _document(context)
     service = KnowledgeIndexService(context.session)
-    config = service.current_config()
-    if context.state.get("embedding_config_id") != config.id:
-        # The embedding settings changed since "chunk" ran: chunk again with them.
-        raise RuntimeError(
-            "The embedding settings changed since the chunk step. Re-upload the document "
-            "or let re-embedding (OPS-43) index it."
-        )
+    configs = service.index_configs()  # the current one first; during a rebuild the active too
+    current = configs[0]
+    pages: list[DocumentPage] | None = None
+    lines: list[str] = []
+    for config in configs:
+        if service.repository.chunk_counts(config.id, DOCUMENT, document.id)[0] == 0:
+            # The settings changed (or a rebuild started) since "chunk" ran:
+            # chunk for this configuration now.
+            if pages is None:
+                pages = DocumentRepository(context.session).pages(document.id)
+            service.chunk_document_for(document, pages, config)
 
-    def progress(done: int, total: int) -> None:
-        context.progress(f"Embedded {done:,} of {_plural(total, 'chunk')}…")
+        def progress(done: int, total: int, label: str = config.model) -> None:
+            context.progress(f"Embedded {done:,} of {_plural(total, 'chunk')} ({label})…")
 
-    try:
-        outcome = service.embed_document(document, config, job_id=context.job.id, on_batch=progress)
-    except LLMError as error:
-        # Keep the reason on the document (committed, so the runner's rollback
-        # of this step doesn't lose it), then fail the job: it can be retried.
-        _mark_failed(context, document, f"Embedding failed: {error}")
-        context.session.commit()
-        raise
-    context.state["embedded"] = outcome.embedded
-    return (
-        f"Embedded {_plural(outcome.embedded, 'chunk')} with {outcome.provider}/"
-        f"{outcome.model} ({config.dimension} dimensions) in {_plural(outcome.calls, 'call')}."
-    )
+        try:
+            outcome = service.embed_document(
+                document, config, job_id=context.job.id, on_batch=progress
+            )
+        except (LLMError, ValueError) as error:
+            if config.id != current.id:
+                # The old, still active index during a rebuild (OPS-43): its
+                # embedder may be gone. The new index has the document, and
+                # the re-embedding job's final check adds it again if needed.
+                logger.warning("Document %s not added to the old index: %s", document.id, error)
+                lines.append(f"Not added to the old active index ({error}).")
+                continue
+            # Keep the reason on the document (committed, so the runner's rollback
+            # of this step doesn't lose it), then fail the job: it can be retried.
+            _mark_failed(context, document, f"Embedding failed: {error}")
+            context.session.commit()
+            raise
+        if config.id == current.id:
+            context.state["chunks"] = service.repository.chunk_counts(
+                config.id, DOCUMENT, document.id
+            )[0]
+            context.state["embedded"] = outcome.embedded
+            lines.insert(
+                0,
+                f"Embedded {_plural(outcome.embedded, 'chunk')} with {outcome.provider}/"
+                f"{outcome.model} ({config.dimension} dimensions) in "
+                f"{_plural(outcome.calls, 'call')}.",
+            )
+        else:
+            lines.append(
+                f"Also embedded {_plural(outcome.embedded, 'chunk')} into the active index "
+                f"(configuration {config.id}) while the new one is being built."
+            )
+    context.state["embedding_config_id"] = current.id
+    return " ".join(lines)
 
 
 def finish(context: JobContext) -> str:

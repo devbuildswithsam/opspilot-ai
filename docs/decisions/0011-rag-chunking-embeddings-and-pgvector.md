@@ -243,13 +243,58 @@ migration runs `CREATE EXTENSION IF NOT EXISTS vector`.
 
 ### 7. Re-embedding when the model or chunking changes
 
-1. When the API or the worker starts, it computes the fingerprint from the settings.
-2. If no `embedding_configs` row has that fingerprint, it adds one with status `building`, creates its index, and queues one **`reembed`** job (a Postgres job, ADR 0009). With no `active` configuration yet (first start), an empty knowledge base is switched to `active` at once.
-3. The `reembed` job (OPS-43) goes through every document, incident and validated resolution, chunks and embeds it with the new configuration, and records progress as job steps ("120 of 340 sources"). It is safe to restart: sources that already have rows for the new configuration are skipped.
+1. When the API or the worker starts, it compares the fingerprint from the settings with the `active` configuration and logs a **warning** if they differ (with the command to run). It doesn't start the rebuild itself (changed in OPS-43, see below).
+2. The first time new content is indexed with new settings (or the rebuild is started), a row with that fingerprint is added with status `building`, with its index. With no `active` configuration yet (first start), an empty knowledge base is switched to `active` at once.
+3. The `reembed` job (OPS-43) goes through every document and incident, chunks and embeds it with the new configuration, and records progress as job steps ("3 of 4 documents (2 embedded, 1 already done)"). It is safe to restart: sources that are already complete in the new configuration are skipped.
 4. **While it runs, searches keep using the `active` configuration.** The query is embedded with the old configuration's provider and model, rebuilt from its `embedding_configs` row (the API key still comes from the settings). This works whenever the old provider can still be reached, for example after changing the chunk size, switching from the mock to Ollama, or changing Ollama models.
 5. New uploads during the rebuild are embedded with **both** the `active` and the `building` configuration, so neither index misses them.
 6. When the job is done, one transaction marks the new configuration `active` and the old one `retired`. A later cleanup drops the retired rows and index.
 7. If the old configuration's embedder can't be rebuilt (for example a different hosted provider whose key is gone), search answers "the knowledge base is being re-indexed" until the switch. It never compares vectors from different configurations.
+
+#### As built (OPS-43)
+
+- **Started explicitly, not at startup.** A rebuild re-embeds everything and
+  may call a paid API, so starting the API never kicks it off. The startup
+  check only logs; you run `python -m app.scripts.reembed --start` (runs the
+  job in that process and prints each step) or `POST /api/knowledge/reembed`
+  (queues it for the worker). `GET /api/knowledge/reembed` and the CLI without
+  arguments show the status. One `reembed` job at a time.
+- **Job steps:** `prepare` (revive a retired target, create its HNSW index if
+  missing, retire other `building` configurations the settings moved away
+  from), `documents`, `incidents`, `switch`. The payload holds the target
+  configuration's ID, so the job doesn't depend on the worker's own settings;
+  every embedder is rebuilt from its configuration row.
+- **No gap: dual writes *and* a final check.** We do both options from
+  step 5. `KnowledgeIndexService.index_configs()` is the current configuration
+  plus, during a rebuild, the active one: document ingestion (`chunk` and
+  `embed` steps) and incident profiles (`embed_incident`) write to each. If the
+  old embedder fails there, only the new index gets the item (logged); the job
+  doesn't fail. Dual writes alone could still miss something written by a
+  process that had the old settings, so the `switch` step first lists every
+  document and incident that the active index can find but the new one can't
+  (or only partly), embeds those, and then, with both configuration rows
+  locked (`SELECT ... FOR UPDATE`), checks again and flips both statuses in
+  one transaction. If something keeps arriving, it goes round again (at most
+  three times) and otherwise fails without switching: the job can be retried.
+- **Documents are re-chunked from `document_pages`** (already redacted), never
+  from the raw files, with the target's own chunk sizes, read from its
+  `chunking_version` (`md-headings-v1:800:200`). So during a rebuild the
+  active configuration also gets new uploads chunked with *its* sizes.
+- **Incidents** get their profile rebuilt from the current data
+  (`IncidentIndexService.embed_into`); the hash check skips unchanged ones.
+- **Statuses:** `building → active → retired`. A retired configuration that
+  the settings point to again (switching back) is rebuilt from scratch: its
+  old rows are deleted in `prepare` because they may be out of date.
+- **Cleanup:** `python -m app.scripts.reembed --cleanup [--config-id N]`
+  deletes the chunks of retired configurations and drops their HNSW index. It
+  refuses an `active` or `building` configuration. The `embedding_configs`
+  row stays, for the audit trail and to keep its ID if it is used again.
+- **Audited:** `embedding_config.rebuild_started`, `.revived`, `.abandoned`,
+  `.retired`, `.activated` and `.cleaned_up`, each with the job ID.
+- **Tests** use two fake models: the mock at 384 and at 128 dimensions. They
+  search after every step and check that results come from the old index
+  until the switch and from the new one after it, plus dual writes, the
+  catch-up, a failed job and its retry, cleanup, switching back and the CLI.
 
 ### 8. Search and questions (added in OPS-40)
 
