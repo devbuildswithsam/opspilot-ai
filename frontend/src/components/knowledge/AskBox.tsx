@@ -1,7 +1,7 @@
 import { useAskKnowledge } from '../../hooks/useKnowledge'
 import type { AskResponse, SearchHit } from '../../types/knowledge'
 import { QueryForm } from './QueryForm'
-import { splitAnswer, whereOf } from './passages'
+import { plainSnippet, splitAnswer, whereOf } from './passages'
 
 /**
  * Ask a question; the AI answers from the knowledge base only and cites its
@@ -71,7 +71,7 @@ function Answer({ answer, onOpen }: { answer: AskResponse; onOpen: (hit: SearchH
       <p className="answer__text">
         {splitAnswer(answer.answer).map((part, position) =>
           part.kind === 'text' ? (
-            <span key={position}>{part.text}</span>
+            <span key={position}>{plainSnippet(part.text)}</span>
           ) : (
             <span key={position} className="answer__citations">
               {part.ids.map((id) => {
