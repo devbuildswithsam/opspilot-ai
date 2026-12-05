@@ -7,6 +7,7 @@ import pytest
 from app.ai.citations import NOT_IN_PACK, check_citations, describe
 from app.ai.providers.base import StructuredRequest
 from app.ai.rca_schema import RcaReport
+from app.core.config import get_settings
 from app.evidence.ids import find_evidence_ids
 from tests.test_investigations import LOG, incident_with_logs, scripted, start  # noqa: F401
 from tests.test_log_upload import (
@@ -113,7 +114,9 @@ def evidence_ids_of(client, incident_id: int) -> list[str]:
     return response.json()["evidence_ids"]
 
 
-def test_the_job_flags_fake_and_foreign_ids(api, scripted):  # noqa: F811
+def test_the_job_flags_fake_and_foreign_ids(api, scripted, monkeypatch):  # noqa: F811
+    # The first report as checked; its second pass is tested in test_second_pass_investigation.
+    monkeypatch.setattr(get_settings(), "investigation_second_pass", False)
     other = create_incident(api, "Another incident")
     assert upload(api, other, "other.log", LOG).status_code == 201
     foreign = next(i for i in evidence_ids_of(api, other) if i.startswith("EV-LOG-"))

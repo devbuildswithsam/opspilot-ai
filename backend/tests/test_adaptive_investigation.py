@@ -23,7 +23,7 @@ from tests.test_log_upload import (
 pytestmark = pytest.mark.usefixtures("require_database")
 
 SKIPPED_WITHOUT_EVIDENCE = ["search_knowledge", "similar_incidents", "preprocess", "analyse",
-                            "validate"]  # fmt: skip
+                            "validate", "refine_retrieve", "refine_analyse"]  # fmt: skip
 PROXY_LOG = b"".join(
     b"2026-12-03 08:1%d:16,031 ERROR [exec-5] c.a.edge.UpstreamProxy - upstream order-api "
     b"prematurely closed connection while reading response header, returned 502\n" % n
@@ -50,7 +50,8 @@ def test_no_evidence_skips_the_ai_and_says_what_to_upload(api, db_session, scrip
 
     assert body["status"] == "succeeded", body["error"]
     steps = statuses(body)
-    assert [steps[name] for name in SKIPPED_WITHOUT_EVIDENCE] == ["skipped"] * 5
+    assert [steps[name] for name in SKIPPED_WITHOUT_EVIDENCE] == ["skipped"] * 7
+    assert message(body, "refine_analyse").startswith("Skipped: there are no parsed logs")
     assert steps["collect"] == steps["check_evidence"] == steps["report"] == "succeeded"
     assert message(body, "analyse").startswith("Skipped: there are no parsed logs")
     assert message(body, "check_evidence").startswith("Evidence: none.")

@@ -55,6 +55,10 @@ class Investigation(Base):
     # OPS-62: what the investigation had to work with and the gaps found
     # (app/preprocessing/evidence_check.py). None before OPS-62.
     evidence_check: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # OPS-63: when a weak first report got a second pass, both attempts (their
+    # scores, which one was kept, and the report that wasn't kept). None when
+    # there was no second pass.
+    attempts: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
 
     job: Mapped[Job | None] = relationship(lazy="joined")
     report: Mapped["RcaReportRecord | None"] = relationship(

@@ -1037,6 +1037,18 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* The second pass of a weak report (OPS-63). */
+.second-pass {
+  border-left: 3px solid #f79009;
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  margin: 0.75rem 0;
+  overflow-wrap: anywhere;
+}
+
+.second-pass details summary {
+  cursor: pointer;
+}
+
 .badge--cause-under_investigation {
   background: #d1e9ff;
   color: #1849a9;

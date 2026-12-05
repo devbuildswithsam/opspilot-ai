@@ -1875,3 +1875,46 @@ anything.
 grow over time. They appear inside evidence IDs (`EV-DOC-12#c1`), so the mock's
 token count, which is based on characters, can differ by about 1%. Scores and
 rankings don't. That's now written down in `docs/evaluation.md`.
+
+## OPS-63: One bounded second pass for a weak report (2026-12-05)
+
+**What "weak" means.** After the citation check we know how many claims
+have no valid citation and what share of citations are valid. A report is
+weak if any claim is unsupported, or the share is below
+`INVESTIGATION_SECOND_PASS_MIN_CITATION_SCORE` (0.8). That's a rule we can
+test, not a feeling.
+
+**A loop without a loop.** ADR 0014 said we'd unroll the loop instead of
+building a graph engine: two extra steps, `refine_retrieve` and
+`refine_analyse`, that skip themselves when the report is fine. "At most
+once" then holds *by construction*: there is no third step to run. A retry
+after a crash continues at the failed step as before, so we never pay for
+the first analysis twice.
+
+**Targeted evidence, not more of the same.** Asking the model again with
+the same evidence often gives the same answer. So the second pass first adds
+what the model was missing: the real lines behind IDs it cited but wasn't
+shown, and lines that contain the unsupported claims' distinctive words
+(a simple keyword search; stop words like "error" or "service" are skipped
+because they match everything).
+
+**Keep placeholders consistent.** The summary redacts `jane@…` as
+`<EMAIL_1>`. If the extra lines were redacted by a fresh redactor, the same
+person might become `<EMAIL_1>` for someone else. So the service rebuilds
+the summary with a redactor it keeps, then redacts the extra lines with the
+same one. A test checks that only `<EMAIL_1>` appears.
+
+**Keep the better report, show both.** "Better" means strictly fewer
+unsupported claims, or as many and a higher citation score; a tie keeps the
+first. The report that wasn't kept is stored in `investigations.attempts`,
+so an engineer can still read it. Root causes come only from the kept
+report, and they are still only "suspected".
+
+**Failure is not fatal.** If the second call fails or returns invalid JSON,
+the first report stays, with its warnings, and the step says why. There's no
+repair call in the second pass, so the cost stays capped at one extra call.
+
+**Mocks can't show the benefit.** The mock model always cites what it was
+shown, so on the 16 scenarios it never triggers a second pass. The tests
+script weak answers to prove each path; a real-model run will show how often
+it helps.

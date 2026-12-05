@@ -260,6 +260,12 @@ class Settings(BaseSettings):
     # incidents 0.17 to 0.62, unrelated ones up to 0.16. With a real model
     # start near 0.6.
     investigation_similar_min_score: float = Field(default=0.16, ge=-1, le=1)
+    # OPS-63: a weak first report (an unsupported claim, or a citation score
+    # below the minimum) gets one second pass: more targeted log lines and one
+    # more model call. Never more than one, so the cost is capped: at most one
+    # extra model call per investigation (none for a well-supported report).
+    investigation_second_pass: bool = True
+    investigation_second_pass_min_citation_score: float = Field(default=0.8, ge=0, le=1)
 
     @model_validator(mode="after")
     def _check_embedding_settings(self) -> Self:

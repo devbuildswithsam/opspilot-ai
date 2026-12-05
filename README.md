@@ -50,11 +50,13 @@ To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md)
   LLM or embedding provider. Always on; extendable with your own rules.
 - **AI investigation:** one click runs a background job with live progress:
   collect → check evidence → search knowledge → similar incidents →
-  preprocess → analyse → validate → report. It **adapts to the evidence**:
-  steps that aren't needed are skipped with the reason, an incident with
-  nothing to analyse gets an honest "upload these logs" report without a
-  model call, and the evidence check lists gaps such as a blamed service
-  without logs. The report (summary, timeline, findings,
+  preprocess → analyse → validate → (second pass) → report. It **adapts to
+  the evidence**: steps that aren't needed are skipped with the reason, an
+  incident with nothing to analyse gets an honest "upload these logs" report
+  without a model call, and the evidence check lists gaps such as a blamed
+  service without logs. A **weak report** (claims without valid citations)
+  gets exactly one second pass with more targeted log lines; the better one
+  is kept and both attempts are shown. The report (summary, timeline, findings,
   suspected causes, missing evidence, recommended checks) cites evidence IDs,
   and every citation is checked against what the model was actually shown.
 - **Evidence you can click:** `EV-LOG-12:47` opens the log line,
@@ -345,9 +347,9 @@ Honest notes for Milestone 1:
   connectors); four formats are recognised, anything else is read line by line.
 - **Integrations are mocks.** Approved actions go to a mock executor; there is
   no real ServiceNow, Jira, Grafana or Dynatrace connection yet (P7).
-- **One analysis per investigation.** Steps adapt to the evidence, but there
-  is still one LLM call (plus at most one repair); a second pass for weak
-  reports and pausing for the engineer's answer are next (P5).
+- **No questions back yet.** An investigation runs to the end without asking
+  the engineer anything (at most one analysis, one repair and one second
+  pass); pausing for the engineer's answer is next (P5).
 - **Root causes come only from AI reports**; an engineer can't add one by hand
   yet (a validated resolution can be saved without one).
 - **English only**, and the sample data is small and synthetic.

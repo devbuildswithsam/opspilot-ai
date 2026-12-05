@@ -113,11 +113,15 @@ def test_investigation_saves_a_schema_valid_report(api, db_session):  # noqa: F8
         "preprocess",
         "analyse",
         "validate",
+        "refine_retrieve",
+        "refine_analyse",
         "report",
     ]
     # No knowledge documents in the test database: that search is skipped (OPS-62).
+    # The mock's report is well supported: no second pass (OPS-63).
     statuses = {s["name"]: s["status"] for s in body["steps"]}
     assert statuses.pop("search_knowledge") == "skipped"
+    assert statuses.pop("refine_retrieve") == statuses.pop("refine_analyse") == "skipped"
     assert set(statuses.values()) == {"succeeded"}
     assert body["evidence_check"]["level"] == "enough"
     assert body["prompt_version"] == rca_v2.VERSION  # the default (OPS-42)

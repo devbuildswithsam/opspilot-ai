@@ -12,6 +12,7 @@ import {
   sentBodies,
 } from '../../test/render'
 import type {
+  Attempt,
   EvidenceCheck,
   Investigation,
   JobStep,
@@ -157,6 +158,7 @@ function makeInvestigation(overrides: Partial<Investigation> = {}): Investigatio
     evidence_truncated: false,
     retrieval: null,
     evidence_check: null,
+    attempts: null,
     job_id: 11,
     status: 'succeeded',
     error: null,
@@ -507,6 +509,62 @@ describe('Investigations tab', () => {
     expect(
       within(list).getByText('Skipped: the knowledge base has no ready documents.'),
     ).toBeInTheDocument()
+  })
+
+  it('shows both attempts when a weak report got a second pass (OPS-63)', async () => {
+    const first: Attempt = {
+      number: 1,
+      provider: 'mock',
+      model: 'mock-rca-1',
+      citation_score: 0.5,
+      claims: 4,
+      unsupported_claims: 2,
+      kept: false,
+      extra_lines: null,
+      error: null,
+      report: {
+        ...REPORT.content,
+        summary: 'First try: the connection pool shrank.',
+        suspected_causes: [
+          {
+            title: 'Connection pool shrank',
+            explanation: 'A config reload set the pool to 5.',
+            confidence: 'medium',
+            status: 'suspected',
+            evidence_ids: [],
+          },
+        ],
+      },
+      citation_check: null,
+    }
+    const second: Attempt = {
+      ...first,
+      number: 2,
+      citation_score: 1,
+      unsupported_claims: 0,
+      kept: true,
+      extra_lines: 3,
+      report: null,
+    }
+    mockInvestigationBackend({
+      investigations: () => [makeInvestigation({ attempts: [first, second] })],
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const report = await screen.findByRole('article', { name: 'RCA report' })
+    const panel = within(report).getByRole('region', { name: 'Second pass' })
+    expect(
+      within(panel).getByText(
+        /The first report was weak \(citation score 50%, 2 unsupported claims\)/,
+      ),
+    ).toHaveTextContent('added 3 more log lines')
+    expect(within(panel).getByText(/Attempt 1: citation score 50%/)).toHaveTextContent('not kept')
+    expect(within(panel).getByText(/Attempt 2: citation score 100%/)).toHaveTextContent(
+      'kept: this report',
+    )
+    await userEvent.click(within(panel).getByText('Read attempt 1 (not kept)'))
+    expect(within(panel).getByText('First try: the connection pool shrank.')).toBeVisible()
+    expect(within(panel).getByText('Connection pool shrank')).toBeInTheDocument()
   })
 
   it('shows a report written without the AI when there was nothing to analyse', async () => {

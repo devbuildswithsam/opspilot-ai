@@ -167,6 +167,25 @@ export interface EvidenceCheck {
 /** The report written without a model when there was nothing to analyse (OPS-62). */
 export const NO_ANALYSIS_MODEL = 'evidence-check'
 
+/** One of the two attempts when a weak first report got a second pass (OPS-63). */
+export interface Attempt {
+  number: number
+  provider: string | null
+  model: string | null
+  citation_score: number | null
+  claims: number | null
+  unsupported_claims: number | null
+  /** True: this attempt is the investigation's report. */
+  kept: boolean
+  /** Attempt 2: the log lines added for it. */
+  extra_lines: number | null
+  /** Attempt 2 failed, so the first report was kept. */
+  error: string | null
+  /** The report that was not kept (null for the kept one: that's `report`). */
+  report: RcaReport | null
+  citation_check: CitationCheck | null
+}
+
 export interface Investigation {
   id: number
   incident_id: number
@@ -182,6 +201,8 @@ export interface Investigation {
   retrieval: Retrieval | null
   /** OPS-62; null for investigations made before the evidence check. */
   evidence_check: EvidenceCheck | null
+  /** OPS-63: both attempts when a weak first report got a second pass, else null. */
+  attempts: Attempt[] | null
   job_id: number | null
   status: JobStatus | null
   error: string | null

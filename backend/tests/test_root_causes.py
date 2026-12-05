@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.ai.providers.base import StructuredRequest
 from app.ai.providers.mock import mock_rca_answer
+from app.core.config import get_settings
 from app.models.audit_event import AuditEvent
 from app.models.root_cause import RootCause, RootCauseSource, RootCauseStatus
 from app.services.root_cause_service import (
@@ -62,7 +63,8 @@ def test_an_investigation_creates_suspected_root_causes(api, db_session, cause):
     assert created.after["status"] == "suspected"
 
 
-def test_unsupported_causes_are_marked(api, scripted):  # noqa: F811
+def test_unsupported_causes_are_marked(api, scripted, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(get_settings(), "investigation_second_pass", False)  # no second try
     answer = json.loads(mock_rca_answer(StructuredRequest([], {}, "x")))
     answer["suspected_causes"] = [
         {"title": "Invented cause", "explanation": "No evidence.", "confidence": "high"}
