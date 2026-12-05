@@ -21,6 +21,8 @@ const STEP_LABELS: Record<string, string> = {
   preprocess: 'Build the redacted evidence summary',
   analyse: 'Ask the AI model',
   validate: 'Check the answer and its citations',
+  refine_retrieve: 'Weak report: fetch more evidence',
+  refine_analyse: 'Weak report: ask the AI once more',
   report: 'Save the report',
 }
 

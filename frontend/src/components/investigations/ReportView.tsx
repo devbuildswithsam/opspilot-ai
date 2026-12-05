@@ -12,6 +12,7 @@ import { NO_ANALYSIS_MODEL, ROOT_CAUSE_STATUS_LABELS } from '../../types/investi
 import { formatTime } from '../../utils/format'
 import { CitationLinks } from './CitationLinks'
 import { EvidenceCheckPanel } from './EvidenceCheckPanel'
+import { SecondPassPanel } from './SecondPassPanel'
 import { FeedbackPanel } from './FeedbackPanel'
 import { KnowledgeUsed, ReferencePanel } from './KnowledgeUsed'
 import { referencesOf } from './references'
@@ -73,6 +74,8 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
           </p>
         </>
       )}
+
+      {investigation.attempts && <SecondPassPanel attempts={investigation.attempts} />}
 
       <h3>Summary</h3>
       <p>{content.summary}</p>

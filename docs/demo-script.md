@@ -107,7 +107,7 @@ tokens in the logs become `<EMAIL_1>`, `<CARD_1>`, …
 
 ## 5. Investigate
 
-On the **Investigations** tab press **Investigate**. The eight steps tick by
+On the **Investigations** tab press **Investigate**. The ten steps tick by
 in a few seconds:
 
 | Step | Message (mock) |
@@ -119,12 +119,18 @@ in a few seconds:
 | preprocess | Redacted evidence summary: about 5,800 characters, 8 error group(s); reference material: 3 items |
 | analyse | mock / mock-rca-1 answered |
 | validate | Valid RCA report … 12 of 12 citations valid |
+| refine_retrieve, refine_analyse | *skipped*: the first report is well supported (citation score 100%, 0 unsupported claim(s)) |
 | report | Report saved with prompt rca_v2 … 1 suspected root cause(s) added |
 
 **Optional, the adaptive path (P5):** create an empty incident and press
 **Investigate**. The evidence check finds nothing to analyse, so five steps
 show as *skipped* with the reason, no model is called, and the report lists
 what to upload. There is no "Draft" button: there is nothing to draft from.
+
+The mock model always cites what it was shown, so it never triggers the
+**second pass** (OPS-63). With a real model, a report with unsupported claims
+shows a **Second pass** section listing both attempts and their citation
+scores. The tests script one: `uv run pytest tests/test_second_pass_investigation.py`.
 
 ## 6. Review the report and its citations
 
@@ -224,7 +230,7 @@ $logs | Select-Object id, status, format, entry_count                # parsed, t
 $groups = Invoke-RestMethod "$api/incidents/$inc/error-groups?limit=3"
 $groups | Select-Object rank, count, is_spike, template
 
-# Investigate and wait for the eight steps
+# Investigate and wait for the ten steps
 $inv = (Invoke-RestMethod -Method Post "$api/incidents/$inc/investigations").id
 do { Start-Sleep 1; $r = Invoke-RestMethod "$api/investigations/$inv" } while ($r.status -in 'queued', 'running')
 $r.steps | Select-Object name, status, message

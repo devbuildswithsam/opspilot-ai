@@ -564,3 +564,37 @@ engineer's screen (`insufficient_handled` in `metrics.py`).
   `orders-api`, whose logs aren't in the scenario. That gap is true (their
   logs would show they're healthy) and only makes the evidence *thin*; the
   analysis runs as before.
+
+## The second pass (OPS-63)
+
+A weak first report (a claim with no valid citation, or a citation score
+below `INVESTIGATION_SECOND_PASS_MIN_CITATION_SCORE`, 0.8) gets exactly one
+second pass: more targeted log lines and one more model call. The better
+report is kept. The run now reports **"Weak first reports that got a second
+pass"** (`second_pass_rate`), and each scenario shows `second_pass` and
+`second_pass_kept`.
+
+### Result (run `20261205-120022`, dev database, offline mock LLM, 16 scenarios)
+
+| Metric | OPS-62 `20261205-100457` | OPS-63 |
+|---|---|---|
+| Citation validity | 100% | 100% |
+| Insufficient-evidence handling | 50% | 50% |
+| Key evidence in the evidence pack / recall | 95% / 31% | 95% / 31% |
+| Reports citing knowledge | 31% | 31% |
+| Retrieval MRR: documents / sections / similar incidents | 1.00 / 0.83 / 1.00 | 1.00 / 0.83 / 1.00 |
+| Weak first reports that got a second pass | n/a | 0% |
+| Input / output tokens | 29,286 / 4,390 | 29,565 / 4,455 (dev database row numbers, see OPS-66) |
+| Latency, mean (mock) | 462 ms | 959 ms (see below) |
+
+- **No regression.** Every score is unchanged. The mock always cites what it
+  was shown, so no report is weak and the second pass never runs: same
+  reports, same tokens (the small difference is row-number length, OPS-66).
+- **Latency:** the machine was slower during this run. `main`'s code, run
+  at the same time, measured 1,105 ms. Timing each step showed the two new
+  (skipped) steps cost about 50 ms per investigation, from saving the job
+  state twice more.
+- **What a real model will show:** how often a report is weak and how often
+  the second report is kept. The paths are covered by
+  `tests/test_second_pass_investigation.py` (kept, not better, turned off,
+  low score only, failed call, invalid answer) with a scripted mock.

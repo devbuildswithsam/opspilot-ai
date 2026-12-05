@@ -145,7 +145,10 @@ class EvidenceService:
 
     # --- Evidence summary -------------------------------------------------------------
 
-    def summary(self, incident_id: int) -> EvidenceSummary:
+    def summary(self, incident_id: int, redactor: Redactor | None = None) -> EvidenceSummary:
+        """The redacted evidence summary. Pass a `redactor` to keep using it
+        afterwards (the second pass redacts its extra lines with the same one,
+        so a placeholder like <EMAIL_1> means the same value everywhere)."""
         incident = self._require_incident(incident_id)
         groups = self.groups.list_for_incident(incident_id, SUMMARY_GROUPS)
         facts = self._group_facts(groups)
@@ -174,7 +177,8 @@ class EvidenceService:
             _incident_facts(incident),
             timeline,
             with_samples,
-            Redactor.from_settings(),  # one redactor: consistent placeholders in the pack
+            # One redactor: consistent placeholders in the pack.
+            redactor or Redactor.from_settings(),
             self.summary_max_chars,
         )
 

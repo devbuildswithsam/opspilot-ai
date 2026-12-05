@@ -88,6 +88,24 @@ class EvidenceCheckRead(BaseModel):
     gaps: list[EvidenceGapRead] = []
 
 
+class AttemptRead(BaseModel):
+    """One of the two attempts of an investigation with a second pass (OPS-63)."""
+
+    number: int  # 1 or 2
+    provider: str | None = None
+    model: str | None = None
+    citation_score: float | None = None
+    claims: int | None = None
+    unsupported_claims: int | None = None
+    kept: bool  # True: this attempt is the investigation's report
+    extra_lines: int | None = None  # attempt 2: log lines added for it
+    error: str | None = None  # attempt 2 failed (the first report was kept)
+    # The report that was not kept, and its citation check (None for the kept one:
+    # that is `report`).
+    report: RcaReport | None = None
+    citation_check: CitationCheck | None = None
+
+
 class InvestigationRead(BaseModel):
     """An investigation, its progress (from its job) and, once done, its report."""
 
@@ -105,6 +123,8 @@ class InvestigationRead(BaseModel):
     retrieval: RetrievalRead | None
     # OPS-62: None for investigations made before the evidence check.
     evidence_check: EvidenceCheckRead | None = None
+    # OPS-63: both attempts when a weak first report got a second pass, else None.
+    attempts: list[AttemptRead] | None = None
     job_id: int | None
     status: JobStatus | None
     error: str | None
@@ -135,6 +155,11 @@ class InvestigationRead(BaseModel):
             evidence_check=(
                 EvidenceCheckRead.model_validate(investigation.evidence_check)
                 if investigation.evidence_check
+                else None
+            ),
+            attempts=(
+                [AttemptRead.model_validate(a) for a in investigation.attempts]
+                if investigation.attempts
                 else None
             ),
             job_id=investigation.job_id,

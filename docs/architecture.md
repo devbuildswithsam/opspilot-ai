@@ -115,7 +115,7 @@ flowchart TB
     validate --> report["rca_reports row<br/>+ root_causes (status suspected)"]
 ```
 
-The **investigation** job has eight steps, each recorded in `job_steps`
+The **investigation** job has ten steps, each recorded in `job_steps`
 with its status and a message the Investigations tab shows live. Since P5 it
 **adapts to its evidence** (OPS-62, ADR 0014): a step can be **skipped**
 before it runs, with the reason as its message.
@@ -129,6 +129,8 @@ before it runs, with the reason as its message.
 | `preprocess` | The evidence pack: the redacted evidence summary plus the retrieved items (at most `INVESTIGATION_RETRIEVAL_SHARE` of the size budget), and its hash |
 | `analyse` | One LLM call with the versioned prompt; recorded in `llm_calls` (tokens, latency, cost estimate, attempts; not the prompt text) |
 | `validate` | The answer must match `app/ai/rca_schema.py` (one repair attempt otherwise). Every cited ID must be in the pack the model was shown; claims without a valid citation are marked **unsupported**, not hidden |
+| `refine_retrieve` | Only for a **weak** first report (OPS-63): an unsupported claim, or a citation score below `INVESTIGATION_SECOND_PASS_MIN_CITATION_SCORE`. Fetches more targeted log lines (`app/services/second_pass_service.py`): the real lines behind IDs the model cited but wasn't shown, and lines with the unsupported claims' distinctive words. Redacted with the same redactor as the summary, capped at 12 lines / 3,000 characters |
+| `refine_analyse` | One more model call (prompt `second_pass_v1` around the investigation's own prompt): the first answer, what the citation check found wrong, and the extra lines. No repair call. The better-supported report is kept (`app/ai/second_pass.py`); both attempts go to `investigations.attempts`. A failed or invalid second answer keeps the first report. Never a third attempt |
 | `report` | Save the report and turn each suspected cause into a `root_causes` row with status `suspected` |
 
 Skip rules (`should_run` on the step definition; the runner records
@@ -141,6 +143,9 @@ Skip rules (`should_run` on the step definition; the runner records
 - `search_knowledge` and `similar_incidents`: skipped for prompts without
   knowledge (`rca_v1`) or `INVESTIGATION_RETRIEVAL_SHARE=0`;
   `search_knowledge` also when the knowledge base has no ready documents.
+- `refine_retrieve` and `refine_analyse`: skipped when the first report is
+  well supported, or with `INVESTIGATION_SECOND_PASS=false`. So the cost is
+  capped: at most one extra model call per investigation.
 
 A failed step can be retried (`POST /api/jobs/{id}/retry`); the job continues
 at the step that failed, and skipped steps stay skipped. The retrieval steps
@@ -241,7 +246,7 @@ flowchart LR
 | Job type | Started by | Steps |
 |---|---|---|
 | `parse_log_file` | a log upload | `parse` |
-| `investigation` | **Investigate** (`POST /api/incidents/{id}/investigations`) | `collect`, `check_evidence`, `search_knowledge`, `similar_incidents`, `preprocess`, `analyse`, `validate`, `report` (some may be `skipped`, OPS-62) |
+| `investigation` | **Investigate** (`POST /api/incidents/{id}/investigations`) | `collect`, `check_evidence`, `search_knowledge`, `similar_incidents`, `preprocess`, `analyse`, `validate`, `refine_retrieve`, `refine_analyse`, `report` (some may be `skipped`, OPS-62/63) |
 | `ingest_document` | a document upload, `load_documents` | `extract`, `redact`, `chunk`, `embed`, `finish` |
 | `embed_incident` | incident changes (at most one waiting per incident) | `embed` |
 | `reembed` | `reembed --start`, **Rebuild index** | `prepare`, `documents`, `incidents`, `switch` |
@@ -288,7 +293,8 @@ See [evaluation](evaluation.md).
 
 The spec's later phases build on these seams: P5 agent workflows (the
 investigation adapts to its evidence with skip rules on our own job runner,
-ADR 0014; a bounded second pass and pausing for the engineer follow), P6 MCP
+ADR 0014, and gives a weak report one bounded second pass; pausing for the
+engineer follows), P6 MCP
 tools, P7 real ITSM / Jira /
 monitoring adapters behind the same executor and adapter interfaces, P8
 authentication, roles and hardening. See the [roadmap](../README.md#roadmap).

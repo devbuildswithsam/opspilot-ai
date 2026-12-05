@@ -89,6 +89,10 @@ class ScenarioResult:
     change_markers: int = 0
     no_confirmed: bool = True
     insufficient_handled: bool | None = None  # only for unclear scenarios
+    # OPS-63: the first report was weak and got a second pass; and whether the
+    # second report was kept (None without a second pass).
+    second_pass: bool = False
+    second_pass_kept: bool | None = None
     latency_ms: int = 0
     llm_calls: int = 0
     input_tokens: int = 0
@@ -270,6 +274,7 @@ def scorecard(results: Sequence[ScenarioResult]) -> dict[str, Any]:
         "insufficient_handling": _share(bool(r.insufficient_handled) for r in unclear),
         "knowledge_in_pack": _mean(len(r.knowledge) for r in ok) if ok else None,
         "knowledge_cited_rate": _share(r.knowledge_cited > 0 for r in ok),
+        "second_pass_rate": _share(r.second_pass for r in ok),
         **(retrieval_scorecard(results) if any(r.retrieval for r in results) else {}),
         "latency_ms_mean": round(mean(r.latency_ms for r in ok)) if ok else None,
         "latency_ms_p95": _p95([r.latency_ms for r in ok]),
@@ -304,6 +309,8 @@ METRICS: dict[str, tuple[str, str]] = {
     "insufficient_handling": ("Insufficient-evidence handling", "share"),
     "knowledge_in_pack": ("Retrieved passages + incidents in the pack, mean", "number"),
     "knowledge_cited_rate": ("Reports citing knowledge (EV-DOC / EV-INC)", "share"),
+    # OPS-63. Not good or bad in itself: it shows how often the cap was used.
+    "second_pass_rate": ("Weak first reports that got a second pass", "share"),
     "failed_runs": ("Failed runs", "count"),
     "latency_ms_mean": ("Latency, mean", "ms"),
     "latency_ms_p95": ("Latency, p95", "ms"),

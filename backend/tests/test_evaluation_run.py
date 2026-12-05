@@ -26,6 +26,7 @@ from app.ai.evaluation.scenarios import GroundTruth, load_scenarios
 from app.ai.prompts import rca_v1
 from app.ai.providers import MockProvider
 from app.ai.providers.base import StructuredRequest
+from app.ai.providers.mock import mock_rca_answer
 from app.core.config import get_settings
 from app.evidence.ids import find_evidence_ids
 from app.jobs.types import investigation as investigation_job
@@ -309,7 +310,19 @@ def test_queued_jobs_are_run_by_the_runner(db_session, monkeypatch):
     assert run["scenarios"][0]["top1"] is True
 
 
+@pytest.fixture
+def no_second_pass(monkeypatch):
+    """INVESTIGATION_SECOND_PASS=false (OPS-63) as an environment variable: the
+    runner reloads the settings, so patching the settings object isn't enough."""
+    monkeypatch.setenv("INVESTIGATION_SECOND_PASS", "false")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.undo()
+    get_settings.cache_clear()
+
+
 @pytest.mark.usefixtures("require_database")
+@pytest.mark.usefixtures("no_second_pass")  # the vague answer cites nothing: keep it as it is
 def test_judge_decisions_are_saved(db_session, monkeypatch):
     def vague(request):  # right idea, words the rubric doesn't know
         return json.dumps({"summary": "s", "suspected_causes": [
@@ -375,3 +388,28 @@ def test_unknown_prompt_or_scenario_is_refused(capsys):
     assert "unknown scenario" in capsys.readouterr().err
     with pytest.raises(SystemExit):
         runner.main(["--prompt-version", "rca_v99", "--no-save"])
+
+
+@pytest.mark.usefixtures("require_database")
+def test_a_second_pass_is_counted(db_session, monkeypatch):
+    """OPS-63: a weak first report gets one second pass, and the run says so."""
+
+    def weak_first(request):
+        if (
+            request.messages[-1].role == "user"
+            and "OpsPilot checked" in request.messages[-1].content
+        ):
+            return mock_rca_answer(request)  # the second pass: well supported
+        return json.dumps({"summary": "s", "suspected_causes": [
+            {"title": "Disk full", "explanation": "x", "confidence": "low",
+             "evidence_ids": ["EV-LOG-999999:1"]}]})  # fmt: skip
+
+    use_llm(monkeypatch, weak_first)
+    run = runner.run_scenarios(
+        db_session, [SCENARIOS["01-disk-full"]], "rca_v1", log=lambda _: None
+    )
+    [scenario] = run["scenarios"]
+    assert (scenario["second_pass"], scenario["second_pass_kept"]) == (True, True)
+    assert scenario["llm_calls"] == 2  # the pipeline's own calls: both count
+    assert run["metrics"]["second_pass_rate"] == 1.0
+    assert "Weak first reports that got a second pass" in markdown(run)

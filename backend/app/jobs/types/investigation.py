@@ -1,6 +1,6 @@
 """Job type "investigation": the AI root cause analysis (OPS-28, ADR 0008).
 
-Payload: {"investigation_id": 5}. Eight steps:
+Payload: {"investigation_id": 5}. Ten steps:
 
     collect            the incident and what we know about it
     check_evidence     what there is to work with, and the gaps (OPS-62)
@@ -12,6 +12,9 @@ Payload: {"investigation_id": 5}. Eight steps:
     analyse     one LLM call with the versioned prompt
     validate    parse the answer as an RcaReport (one repair call if it's
                 invalid), then check every citation against the evidence pack
+    refine_retrieve  a weak report only (OPS-63): more targeted log lines
+    refine_analyse   a weak report only: one more model call; the better of
+                     the two reports is kept, both attempts are recorded
     report      save the validated report and one "suspected" root cause per
                 suspected cause (engineers change the status, OPS-30)
 
@@ -28,17 +31,24 @@ a `should_run` check are skipped, with the reason shown in "How it ran":
   (rca_v1, ADR 0013), when INVESTIGATION_RETRIEVAL_SHARE is 0, and (the
   knowledge search) when the knowledge base has no ready documents.
 
+- the second pass (refine_retrieve, refine_analyse): skipped when the
+  first report is well supported or INVESTIGATION_SECOND_PASS is false.
+  There is never a third attempt (app/ai/second_pass.py).
+
 The retrieval steps never fail the job: the embedder down or a rebuild in
 progress means "skipped" (decided while running) and the report is written
 from the log evidence.
 """
 
 import hashlib
+import json
 from collections.abc import Callable
 
+from app.ai import second_pass
 from app.ai.citations import NOT_IN_PACK, as_json, check_citations, describe
-from app.ai.prompts import RCA_PROMPTS
+from app.ai.prompts import RCA_PROMPTS, second_pass_v1
 from app.ai.providers import LLMProvider, StructuredRequest, create_provider
+from app.ai.providers.base import LLMError
 from app.ai.rca_parsing import InvalidRcaAnswer, parse_rca_answer
 from app.ai.rca_schema import RCA_SCHEMA_VERSION, RcaReport
 from app.core.config import get_settings
@@ -377,6 +387,185 @@ def validate(context: JobContext) -> str:
     )
 
 
+# --- the second pass (OPS-63) ----------------------------------------------------------
+
+SECOND_PASS_OFF = "Skipped: the second pass is off (INVESTIGATION_SECOND_PASS=false)."
+
+
+def skip_unless_weak(context: JobContext) -> str | None:
+    """should_run for refine_retrieve: only a weak first report gets a second pass."""
+    if _nothing_to_analyse(context):
+        reason = NOTHING_TO_ANALYSE
+    elif not get_settings().investigation_second_pass:
+        reason = SECOND_PASS_OFF
+    else:
+        check = context.state.get("citation_check")
+        weak = second_pass.weak_reason(
+            check, get_settings().investigation_second_pass_min_citation_score
+        )
+        if weak is not None:
+            context.state["weak_reason"] = weak
+            return None
+        reason = second_pass.well_supported(check)
+    context.state["second_pass_skipped"] = reason
+    return reason
+
+
+def skip_without_second_evidence(context: JobContext) -> str | None:
+    """should_run for refine_analyse: runs only after refine_retrieve did."""
+    if "second_evidence" in context.state:
+        return None
+    return context.state.get("second_pass_skipped") or "Skipped: no second pass."
+
+
+def refine_retrieve(context: JobContext) -> str:
+    from app.services.second_pass_service import SecondPassService
+
+    check = context.state["citation_check"]
+    knowledge = context.state.get("knowledge", "")
+    first_pack = context.state.get("pack_ids") or find_evidence_ids(context.state["evidence"])
+    extra = SecondPassService(context.session).extra_evidence(
+        context.state["incident_id"],
+        get_settings().evidence_summary_max_chars - len(knowledge),
+        first_pack,
+        second_pass.invalid_ids(check),
+        second_pass.claim_keywords(context.state["report"], check),
+    )
+    pack_ids = [*first_pack, *find_evidence_ids(extra.summary), *extra.evidence_ids]
+    context.state["second_evidence"] = extra.evidence
+    context.state["second_pack_ids"] = list(dict.fromkeys(pack_ids))
+    context.state["extra_lines"] = len(extra.evidence_ids)
+    searched = f" (searched the logs for: {', '.join(extra.keywords)})" if extra.keywords else ""
+    cited = (
+        f"; {extra.from_cited_ids} of them behind IDs the model cited but wasn't shown"
+        if extra.from_cited_ids
+        else ""
+    )
+    return (
+        f"{context.state['weak_reason']} Found {len(extra.evidence_ids)} more log line(s)"
+        f"{cited}{searched}."
+    )
+
+
+def _record_attempts(context: JobContext, attempts: list[dict]) -> None:
+    _investigation(context).attempts = attempts
+    context.state["attempts"] = attempts
+
+
+def _keep_first(context: JobContext, error: str) -> str:
+    """The second attempt failed: the first report stays, and that is recorded."""
+    first = second_pass.attempt_summary(
+        1,
+        provider=context.state.get("provider"),
+        model=context.state.get("model"),
+        check=context.state["citation_check"],
+        kept=True,
+    )
+    second = second_pass.attempt_summary(
+        2,
+        provider=None,
+        model=None,
+        check=None,
+        kept=False,
+        extra_lines=context.state.get("extra_lines"),
+        error=error,
+    )
+    _record_attempts(context, [first, second])
+    return f"Second analysis failed ({error}). Kept the first report."
+
+
+def _score(check: dict) -> str:
+    return "no citations" if check.get("score") is None else f"{check['score']:.0%}"
+
+
+def refine_analyse(context: JobContext) -> str:
+    from app.services.llm_service import CallContext, LlmService
+
+    investigation = _investigation(context)
+    prompt = PROMPTS[investigation.prompt_version]
+    first_report = context.state["report"]
+    first_check = context.state["citation_check"]
+    knowledge = context.state.get("knowledge", "")
+    messages = second_pass_v1.build_messages(
+        prompt,
+        context.state["second_evidence"],
+        knowledge,
+        json.dumps(first_report, ensure_ascii=False),
+        second_pass.problems(first_check),
+        context.state.get("extra_lines", 0),
+    )
+    provider = make_provider()
+    context.progress(f"Second analysis: waiting for {provider.name} / {provider.model}…")
+    try:
+        response = LlmService(context.session, provider).generate_structured(
+            _request(messages),
+            CallContext(
+                purpose="rca_second_pass",
+                prompt_version=f"{prompt.VERSION}+{second_pass_v1.VERSION}",
+                investigation_id=investigation.id,
+                job_id=context.job.id,
+            ),
+        )
+    except LLMError as error:
+        return _keep_first(context, f"the model call failed: {error}")
+    try:
+        report = parse_rca_answer(response.text)
+    except InvalidRcaAnswer as error:
+        return _keep_first(
+            context, f"the answer was not a valid report ({len(error.problems)} problem(s))"
+        )
+
+    pack_ids = context.state["second_pack_ids"]
+    check = as_json(check_citations(report, pack_ids, explain=_citation_explainer(context)))
+    second_report = report.model_dump(mode="json")
+    keep_second = second_pass.second_is_better(first_check, check)
+    first = second_pass.attempt_summary(
+        1,
+        provider=context.state.get("provider"),
+        model=context.state.get("model"),
+        check=first_check,
+        kept=not keep_second,
+        report=first_report if keep_second else None,
+    )
+    second = second_pass.attempt_summary(
+        2,
+        provider=provider.name,
+        model=response.model,
+        check=check,
+        kept=keep_second,
+        report=None if keep_second else second_report,
+        extra_lines=context.state.get("extra_lines"),
+    )
+    _record_attempts(context, [first, second])
+    if keep_second:
+        evidence = context.state["second_evidence"]
+        pack = evidence + ("\n\n" + knowledge if knowledge else "")
+        digest = hashlib.sha256(pack.encode("utf-8")).hexdigest()
+        investigation.evidence_hash = digest
+        investigation.evidence_chars = len(evidence) + len(knowledge)
+        investigation.provider = provider.name
+        investigation.model = response.model
+        context.state.update(
+            evidence=evidence,
+            pack_ids=pack_ids,
+            evidence_hash=digest,
+            report=second_report,
+            citation_check=check,
+            repaired=False,
+            provider=provider.name,
+            model=response.model,
+        )
+    kept = (
+        "Kept the second report."
+        if keep_second
+        else "Kept the first report (the second one wasn't better supported)."
+    )
+    return (
+        f"Second analysis: citation score {_score(first_check)} → {_score(check)}, unsupported "
+        f"claims {first_check['unsupported_claims']} → {check['unsupported_claims']}. {kept}"
+    )
+
+
 def _citation_explainer(context: JobContext):
     """Why an ID outside the evidence pack doesn't count, in plain words."""
     from app.services.evidence_service import EvidenceService
@@ -481,6 +670,8 @@ register(
             JobStepDef("preprocess", preprocess, skip_without_evidence),
             JobStepDef("analyse", analyse, skip_without_evidence),
             JobStepDef("validate", validate, skip_without_evidence),
+            JobStepDef("refine_retrieve", refine_retrieve, skip_unless_weak),
+            JobStepDef("refine_analyse", refine_analyse, skip_without_second_evidence),
             JobStepDef("report", save_report),
         ),
     )

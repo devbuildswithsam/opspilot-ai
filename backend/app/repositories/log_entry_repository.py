@@ -81,6 +81,21 @@ class LogEntryRepository:
         )
         return list(self.session.scalars(query)), total or 0
 
+    def keyword_matches(
+        self, incident_id: int, keyword: str, levels: Sequence[LogLevel], limit: int
+    ) -> list[LogEntry]:
+        """Entries of any of the incident's files that contain `keyword` (any case),
+        at one of these levels, earliest first. For the second pass (OPS-63)."""
+        filters = EntryFilters(levels=tuple(levels), keyword=keyword)
+        query = (
+            select(LogEntry)
+            .join(LogFile, LogFile.id == LogEntry.log_file_id)
+            .where(LogFile.incident_id == incident_id, *filters.conditions())
+            .order_by(LogEntry.timestamp.asc().nulls_last(), LogEntry.log_file_id, LogEntry.line_no)
+            .limit(limit)
+        )
+        return list(self.session.scalars(query))
+
     def count_before(self, log_file_id: int, filters: EntryFilters, line_no: int) -> int:
         """How many matching entries come before this line (its position in the list)."""
         query = (

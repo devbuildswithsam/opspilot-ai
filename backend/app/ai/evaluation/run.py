@@ -234,6 +234,11 @@ class ScenarioRun:
         result.no_confirmed = all(
             c.get("status", "suspected") == "suspected" for c in causes
         ) and all(status == RootCauseStatus.SUSPECTED for status in saved)
+        attempts = investigation.attempts or []
+        result.second_pass = bool(attempts)
+        result.second_pass_kept = (
+            any(a["number"] == 2 and a["kept"] for a in attempts) if attempts else None
+        )
         if self.truth.insufficient_evidence:
             # The report shows the model's missing evidence and, next to it, the
             # gaps the evidence check found (OPS-62): both count, as both are on
