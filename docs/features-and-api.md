@@ -255,19 +255,20 @@ Prompts and answers aren't stored there. Rate limits (429), server errors and ti
 ## Investigations (AI root cause analysis)
 
 An **investigation** runs the AI analysis of one incident as a background job
-with eleven steps. Since P5 it **adapts to its evidence** ([ADR 0014](decisions/0014-agent-workflow-orchestration.md)): a step whose work makes no sense for this incident is **skipped** before it runs, with the reason as its message.
+with twelve steps. Since P5 it **adapts to its evidence** ([ADR 0014](decisions/0014-agent-workflow-orchestration.md)): a step whose work makes no sense for this incident is **skipped** before it runs, with the reason as its message.
 
 1. **collect**: the incident, its parsed log files and its timeline markers
 2. **check_evidence** (OPS-62): rules, no LLM. Rates the evidence **none**, **thin** or **enough** and lists **gaps**, e.g. a service the error lines blame (`upstream order-api`) that has no logs, or files still parsing. Saved as `evidence_check` and shown in the report
 3. **ask_engineer** (OPS-64): only for **thin** evidence with gaps. The investigation stops as **waiting** and asks: upload what's missing and choose *I've uploaded more* (the evidence is checked again), or *Continue without it*. No answer within `INVESTIGATION_QUESTION_TIMEOUT_MINUTES` (default 60) means *Continue without it*. Turn it off with `INVESTIGATION_ASK_ENGINEER=false`
 4. **search_knowledge** (OPS-42): knowledge base passages for the incident (SOPs, runbooks, past RCA reports)
 5. **similar_incidents** (OPS-42): similar past incidents, with their confirmed cause and validated resolution
-6. **preprocess**: the evidence pack (the redacted log evidence summary plus the passages and incidents found) and its SHA-256 hash
-7. **analyse**: one LLM call with the versioned prompt (`RCA_PROMPT_VERSION`, default `rca_v2`; `rca_v1` = logs only)
-8. **validate**: the answer must be a valid RCA report (`app/ai/rca_schema.py`). If it isn't, the model gets **one** repair attempt, with its own answer and the list of problems.
-9. **refine_retrieve** (OPS-63): only for a **weak** report (an unsupported claim, or a citation score below `INVESTIGATION_SECOND_PASS_MIN_CITATION_SCORE`, default 0.8). Fetches more targeted, redacted log lines (at most 12 lines / 3,000 characters)
-10. **refine_analyse** (OPS-63): **one** more model call (prompt `second_pass_v1`) with the first answer, what was wrong with it and the extra lines. The better-supported report is kept; both attempts are listed under **Second pass**. Never a third call. Turn it off with `INVESTIGATION_SECOND_PASS=false`
-11. **report**: save the report
+6. **external_tools** (OPS-71): read tools on the configured MCP servers (`investigation_calls`), e.g. recent deployments, open alerts and a metrics summary for the affected system. Skipped when none are configured; never fatal
+7. **preprocess**: the evidence pack (the redacted log evidence summary plus the passages, incidents and tool results found) and its SHA-256 hash
+8. **analyse**: one LLM call with the versioned prompt (`RCA_PROMPT_VERSION`, default `rca_v2`; `rca_v1` = logs only)
+9. **validate**: the answer must be a valid RCA report (`app/ai/rca_schema.py`). If it isn't, the model gets **one** repair attempt, with its own answer and the list of problems.
+10. **refine_retrieve** (OPS-63): only for a **weak** report (an unsupported claim, or a citation score below `INVESTIGATION_SECOND_PASS_MIN_CITATION_SCORE`, default 0.8). Fetches more targeted, redacted log lines (at most 12 lines / 3,000 characters)
+11. **refine_analyse** (OPS-63): **one** more model call (prompt `second_pass_v1`) with the first answer, what was wrong with it and the extra lines. The better-supported report is kept; both attempts are listed under **Second pass**. Never a third call. Turn it off with `INVESTIGATION_SECOND_PASS=false`
+12. **report**: save the report
 
 **When steps are skipped:** with no parsed logs and no markers, nothing is sent to the model and the report says what to upload ("insufficient evidence"). With logs only from a service whose errors blame another one, the report's **Evidence check** lists the gap. A well-supported first report skips the second pass.
 

@@ -2170,3 +2170,22 @@ that was unreadable in dark mode. Neither showed up in unit tests.
 an investigation, so an action drafted by hand on an incident without one
 was invisible. The panel now shows up either way.
 
+## OPS-73: P6 wrap-up (2026-12-05)
+
+**Prove "nothing changed" with exact numbers.** The no-server evaluation gave
+the baseline's token counts to the token. That only works on a freshly
+created database (row IDs end up inside evidence IDs) *and*, it turned out,
+with a freshly started mock server: the monitoring server keeps alert
+acknowledgements in memory, so after the OPS-72 UI tests its answers were a
+little longer (+20 tokens). Any state a tool keeps is part of the
+evaluation's input.
+
+**Screenshots should tell the story.** The first "cited tool result" shot
+showed an empty deployment list (nothing was deployed near that incident).
+The bad-release scenario, with 3.8.0 going out five minutes before the
+checkout errors, shows why external tools matter, so the shot was retaken.
+
+**Same release routine as P5.** Version 0.3.0 in the code and release notes
+in `docs/releases/v0.3.0.md`, but the tag and the GitHub release wait for the
+project owner.
+

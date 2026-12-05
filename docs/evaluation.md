@@ -744,3 +744,49 @@ counts) are comparable with the baseline:
 To repeat the second run, start the mock server (`docker compose up -d
 mcp-monitoring`) and set `MCP_SERVERS` to Docker Compose's value with the
 URL `http://127.0.0.1:8002/mcp` before `uv run python -m app.ai.evaluation.run`.
+
+## P6 result versus the P5 baseline (OPS-73)
+
+The whole of P6 (OPS-68 to OPS-72) against the
+[P6 baseline](#p6-baseline-p5-final-2026-12-05). Two runs on `main` after
+OPS-72, each on a **freshly created empty database** (prompt `rca_v2`,
+offline mock LLM, mock embedder, 16 scenarios, default settings):
+`20261205-173257` with no MCP server, and `20261205-173419` with the mock
+monitoring server (Docker Compose's `MCP_SERVERS`, URL
+`http://127.0.0.1:8002/mcp`, the server freshly restarted).
+
+| Metric | P6 baseline `20261205-124529` | P6, no MCP server `20261205-173257` | P6, mock monitoring `20261205-173419` | P6 must | |
+|---|---|---|---|---|---|
+| Citation validity | 100% | 100% | 100% | stay at 100% | ✅ |
+| No hypothesis labelled confirmed | 100% | 100% | 100% | stay at 100% | ✅ |
+| Key evidence in the evidence pack / recall | 95% / 31% | 95% / 31% | 95% / 31% | not drop | ✅ |
+| Insufficient-evidence handling | 50% | 50% | 50% | not drop | ✅ |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | 31% | not drop | ✅ |
+| Retrieval MRR: documents / sections / similar incidents | 1.00 / 0.83 / 1.00 | 1.00 / 0.83 / 1.00 | 1.00 / 0.83 / 1.00 | not drop | ✅ |
+| Failed runs | 0 | 0 | 0 | stay at 0 | ✅ |
+| External tool results in the pack, mean | – | 0.0 | 3.0 | report | |
+| Reports citing external tools (EV-TOOL) | – | 0% | 100% | report | |
+| Input / output tokens | 29,286 / 4,390 | **29,286 / 4,390** | 36,451 / 4,894 | unchanged with no server | ✅ |
+| Latency, mean / p95 (mock) | 535 / 588 ms | 606 / 637 ms | 858 / 943 ms | report the change | |
+
+**No regression.** Every quality number holds in both runs.
+
+- **No MCP server: nothing changed.** The `external_tools` step is skipped
+  and the token counts are identical to the baseline. The extra ~70 ms of
+  mock latency is the machine (the Docker stack was running), not the code:
+  the same evidence goes to the same mock.
+- **With the mock monitoring server:** three tool answers per scenario reach
+  the model, at the cost of about 24% more input tokens and about 0.25 s
+  (three HTTP calls). Key evidence in the pack stays at 95% although the logs
+  get less room. Identical to the OPS-71 run, so OPS-72 (write tools) changed
+  nothing in investigations, as expected.
+- **What it doesn't say:** the mock LLM cites every tool result it is shown,
+  so 100% proves the pipeline (shown, cited, accepted by the citation check),
+  not that a real model uses tool results well. Re-run with a real
+  `LLM_PROVIDER` for that.
+- **A trap found on the way:** a first monitoring run gave 20 more input
+  tokens. The mock server keeps alert acknowledgements in memory, and the
+  OPS-72 UI tests had acknowledged some alerts, so its answers were longer.
+  Restarting the server gave the exact numbers. Evaluate against a freshly
+  started mock server.
+

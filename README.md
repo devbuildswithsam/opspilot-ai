@@ -14,12 +14,14 @@ Engineers stay in control. The AI can only *suggest* root causes (status
 **Suspected**). Only an engineer can confirm or reject one, and nothing is
 written to an external system without an **approved** action.
 
-> **Status: v0.2.0 (P5 complete).** Phases P0 to P5 are complete: incidents,
+> **Status: v0.3.0 (P6 complete).** Phases P0 to P6 are complete: incidents,
 > log analysis, AI investigation with cited RCA reports, a knowledge base
-> (RAG) with similar past incidents (Milestone 1, v0.1.0), and since P5 an
-> investigation that adapts to its evidence, gives a weak report one second
-> pass, and stops to ask the engineer about gaps. It runs fully locally with mock providers
-> and synthetic data. It is a learning and portfolio project, not yet
+> (RAG) with similar past incidents (Milestone 1, v0.1.0); an investigation
+> that adapts to its evidence, gives a weak report one second pass, and stops
+> to ask the engineer about gaps (P5, v0.2.0); and since P6, **MCP** both
+> ways: AI clients can query OpsPilot, and investigations cite external
+> monitoring tools, with write tools only through approved actions. It runs
+> fully locally with mock providers and synthetic data. It is a learning and portfolio project, not yet
 > production software: see [Limitations](#limitations).
 
 **Contents:** [Features](#features) · [How it works](#how-it-works) ·
@@ -36,7 +38,7 @@ written to an external system without an **approved** action.
 | [![Logs with error groups](docs/screenshots/03-logs-error-groups.png)](docs/screenshots/03-logs-error-groups.png) | [![Cited knowledge answer](docs/screenshots/12-knowledge-answer.png)](docs/screenshots/12-knowledge-answer.png) | [![Waiting for you: upload more or continue without it](docs/screenshots/16-waiting-for-you.png)](docs/screenshots/16-waiting-for-you.png) |
 
 **[Watch the demo video](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v0.1.0/opspilot-ai-v0.1.0-demo.webm)**
-(v0.1.0, 1 min 40 s) · all 18 screenshots: [`docs/screenshots/`](docs/screenshots/).
+(v0.1.0, 1 min 40 s) · all 21 screenshots: [`docs/screenshots/`](docs/screenshots/).
 To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md).
 
 ## Features
@@ -84,6 +86,11 @@ To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md)
 - **MCP server (read-only):** AI clients such as Claude Code can search
   OpsPilot's incidents, reports and knowledge base through MCP; results are
   redacted and every call is audited (see [MCP](#use-opspilot-from-an-ai-client-mcp)).
+- **External tools through MCP:** OpsPilot calls tools on configured MCP
+  servers (a mock monitoring server in Docker) under its own rules: only
+  listed tools; read tools feed investigations as cited evidence
+  (`EV-TOOL-…`, for example "release 3.8.0 deployed five minutes before the
+  errors"); write tools (acknowledge an alert) run only as approved actions.
 - **Provider-flexible and offline by default:** a built-in mock LLM and mock
   embedder; any OpenAI-compatible API (Gemini, Groq) or a local Ollama when you
   want real answers.
@@ -354,21 +361,23 @@ uv run python -m app.ai.evaluation.run          # -> evaluation/results/<run id>
 uv run python -m app.ai.evaluation.run --judge  # also ask the LLM to review rubric misses
 ```
 
-**Latest scores** (P5 run `20261205-124529` against the M1 baseline
-`20261205-093621`, prompt `rca_v2`, 16 scenarios, fresh database, **offline
-mock LLM and mock embedder**):
+**Latest scores** (P6 runs `20261205-173257`, no MCP server, and
+`20261205-173419`, mock monitoring server, against M1 `20261205-093621` and
+P5 `20261205-124529`; prompt `rca_v2`, 16 scenarios, fresh database,
+**offline mock LLM and mock embedder**):
 
-| Metric | M1 (v0.1.0) | P5 (v0.2.0) |
-|---|---|---|
-| Key evidence in the evidence pack | 95% | 95% |
-| Citation validity | 100% | 100% |
-| No hypothesis labelled confirmed | 100% | 100% |
-| Key evidence recall (cited by the report) | 31% | 31% |
-| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% |
-| Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% |
-| Insufficient-evidence handling (scenarios 15, 16) | 0% | **50%** |
-| Weak first reports that got a second pass | n/a | 0% (the mock never writes a weak report) |
-| Input / output tokens | 29,286 / 4,390 | 29,286 / 4,390 |
+| Metric | M1 (v0.1.0) | P5 (v0.2.0) | P6 (v0.3.0), no MCP server | P6, mock monitoring server |
+|---|---|---|---|---|
+| Key evidence in the evidence pack | 95% | 95% | 95% | 95% |
+| Citation validity | 100% | 100% | 100% | 100% |
+| No hypothesis labelled confirmed | 100% | 100% | 100% | 100% |
+| Key evidence recall (cited by the report) | 31% | 31% | 31% | 31% |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | 31% | 31% |
+| Reports citing external tools (EV-TOOL) | n/a | n/a | 0% | 100% (the mock cites all it sees) |
+| Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% |
+| Insufficient-evidence handling (scenarios 15, 16) | 0% | **50%** | 50% | 50% |
+| Weak first reports that got a second pass | n/a | 0% (the mock never writes a weak report) | 0% | 0% |
+| Input / output tokens | 29,286 / 4,390 | 29,286 / 4,390 | 29,286 / 4,390 | 36,451 / 4,894 |
 
 (`rca_v1`, logs only, scores the same except 0% reports citing knowledge.)
 
@@ -394,7 +403,7 @@ Details, the rubric and every comparison: [docs/evaluation.md](docs/evaluation.m
 
 ## Limitations
 
-Honest notes for v0.2.0:
+Honest notes for v0.3.0:
 
 - **No authentication or roles.** Anyone who can reach the ports can use the
   app; every change is recorded under one actor (`AUDIT_DEFAULT_ACTOR`). Keep
@@ -412,8 +421,15 @@ Honest notes for v0.2.0:
   error), no deletion or replacement of a document, PDF/TXT/Markdown only.
 - **Logs:** files are uploaded by hand (no live log or monitoring
   connectors); four formats are recognised, anything else is read line by line.
-- **Integrations are mocks.** Approved actions go to a mock executor; there is
-  no real ServiceNow, Jira, Grafana or Dynatrace connection yet (P7).
+- **Integrations are mocks.** Approved actions go to a mock executor (or the
+  mock MCP monitoring server); there is no real ServiceNow, Jira, Grafana or
+  Dynatrace connection yet (P7).
+- **MCP tools are chosen by configuration, not by the model.** Investigations
+  call the tools in `investigation_calls` with the incident's values; the
+  model can't ask for another tool or other arguments. How well a real model
+  uses tool results is unmeasured (the mock cites everything it sees).
+- **OpsPilot's MCP server has no authentication** (like the REST API, P8): it
+  binds to `127.0.0.1` and checks the `Host` header.
 - **The second pass is unmeasured.** The mock always cites what it was
   shown, so offline no report is weak and the second pass never runs (its
   paths are covered by tests). How often a real model's report is weak, and
@@ -435,8 +451,8 @@ Honest notes for v0.2.0:
 | P3 – AI investigation | Provider interface, prompts, RCA schema, citation check, jobs, root cause statuses, approved actions, feedback, evaluation | Done |
 | P4 – RAG | Documents, chunking, embeddings, pgvector search, cited answers, similar incidents, re-embedding, retrieval evaluation | Done (**Milestone 1, v0.1.0**) |
 | P5 – Agent workflows | Adaptive investigations on our own job runner (ADR 0014, no LangGraph): evidence check and skip rules, one bounded second pass, pause for the engineer and resume | Done (**v0.2.0**) |
-| P6 – MCP | MCP client for external tools; optional OpsPilot MCP servers; tool permissions | Next |
-| P7 – Real integrations | ServiceNow, Jira, Grafana, Dynatrace, CRM: read first, writes only via approved actions | Planned |
+| P6 – MCP | OpsPilot's read-only MCP server; MCP client with tool permissions (ADR 0015); a mock monitoring server; external tool results as cited evidence; write tools only via approved actions | Done (**v0.3.0**) |
+| P7 – Real integrations | ServiceNow, Jira, Grafana, Dynatrace, CRM: read first, writes only via approved actions | Next |
 | P8 – Hardening | Authentication and roles, security tests, larger evaluation, observability, performance | Planned |
 | P9 – Public release | Documentation, examples, demo video, release | Planned |
 

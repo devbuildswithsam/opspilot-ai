@@ -7,7 +7,9 @@ with the **sample data only** (all fictional), following the
 **Status:** taken on 5 Dec 2026 from v0.1.0 (mock LLM and mock embedder).
 Number 6 was retaken and 16 to 18 added for v0.2.0 (P5, the adaptive
 investigation), on the same day, with fictional incidents made for the shots
-and the evaluation scenarios' logs (05 and 16).
+and the evaluation scenarios' logs (05 and 16). Numbers 19 to 21 were added
+for v0.3.0 (P6, MCP), with the mock monitoring server and the bad-release
+scenario's log (10).
 They were captured with a headless Microsoft Edge driven by a small Playwright
 script outside the repo, at 1440 × 900. The demo video was recorded in the
 same run.
@@ -43,6 +45,9 @@ on-screen captions and no sound. The report in the video comes from the
 | 16 | [![Waiting for you](16-waiting-for-you.png)](16-waiting-for-you.png) | v0.2.0: only edge-proxy logs, which blame `order-api`. The investigation stops and asks: upload more, or continue without it (with the deadline) |
 | 17 | [![Evidence check gaps](17-evidence-check-gaps.png)](17-evidence-check-gaps.png) | v0.2.0: after "Continue without it", the report's **Evidence check** lists the gap, apart from the AI's own missing evidence |
 | 18 | [![Insufficient evidence](18-insufficient-evidence.png)](18-insufficient-evidence.png) | v0.2.0: an incident with no logs. Every model step is skipped with its reason, no model is called, and the report says what to upload |
+| 19 | [![MCP servers](19-mcp-servers.png)](19-mcp-servers.png) | v0.3.0: **System status** lists the external MCP servers. The mock monitoring server is connected; each tool shows what OpsPilot allows (read, or write only with approval) and the server's own description |
+| 20 | [![A cited tool result](20-tool-evidence.png)](20-tool-evidence.png) | v0.3.0: INC-10022's report cites `EV-TOOL-17`; the panel shows what OpsPilot asked the monitoring server and its (redacted) answer: release 3.8.0 deployed at 12:10 |
+| 21 | [![External tool action](21-external-tool-action.png)](21-external-tool-action.png) | v0.3.0: an engineer's `acknowledge_alert` action, approved and sent through the MCP executor, with the tool's answer |
 
 ## Taking them again
 
