@@ -1694,3 +1694,27 @@ file each time round its loop; the check only compares the file's age with a
 limit (no database, no network). The file is not touched during a job, so the
 limit (15 minutes) is longer than a long job. Now `docker compose up --wait`
 waits until the worker is really running its loop, not just started.
+
+## OPS-59: A document names itself (2026-12-05)
+
+**Decide late, when you know more.** The title is needed at upload time, but
+the heading is only known after the job has read the file. So the upload
+stores the file-name title as a placeholder, and the "redact" step replaces it
+with the document's own heading. It runs before "chunk", so everything after
+ingestion sees the final title.
+
+**Remember who chose.** A flag column, `title_given`, says whether a person
+typed the title. Comparing the title with the file-name default would also
+work, until someone types exactly that. The migration gives old rows
+`title_given = true`, so their titles never change, and a retried job finds
+the same title again.
+
+**Titles are text too.** A heading can hold an email address or a token, and
+a PDF's metadata title is written by whoever made the file. So the title is
+taken from the redacted text, the metadata title goes through the same
+redactor (same placeholders), and clipping to 200 characters happens after
+redaction, with `drop_partial_placeholder()` cleaning up a cut placeholder.
+
+**Small rules, plain functions.** The rules live in
+`app/preprocessing/titles.py`: pure functions with no database, so each file
+type and every fallback has a fast unit test.
