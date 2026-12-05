@@ -124,17 +124,19 @@ in a few seconds:
 | report | Report saved with prompt rca_v2 … 1 suspected root cause(s) added |
 
 **Optional, the adaptive path (P5):** create an empty incident and press
-**Investigate**. The evidence check finds nothing to analyse, so five steps
+**Investigate**. The evidence check finds nothing to analyse, so eight steps
 show as *skipped* with the reason, no model is called, and the report lists
-what to upload. There is no "Draft" button: there is nothing to draft from.
+what to upload. There is no "Draft" button: there is nothing to draft from
+([screenshot 18](screenshots/18-insufficient-evidence.png)).
 
 **Optional, a question (P5):** create an incident and upload only
 `evaluation/scenarios/16-missing-upstream-logs/logs/edge-proxy.log`, then
 press **Investigate**. The investigation stops at **Waiting for you**: "No logs
 from order-api … Upload what's missing, or continue without it." Press
 **Continue without it** (or upload an `order-api.log` and press "I've uploaded
-more"), and it carries on. The answer is in the History. Restarting the
-containers while it waits changes nothing.
+more"), and it carries on. The report's **Evidence check** lists the gap.
+The answer is in the History. Restarting the containers while it waits
+changes nothing ([screenshots 16 and 17](screenshots/README.md)).
 
 The mock model always cites what it was shown, so it never triggers the
 **second pass** (OPS-63). With a real model, a report with unsupported claims

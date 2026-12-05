@@ -1963,3 +1963,25 @@ name, so importing it again ran its module code twice and re-registered a
 test job type with a different list. The other file's tests then failed, but
 only in the full suite. Lesson: share helpers through normal modules, not by
 importing test files that have side effects.
+
+## OPS-65: P5 wrap-up, and proving "no regression" (2026-12-05)
+
+**A baseline before the work, not after.** OPS-61 recorded the M1 numbers
+before any P5 code existed, with a "P5 must" column: stay at 100%, not drop,
+go up. At the end the comparison is a checklist, not an argument. Every
+quality number held, and insufficient-evidence handling went from 0% to 50%.
+
+**Compare like with like.** The baseline ran on an empty database, so the
+final run did too (a throwaway `opspilot_eval` database). The token counts
+then matched exactly (29,286 / 4,390), which proves nothing new reached the
+model offline. On the everyday database they differ by about 1% only
+because row numbers inside evidence IDs are longer (OPS-66).
+
+**Say what the numbers can't show.** The mock never writes a weak report, so
+the second pass never runs in the evaluation: 0% says nothing about a real
+model. The release notes and README list it as a limitation instead of
+letting a green table imply more than it measured.
+
+**Version bump without a tag.** The code says 0.2.0 and the release notes
+are written, but tagging and publishing the GitHub release is a public step
+left to the maintainer.

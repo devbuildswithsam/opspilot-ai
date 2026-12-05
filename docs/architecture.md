@@ -273,6 +273,10 @@ The worker claims one queued job at a time with `SKIP LOCKED` (several
 workers never take the same job), runs its steps and records each one. On
 start-up it marks jobs left "running" for longer than `JOB_STALE_SECONDS` as
 failed, so they can be retried. Tests run jobs inline (`JOB_EXECUTION=inline`).
+A **waiting** job (a step raised `Pause`, OPS-64) is neither queued nor
+running: the worker leaves it alone and a restart doesn't fail it. An answer
+queues it again; each loop the worker also gives the default answer to
+questions past their deadline.
 
 ## 7. Data model (main tables)
 
@@ -308,10 +312,10 @@ See [evaluation](evaluation.md).
 
 ## 10. What comes next
 
-The spec's later phases build on these seams: P5 agent workflows (the
-investigation adapts to its evidence with skip rules on our own job runner,
-ADR 0014, gives a weak report one bounded second pass, and pauses to ask
-the engineer when evidence is missing), P6 MCP
-tools, P7 real ITSM / Jira /
-monitoring adapters behind the same executor and adapter interfaces, P8
-authentication, roles and hardening. See the [roadmap](../README.md#roadmap).
+P5 (v0.2.0) is done: the investigation adapts to its evidence with skip
+rules on our own job runner (ADR 0014), gives a weak report one bounded
+second pass, and pauses to ask the engineer when evidence is missing (sections
+3 and 6). The spec's later phases build on the same seams: P6 MCP tools (a tool
+call can be one more job step), P7 real ITSM / Jira / monitoring adapters
+behind the same executor and adapter interfaces, P8 authentication, roles
+and hardening. See the [roadmap](../README.md#roadmap).

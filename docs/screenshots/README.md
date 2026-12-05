@@ -5,6 +5,9 @@ with the **sample data only** (all fictional), following the
 [demo script](../demo-script.md).
 
 **Status:** taken on 5 Dec 2026 from v0.1.0 (mock LLM and mock embedder).
+Number 6 was retaken and 16 to 18 added for v0.2.0 (P5, the adaptive
+investigation), on the same day, with fictional incidents made for the shots
+and the evaluation scenarios' logs (05 and 16).
 They were captured with a headless Microsoft Edge driven by a small Playwright
 script outside the repo, at 1440 × 900. The demo video was recorded in the
 same run.
@@ -27,7 +30,7 @@ on-screen captions and no sound. The report in the video comes from the
 | 3 | [![Logs and error groups](03-logs-error-groups.png)](03-logs-error-groups.png) | Two parsed log files (`text`, `jsonl`) and **Error groups** with the spike on top |
 | 4 | [![Log line evidence](04-log-line-evidence.png)](04-log-line-evidence.png) | A sample line of the top error group highlighted in the entry viewer |
 | 5 | [![Timeline](05-timeline.png)](05-timeline.png) | Incident times, first errors, spikes, changes found in the logs, and an engineer-added marker (`EV-MRK-…`) |
-| 6 | [![Investigation steps](06-investigation-steps.png)](06-investigation-steps.png) | The seven investigation steps and their messages |
+| 6 | [![Investigation steps](06-investigation-steps.png)](06-investigation-steps.png) | The eleven investigation steps (v0.2.0) with enough evidence: the question and the second pass are skipped, each with its reason |
 | 7 | [![RCA report](07-rca-report.png)](07-rca-report.png) | The report: summary, findings with citation links (`EV-LOG`, `EV-GRP`, `EV-DOC`, `EV-INC`), 12 of 12 citations valid |
 | 8 | [![Cited passage](08-cited-passage.png)](08-cited-passage.png) | The SOP passage the model was shown, opened from its citation (redacted) |
 | 9 | [![Root cause review](09-root-cause-review.png)](09-root-cause-review.png) | The AI's cause as *Suspected*, and the engineer's status form with *Rejected* and a note |
@@ -37,6 +40,9 @@ on-screen captions and no sound. The report in the video comes from the
 | 13 | [![Insufficient evidence](13-knowledge-insufficient.png)](13-knowledge-insufficient.png) | An off-topic question gets "insufficient evidence" instead of a guess |
 | 14 | [![Documents and index](14-knowledge-documents.png)](14-knowledge-documents.png) | The documents *ready* with chunk counts, and the search index status |
 | 15 | [![System status](15-status.png)](15-status.png) | API and database *ok* |
+| 16 | [![Waiting for you](16-waiting-for-you.png)](16-waiting-for-you.png) | v0.2.0: only edge-proxy logs, which blame `order-api`. The investigation stops and asks: upload more, or continue without it (with the deadline) |
+| 17 | [![Evidence check gaps](17-evidence-check-gaps.png)](17-evidence-check-gaps.png) | v0.2.0: after "Continue without it", the report's **Evidence check** lists the gap, apart from the AI's own missing evidence |
+| 18 | [![Insufficient evidence](18-insufficient-evidence.png)](18-insufficient-evidence.png) | v0.2.0: an incident with no logs. Every model step is skipped with its reason, no model is called, and the report says what to upload |
 
 ## Taking them again
 

@@ -628,3 +628,48 @@ unattended, so nobody would answer: the runner turns questions off
   the evidence, timeout means "continue without", a waiting job survives a
   restart) is covered by `tests/test_pause_and_resume.py`, not the
   evaluation.
+
+## P5 result versus the M1 baseline (OPS-65)
+
+The P5 workflow (OPS-62 to OPS-64, plus the OPS-66 fix) against the
+[P5 baseline](#p5-baseline-m1-2026-12-05). Run `20261205-124529` on `main`
+after OPS-64, on an **empty database** like the baseline (so the token counts
+compare exactly): prompt `rca_v2`, offline mock LLM, mock embedder, 16
+scenarios, default settings (the runner turns questions off, OPS-64).
+
+| Metric | M1 baseline `20261205-093621` | P5 `20261205-124529` | P5 must | |
+|---|---|---|---|---|
+| Citation validity | 100% | 100% | stay at 100% | ✅ |
+| No hypothesis labelled confirmed | 100% | 100% | stay at 100% | ✅ |
+| Key evidence in the evidence pack | 95% | 95% | not drop | ✅ |
+| Key evidence recall | 31% | 31% | not drop | ✅ |
+| Insufficient-evidence handling (scenarios 15, 16) | 0% | **50%** | go up | ✅ |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | not drop | ✅ |
+| Retrieval: documents recall@3 / MRR | 100% / 1.00 | 100% / 1.00 | not drop | ✅ |
+| Retrieval: document sections recall@3 / MRR | 67% / 0.83 | 67% / 0.83 | not drop | ✅ |
+| Retrieval: similar incidents recall@3 / MRR | 100% / 1.00 | 100% / 1.00 | not drop | ✅ |
+| Failed runs | 0 | 0 | stay at 0 | ✅ |
+| Weak first reports that got a second pass | n/a | 0% | report | |
+| Latency, mean / p95 (mock) | 411 ms / 484 ms | 535 ms / 588 ms | report the change | |
+| Input / output tokens (all scenarios) | 29,286 / 4,390 | 29,286 / 4,390 | report the change | |
+
+**No regression.** Every quality number holds, and insufficient-evidence
+handling went from 0% to 50%.
+
+- **Insufficient evidence, 0% → 50%:** scenario 16 (logs only from the edge
+  proxy, which blames `order-api`) now gets the evidence check's gap, "No logs
+  from order-api", in its report (OPS-62). Scenario 15 (an ambiguous slow
+  checkout, all logs present) still doesn't: no rule can see that a cause is
+  unclear when the logs are complete. That needs a real model saying so in
+  `missing_evidence`, or the second pass prompting it to.
+- **Tokens are identical:** nothing new reaches the model offline. The
+  evidence check is rules only, the question is turned off for the run, and
+  the mock never writes a weak report, so the second pass never calls it.
+- **Latency +124 ms mean (mock):** the four new steps save the job's state
+  more often (about 50 ms measured in OPS-63), and the evidence check runs a
+  few counting queries. Timings on this machine vary by a few hundred ms with
+  load (see OPS-63), so treat this as "a little slower", not an exact cost. A
+  real model's call takes seconds, so this doesn't matter in practice.
+- **Still unmeasured:** root cause hit (0% by construction with the mock), and
+  how often a real model's report is weak and the second report wins. Both
+  need a real-model run (README, Limitations).

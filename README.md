@@ -14,9 +14,11 @@ Engineers stay in control. The AI can only *suggest* root causes (status
 **Suspected**). Only an engineer can confirm or reject one, and nothing is
 written to an external system without an **approved** action.
 
-> **Status: Milestone 1 (v0.1.0).** Phases P0 to P4 are complete: incidents,
-> log analysis, AI investigation with cited RCA reports, and a knowledge base
-> (RAG) with similar past incidents. It runs fully locally with mock providers
+> **Status: v0.2.0 (P5 complete).** Phases P0 to P5 are complete: incidents,
+> log analysis, AI investigation with cited RCA reports, a knowledge base
+> (RAG) with similar past incidents (Milestone 1, v0.1.0), and since P5 an
+> investigation that adapts to its evidence, gives a weak report one second
+> pass, and stops to ask the engineer about gaps. It runs fully locally with mock providers
 > and synthetic data. It is a learning and portfolio project, not yet
 > production software: see [Limitations](#limitations).
 
@@ -28,12 +30,12 @@ written to an external system without an **approved** action.
 
 ![RCA report with clickable evidence citations](docs/screenshots/07-rca-report.png)
 
-| Log error groups | Knowledge base answer |
-|---|---|
-| [![Logs with error groups](docs/screenshots/03-logs-error-groups.png)](docs/screenshots/03-logs-error-groups.png) | [![Cited knowledge answer](docs/screenshots/12-knowledge-answer.png)](docs/screenshots/12-knowledge-answer.png) |
+| Log error groups | Knowledge base answer | The investigation asks (v0.2.0) |
+|---|---|---|
+| [![Logs with error groups](docs/screenshots/03-logs-error-groups.png)](docs/screenshots/03-logs-error-groups.png) | [![Cited knowledge answer](docs/screenshots/12-knowledge-answer.png)](docs/screenshots/12-knowledge-answer.png) | [![Waiting for you: upload more or continue without it](docs/screenshots/16-waiting-for-you.png)](docs/screenshots/16-waiting-for-you.png) |
 
 **[Watch the demo video](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v0.1.0/opspilot-ai-v0.1.0-demo.webm)**
-(1 min 40 s) · all 15 screenshots: [`docs/screenshots/`](docs/screenshots/).
+(v0.1.0, 1 min 40 s) · all 18 screenshots: [`docs/screenshots/`](docs/screenshots/).
 To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md).
 
 ## Features
@@ -294,19 +296,23 @@ uv run python -m app.ai.evaluation.run          # -> evaluation/results/<run id>
 uv run python -m app.ai.evaluation.run --judge  # also ask the LLM to review rubric misses
 ```
 
-**Latest scores** (runs `20261204-184046` with `rca_v2` and `20261204-184109`
-with `rca_v1`, 16 scenarios, **offline mock LLM and mock embedder**):
+**Latest scores** (P5 run `20261205-124529` against the M1 baseline
+`20261205-093621`, prompt `rca_v2`, 16 scenarios, fresh database, **offline
+mock LLM and mock embedder**):
 
-| Metric | rca_v1 (logs only) | rca_v2 (logs + knowledge) |
+| Metric | M1 (v0.1.0) | P5 (v0.2.0) |
 |---|---|---|
 | Key evidence in the evidence pack | 95% | 95% |
 | Citation validity | 100% | 100% |
 | No hypothesis labelled confirmed | 100% | 100% |
 | Key evidence recall (cited by the report) | 31% | 31% |
-| Reports citing knowledge (EV-DOC / EV-INC) | 0% | 31% |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% |
 | Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% |
-| Insufficient-evidence handling | 0% | 0% |
-| Latency, mean | 543 ms | 580 ms |
+| Insufficient-evidence handling (scenarios 15, 16) | 0% | **50%** |
+| Weak first reports that got a second pass | n/a | 0% (the mock never writes a weak report) |
+| Input / output tokens | 29,286 / 4,390 | 29,286 / 4,390 |
+
+(`rca_v1`, logs only, scores the same except 0% reports citing knowledge.)
 
 | Retrieval (rca_v2, mock embedder) | recall@3 | MRR |
 |---|---|---|
@@ -330,7 +336,7 @@ Details, the rubric and every comparison: [docs/evaluation.md](docs/evaluation.m
 
 ## Limitations
 
-Honest notes for Milestone 1:
+Honest notes for v0.2.0:
 
 - **No authentication or roles.** Anyone who can reach the ports can use the
   app; every change is recorded under one actor (`AUDIT_DEFAULT_ACTOR`). Keep
@@ -350,6 +356,10 @@ Honest notes for Milestone 1:
   connectors); four formats are recognised, anything else is read line by line.
 - **Integrations are mocks.** Approved actions go to a mock executor; there is
   no real ServiceNow, Jira, Grafana or Dynatrace connection yet (P7).
+- **The second pass is unmeasured.** The mock always cites what it was
+  shown, so offline no report is weak and the second pass never runs (its
+  paths are covered by tests). How often a real model's report is weak, and
+  how often the second report wins, needs a real-model evaluation.
 - **One question per investigation.** It asks only about gaps the evidence
   check found (upload more, or continue without), once; it can't yet ask
   open questions such as "is this deployment relevant?".
@@ -366,8 +376,8 @@ Honest notes for Milestone 1:
 | P2 – Logs and preprocessing | Upload, parsing, redaction, error groups, timeline, evidence IDs | Done |
 | P3 – AI investigation | Provider interface, prompts, RCA schema, citation check, jobs, root cause statuses, approved actions, feedback, evaluation | Done |
 | P4 – RAG | Documents, chunking, embeddings, pgvector search, cited answers, similar incidents, re-embedding, retrieval evaluation | Done (**Milestone 1, v0.1.0**) |
-| P5 – Agent workflows | Multi-step, adaptive investigations (LangGraph where it earns its place) | Next |
-| P6 – MCP | MCP client for external tools; optional OpsPilot MCP servers; tool permissions | Planned |
+| P5 – Agent workflows | Adaptive investigations on our own job runner (ADR 0014, no LangGraph): evidence check and skip rules, one bounded second pass, pause for the engineer and resume | Done (**v0.2.0**) |
+| P6 – MCP | MCP client for external tools; optional OpsPilot MCP servers; tool permissions | Next |
 | P7 – Real integrations | ServiceNow, Jira, Grafana, Dynatrace, CRM: read first, writes only via approved actions | Planned |
 | P8 – Hardening | Authentication and roles, security tests, larger evaluation, observability, performance | Planned |
 | P9 – Public release | Documentation, examples, demo video, release | Planned |
