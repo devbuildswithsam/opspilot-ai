@@ -33,6 +33,10 @@ class IncidentFacts:
     affected_system: str
     started_at: datetime | None  # started, else detected, else created
     incident_ref: str | None = None
+    # OPS-81: order / customer references found in the incident's title,
+    # description and logs (filled only when the CRM is on).
+    order_refs: tuple[str, ...] = ()
+    customer_refs: tuple[str, ...] = ()
 
 
 Read = tuple[str, dict[str, Any]]  # (operation, arguments)

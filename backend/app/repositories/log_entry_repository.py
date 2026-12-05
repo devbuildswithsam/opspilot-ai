@@ -122,6 +122,19 @@ class LogEntryRepository:
         )
         return list(self.session.scalars(query))
 
+    def messages_matching(self, incident_id: int, patterns: Sequence[str], limit: int) -> list[str]:
+        """Messages of the incident's log entries that match any of the regular
+        expressions (Postgres `~`), oldest first (OPS-81: CRM references)."""
+        rows = self.session.scalars(
+            select(LogEntry.message)
+            .join(LogFile, LogFile.id == LogEntry.log_file_id)
+            .where(LogFile.incident_id == incident_id)
+            .where(or_(*(LogEntry.message.regexp_match(p) for p in patterns)))
+            .order_by(LogEntry.timestamp, LogEntry.id)
+            .limit(limit)
+        )
+        return list(rows)
+
     def get_many(self, entry_ids: Iterable[int]) -> dict[int, LogEntry]:
         ids = list(set(entry_ids))
         if not ids:

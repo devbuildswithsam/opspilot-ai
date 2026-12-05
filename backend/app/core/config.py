@@ -34,6 +34,8 @@ MOCK_EMBEDDING_VERSION = "1"
 # server can't use them, because both kinds of call share one call log.
 JIRA_PROJECT_KEY = re.compile(r"^[A-Z][A-Z0-9_]{1,9}$")
 INTEGRATION_NAMES = ("jira", "grafana", "crm")
+# CRM reference patterns run in Postgres and Python: only what both read alike.
+CRM_PATTERN = re.compile(r"[A-Za-z0-9_\-\[\]{},|]{1,80}")
 
 
 class RedactionRuleSetting(BaseModel):
@@ -407,7 +409,38 @@ class Settings(BaseSettings):
     # OpsPilot: the worker asks Grafana for firing alerts every this many
     # seconds. 0 = off (the default). Needs GRAFANA_ADAPTER=real.
     grafana_poll_seconds: int = Field(default=0, ge=0, le=86_400)
-    # CRM (OPS-81, OPS-82): HubSpot private app token (read scopes only).
+    # CRM (OPS-81, OPS-82). Answers carry only these fields (JSON list); names,
+    # emails, phones, addresses and card numbers are dropped even if listed.
+    crm_fields: list[str] = Field(
+        default_factory=lambda: [
+            "id",
+            "customer_id",
+            "order_id",
+            "segment",
+            "tier",
+            "region",
+            "account_status",
+            "customer_since",
+            "created_at",
+            "time",
+            "channel",
+            "store",
+            "status",
+            "total",
+            "amount",
+            "currency",
+            "method",
+            "failure_reason",
+        ]
+    )
+    # What an order / customer reference looks like, found in the incident's
+    # title, description and logs. Simple patterns only (letters, digits,
+    # - _ [ ] { } , |), because both Postgres and Python run them.
+    crm_order_pattern: str = Field(default="ORD-[0-9]{5,10}", max_length=80)
+    crm_customer_pattern: str = Field(default="CUST-[0-9]{3,10}", max_length=80)
+    # At most this many lookups per incident.
+    crm_max_references: int = Field(default=3, ge=1, le=10)
+    # HubSpot private app token (read scopes only).
     hubspot_token: SecretStr | None = None
 
     @model_validator(mode="after")
@@ -429,6 +462,12 @@ class Settings(BaseSettings):
             )
         if self.jira_defect_project and self.jira_defect_project not in self.jira_projects:
             raise ValueError("JIRA_DEFECT_PROJECT must be one of JIRA_PROJECTS.")
+        for name in ("crm_order_pattern", "crm_customer_pattern"):
+            if not CRM_PATTERN.fullmatch(getattr(self, name)):
+                raise ValueError(
+                    f"{name.upper()}: use letters, digits and - _ [ ] {{ }} , | only, "
+                    "e.g. ORD-[0-9]{5,10}."
+                )
         secret = self.grafana_webhook_secret
         if secret is not None and len(secret.get_secret_value()) < 16:
             raise ValueError("GRAFANA_WEBHOOK_SECRET: use at least 16 characters.")

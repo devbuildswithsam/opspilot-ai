@@ -15,6 +15,7 @@ from collections.abc import Callable
 
 from app.core.config import INTEGRATION_NAMES, Settings
 from app.integrations.adapters.base import IntegrationAdapter
+from app.integrations.adapters.crm.mock import MockCrmAdapter
 from app.integrations.adapters.grafana.mock import MockGrafanaAdapter
 from app.integrations.adapters.grafana.real import GrafanaAdapter
 from app.integrations.adapters.jira.mock import MockJiraAdapter
@@ -27,6 +28,7 @@ Factory = Callable[[Settings, Transport], IntegrationAdapter]
 FACTORIES: dict[str, dict[str, Factory]] = {name: {} for name in INTEGRATION_NAMES}
 FACTORIES["jira"] = {"mock": MockJiraAdapter, "real": JiraCloudAdapter}  # OPS-76
 FACTORIES["grafana"] = {"mock": MockGrafanaAdapter, "real": GrafanaAdapter}  # OPS-79
+FACTORIES["crm"] = {"mock": MockCrmAdapter}  # OPS-81
 
 # What "real" needs, per system: setting names (as in .env).
 REQUIRED: dict[str, tuple[str, ...]] = {
