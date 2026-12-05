@@ -308,10 +308,19 @@ def _labels(scenario: dict, kind: str) -> list[str]:
 
 
 def _scores(run: dict) -> dict:
-    """Everything a run measures, without the timings (they always differ)."""
-    timing = {"latency_ms_mean", "latency_ms_p95"}
+    """Everything a run measures, without the timings (they always differ) and
+    the mock's token counts: it counts 4 characters as a token, and evidence IDs
+    hold row numbers, so a run whose IDs have one more digit (999 -> 1000) can
+    count a few more tokens. Those are checked to be close instead."""
+    varies = {
+        "latency_ms_mean",
+        "latency_ms_p95",
+        "input_tokens",
+        "output_tokens",
+        "estimated_cost_usd",
+    }
     return {
-        "metrics": {k: v for k, v in run["metrics"].items() if k not in timing},
+        "metrics": {k: v for k, v in run["metrics"].items() if k not in varies},
         "rankings": [
             {kind: _labels(s, kind) for kind in ("documents", "sections", "incidents")}
             for s in run["scenarios"]
@@ -371,4 +380,6 @@ def test_hand_edited_sample_data_doesnt_change_the_scores(db_engine, tmp_path):
     )
 
     assert _scores(edited) == _scores(clean)
+    for tokens in ("input_tokens", "output_tokens"):
+        assert edited["metrics"][tokens] == pytest.approx(clean["metrics"][tokens], rel=0.02)
     assert clean["metrics"]["incidents_mrr"] == 1.0  # the case OPS-61 saw drop to 0.75

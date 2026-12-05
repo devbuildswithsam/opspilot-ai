@@ -1,4 +1,4 @@
 """OpsPilot AI backend application."""
 
 # Single place for the app version. Keep in step with pyproject.toml.
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -255,15 +255,21 @@ Prompts and answers aren't stored there. Rate limits (429), server errors and ti
 ## Investigations (AI root cause analysis)
 
 An **investigation** runs the AI analysis of one incident as a background job
-with seven steps:
+with eleven steps. Since P5 it **adapts to its evidence** ([ADR 0014](decisions/0014-agent-workflow-orchestration.md)): a step whose work makes no sense for this incident is **skipped** before it runs, with the reason as its message.
 
-1. **collect**: the incident and its parsed log files
-2. **search_knowledge** (OPS-42): knowledge base passages for the incident (SOPs, runbooks, past RCA reports)
-3. **similar_incidents** (OPS-42): similar past incidents, with their confirmed cause and validated resolution
-4. **preprocess**: the evidence pack (the redacted log evidence summary plus the passages and incidents found) and its SHA-256 hash
-5. **analyse**: one LLM call with the versioned prompt (`RCA_PROMPT_VERSION`, default `rca_v2`; `rca_v1` = logs only)
-6. **validate**: the answer must be a valid RCA report (`app/ai/rca_schema.py`). If it isn't, the model gets **one** repair attempt, with its own answer and the list of problems.
-7. **report**: save the report
+1. **collect**: the incident, its parsed log files and its timeline markers
+2. **check_evidence** (OPS-62): rules, no LLM. Rates the evidence **none**, **thin** or **enough** and lists **gaps**, e.g. a service the error lines blame (`upstream order-api`) that has no logs, or files still parsing. Saved as `evidence_check` and shown in the report
+3. **ask_engineer** (OPS-64): only for **thin** evidence with gaps. The investigation stops as **waiting** and asks: upload what's missing and choose *I've uploaded more* (the evidence is checked again), or *Continue without it*. No answer within `INVESTIGATION_QUESTION_TIMEOUT_MINUTES` (default 60) means *Continue without it*. Turn it off with `INVESTIGATION_ASK_ENGINEER=false`
+4. **search_knowledge** (OPS-42): knowledge base passages for the incident (SOPs, runbooks, past RCA reports)
+5. **similar_incidents** (OPS-42): similar past incidents, with their confirmed cause and validated resolution
+6. **preprocess**: the evidence pack (the redacted log evidence summary plus the passages and incidents found) and its SHA-256 hash
+7. **analyse**: one LLM call with the versioned prompt (`RCA_PROMPT_VERSION`, default `rca_v2`; `rca_v1` = logs only)
+8. **validate**: the answer must be a valid RCA report (`app/ai/rca_schema.py`). If it isn't, the model gets **one** repair attempt, with its own answer and the list of problems.
+9. **refine_retrieve** (OPS-63): only for a **weak** report (an unsupported claim, or a citation score below `INVESTIGATION_SECOND_PASS_MIN_CITATION_SCORE`, default 0.8). Fetches more targeted, redacted log lines (at most 12 lines / 3,000 characters)
+10. **refine_analyse** (OPS-63): **one** more model call (prompt `second_pass_v1`) with the first answer, what was wrong with it and the extra lines. The better-supported report is kept; both attempts are listed under **Second pass**. Never a third call. Turn it off with `INVESTIGATION_SECOND_PASS=false`
+11. **report**: save the report
+
+**When steps are skipped:** with no parsed logs and no markers, nothing is sent to the model and the report says what to upload ("insufficient evidence"). With logs only from a service whose errors blame another one, the report's **Evidence check** lists the gap. A well-supported first report skips the second pass.
 
 **Knowledge in investigations (OPS-42, [ADR 0013](decisions/0013-knowledge-in-investigations.md)):**
 
@@ -276,9 +282,10 @@ with seven steps:
 
 | Endpoint | What it does |
 |---|---|
-| `POST /api/incidents/{id}/investigations` | Start one (202). 409 while another investigation of the incident is still queued or running |
+| `POST /api/incidents/{id}/investigations` | Start one (202). 409 while another investigation of the incident is still queued, running or waiting for an answer |
 | `GET /api/incidents/{id}/investigations` | The incident's investigations, newest first |
 | `GET /api/investigations/{id}` | Status and steps (from its job) and, once it succeeded, the report |
+| `POST /api/investigations/{id}/answer` | Answer a waiting investigation's question: `{"option": "uploaded"}` or `{"option": "continue"}`. 409 if it isn't waiting, 422 for another option. Audited (`investigation.answered`, shown in the History) |
 
 - **What a report records:** schema version, prompt version, provider, model, evidence hash, and whether it needed the repair. Two reports with the same evidence hash came from the same evidence.
 - **Citation check** (in the "validate" step): every cited evidence ID must be in the evidence pack the model was shown.
@@ -348,7 +355,7 @@ draft ──► approved ──► executed
 
 **In the browser** (incident → **Investigations** tab):
 
-1. Press **Investigate** and watch the seven steps progress.
+1. Press **Investigate** and watch the steps progress (skipped ones say why). If the evidence has gaps, a **Waiting for you** panel asks whether to upload more or continue without it.
 2. Read the report. Every citation links to the log line, error group or marker. A knowledge base citation opens the passage the model was shown; a past incident's citation opens that incident. **Similar incidents and knowledge** lists both. Claims without valid evidence are marked **Unsupported**.
 3. Move a suspected cause to *Under investigation*, *Confirmed* or *Rejected*. Confirming or rejecting asks for a note.
 4. Press **Draft a work note and a defect**. Then edit, **Approve** and **Send** (the mock executor), or **Reject**.
