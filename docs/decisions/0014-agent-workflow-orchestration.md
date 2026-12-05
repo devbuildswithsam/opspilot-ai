@@ -1,6 +1,6 @@
 # 0014. Agent workflows: extend our job runner or adopt LangGraph
 
-- **Status:** proposed (awaiting the owner's decision)
+- **Status:** accepted (option A, chosen by the owner on 2026-12-05)
 - **Date:** 2026-12-05
 - **Story:** OPS-61 (epic OPS-47, P5; builds on ADR 0008 and ADR 0009)
 
@@ -90,7 +90,7 @@ app = graph.compile(checkpointer=PostgresSaver(conn))  # durable pauses
 app.invoke(Command(resume="continue"), {"configurable": {"thread_id": job_id}})
 ```
 
-## Decision (proposed)
+## Decision
 
 **Option A: extend our own job runner for P5. Don't add LangGraph or
 LangChain yet.** Revisit when one of the triggers below appears.
@@ -183,6 +183,6 @@ comparison, and keep the job table as the queue either way.
   message.
 - Each P5 story runs the evaluation and compares it with the baseline
   above. OPS-65 records the final comparison.
-- If the owner chooses B instead, this note is rewritten as "Accepted:
-  LangGraph" before OPS-62 starts, and OPS-62 adds the dependencies with
+- Had the owner chosen B, this note would have been rewritten as "Accepted:
+  LangGraph" and OPS-62 would have added the dependencies with
   their own lock-file change.
