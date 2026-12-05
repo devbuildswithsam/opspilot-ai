@@ -16,6 +16,7 @@ interface OrderAnswer {
 interface CustomerAnswer {
   customer: Fields
   order_count?: number
+  contact_count?: number // HubSpot (OPS-82): how many contacts, never who
   recent_orders?: Fields[]
 }
 
@@ -133,6 +134,7 @@ function CrmResult({ call }: { call: McpToolCall }) {
         <p>
           {describe(answer.customer, ['segment', 'tier', 'region', 'account_status'])}
           {answer.order_count !== undefined && ` · ${answer.order_count} order(s)`}
+          {answer.contact_count !== undefined && ` · ${answer.contact_count} contact(s)`}
         </p>
         {answer.recent_orders && answer.recent_orders.length > 0 && (
           <ul className="report__list" aria-label={`Recent orders of ${answer.customer.id}`}>

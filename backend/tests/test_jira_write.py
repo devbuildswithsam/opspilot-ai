@@ -223,6 +223,8 @@ def test_only_the_executor_sends_a_write_request():
         ("integrations/adapters/jira/write.py", "JiraDefectExecutor.execute", "POST", "/issue"),
         # Grafana's data source queries are reads sent as POST (OPS-79).
         ("integrations/adapters/grafana/real.py", "GrafanaAdapter._query", "POST", "?"),
+        # HubSpot's CRM search is a read sent as POST (OPS-82).
+        ("integrations/adapters/crm/hubspot.py", "HubSpotAdapter._search", "POST", "?"),
     }
 
 

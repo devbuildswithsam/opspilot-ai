@@ -554,6 +554,31 @@ servers.
   is on). **Look up orders and customers** shows each order with its
   customer and payments, as plain text.
 
+### HubSpot free CRM (OPS-82)
+
+- **Real** (`CRM_ADAPTER=real`, `HUBSPOT_TOKEN`): HubSpot's CRM API v3 with a
+  private app token (Bearer). It needs read scopes only:
+  `crm.objects.companies.read`, `crm.objects.deals.read`,
+  `crm.objects.contacts.read`.
+- **Mapping:**
+  - **order** = a deal whose `HUBSPOT_ORDER_PROPERTY` (default `dealname`)
+    equals the reference. Status = deal stage, total = amount, channel =
+    pipeline, failure reason = closed-lost reason;
+  - **customer** = a company whose `HUBSPOT_CUSTOMER_PROPERTY` (default
+    `name`) equals the reference. Segment = industry, region = state or
+    country, account status = lifecycle stage;
+  - **contacts** are people, so OpsPilot only reads *how many* a company
+    has, never their properties.
+- **Requests:** an exact `EQ` search (`POST /crm/v3/objects/{deals|companies}/search`,
+  a read), then `GET` of the record with its associations. The adapter asks
+  only for the properties it maps, and the answer still goes through
+  `CRM_FIELDS`, the always-dropped personal fields and redaction, like the
+  mock's.
+- **Seed (optional, run by the owner):** `mock_servers/hubspot_seed/seed.py`
+  fills your account with the mock CRM's fictional companies and deals. It is
+  a dry run unless you pass `--apply`, and it uses its own
+  `HUBSPOT_SEED_TOKEN`. See *HubSpot free CRM* in `docs/development.md`.
+
 ### Grafana alerts open incidents (OPS-80)
 
 - **Webhook:** `POST /api/integrations/grafana/webhook`, for Grafana's
