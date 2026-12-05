@@ -36,6 +36,7 @@ class McpToolCallRead(BaseModel):
     id: int
     evidence_id: str
     created_at: datetime
+    transport: str  # "mcp" or "rest" (an integration adapter, P7)
     server: str
     tool: str
     access: str
@@ -48,3 +49,25 @@ class McpToolCallRead(BaseModel):
     actor: str
     investigation_id: int | None
     action_id: int | None
+
+
+# --- integrations (P7, ADR 0016) ------------------------------------------------------
+
+
+class IntegrationOperation(BaseModel):
+    name: str
+    description: str
+
+
+class IntegrationStatus(BaseModel):
+    name: str  # jira, grafana, crm
+    mode: Literal["off", "mock", "real"]
+    state: Literal["off", "not_configured", "not_available", "ok", "unreachable"]
+    detail: str | None
+    missing: list[str]  # setting names "real" still needs (never their values)
+    operations: list[IntegrationOperation]
+
+
+class IntegrationCallCreate(BaseModel):
+    operation: str = Field(min_length=1, max_length=100)
+    arguments: dict[str, Any] = Field(default_factory=dict)

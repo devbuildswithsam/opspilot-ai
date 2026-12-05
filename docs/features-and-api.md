@@ -413,6 +413,37 @@ mock monitoring server) runs **only** as an approved pending action of type
 
 Both writes are audited (`report_feedback.created`, `validated_resolution.saved`) and appear in the History.
 
+## Integrations: Jira, Grafana, CRM (P7, ADR 0016)
+
+OpsPilot calls real systems through small **adapters** (one interface per
+kind of system, mocks first). OPS-75 adds the framework; the Jira, Grafana and
+CRM adapters arrive with their own stories.
+
+- **Modes:** `JIRA_ADAPTER`, `GRAFANA_ADAPTER` and `CRM_ADAPTER` are `off`
+  (the default: nothing is called), `mock` (fictional data, no account) or
+  `real`. Real mode with missing settings counts as "not configured": the
+  system stays off and System status lists the missing setting **names**
+  (never values).
+- **Reads are external calls,** recorded in the same log as MCP tool calls
+  (`mcp_tool_calls`, column `transport` = `rest`, `server` = the system,
+  `tool` = the operation). Arguments and answers are redacted, answers are
+  shortened to `MCP_RESULT_MAX_CHARS`, every call (failed and refused ones
+  too) is audited as `integration.called`, and the row is citable as
+  `EV-TOOL-<id>`.
+- **Writes** only through an approved pending action (OPS-77).
+- **Reserved names:** an `MCP_SERVERS` entry can't be called `jira`,
+  `grafana` or `crm`.
+- **HTTP:** the standard library with `INTEGRATION_TIMEOUT_SECONDS`; tests use
+  a fake transport, so no test talks to a real system.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/integrations` | Each system: `mode`, `state` (`off`, `not_configured`, `not_available`, `ok`, `unreachable`), `detail`, `missing` settings, `operations` |
+| POST | `/api/integrations/{name}/calls` | `{operation, arguments}`: one read, as an engineer's check. Returns the recorded call. 403 for an unknown operation (recorded as refused), 404 for an unknown system, 409 when it is off or not configured. A system that is down gives `status: "failed"` |
+
+The **System status** page shows an *Integrations* panel under the MCP
+servers.
+
 ## Evaluation scenarios
 
 [`evaluation/scenarios/`](../evaluation/scenarios/) holds 16 synthetic incidents with a **known, planted root cause**: disk full, OOM, pool exhaustion, expired certificate, token expiry, queue backlog, DNS, rate limit, date-format change, bad releases, and two deliberately unclear cases. Each has a symptoms-only `incident.json`, generated `logs/` and a hand-written `ground_truth.yaml` (the answer key and a scoring rubric). Details: [docs/evaluation.md](evaluation.md).

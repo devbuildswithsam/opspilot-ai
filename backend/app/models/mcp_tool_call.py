@@ -1,5 +1,8 @@
 """The `mcp_tool_calls` table: one row per call OpsPilot made (or refused) to
-an external MCP server's tool (OPS-70, ADR 0015).
+another system: an external MCP server's tool (OPS-70, ADR 0015) or, since
+P7, an integration adapter such as Jira or Grafana (`transport` "rest",
+ADR 0016; `server` is then the integration's name and `tool` the operation).
+The table keeps its first name to avoid a risky rename.
 
 What was asked, of which server, whether it was allowed, how long it took
 and the answer, **shortened and redacted**: nothing unredacted is stored.
@@ -31,6 +34,8 @@ class McpToolCall(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+    # "mcp" (an MCP server's tool) or "rest" (an integration adapter, P7).
+    transport: Mapped[str] = mapped_column(String(10), default="mcp", server_default="mcp")
     server: Mapped[str] = mapped_column(String(100), index=True)
     tool: Mapped[str] = mapped_column(String(200))
     # "read", "write" or "not_allowed": how OpsPilot classed the tool when it was called.

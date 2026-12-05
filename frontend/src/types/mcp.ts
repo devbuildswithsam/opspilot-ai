@@ -18,6 +18,8 @@ export interface McpToolCall {
   id: number
   evidence_id: string
   created_at: string
+  /** "mcp" or "rest" (an integration adapter, P7) */
+  transport: 'mcp' | 'rest'
   server: string
   tool: string
   access: string
@@ -48,4 +50,19 @@ export interface McpServer {
   reachable: boolean
   error: string | null
   tools: McpTool[]
+}
+
+// --- integrations (P7, ADR 0016) ---
+
+export type IntegrationMode = 'off' | 'mock' | 'real'
+export type IntegrationState = 'off' | 'not_configured' | 'not_available' | 'ok' | 'unreachable'
+
+export interface Integration {
+  name: string
+  mode: IntegrationMode
+  state: IntegrationState
+  detail: string | null
+  /** Setting names real mode still needs (never their values). */
+  missing: string[]
+  operations: { name: string; description: string }[]
 }

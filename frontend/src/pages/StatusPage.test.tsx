@@ -14,10 +14,13 @@ function json(body: unknown) {
   })
 }
 
-// The page also asks for the MCP servers (OPS-70): none configured here.
+// The page also asks for the MCP servers (OPS-70) and the integrations
+// (OPS-75): none configured here.
 function mockHealth(body: HealthResponse) {
   const fetchMock = vi.fn((path: string) =>
-    Promise.resolve(path === '/api/mcp/servers' ? json([]) : json(body)),
+    Promise.resolve(
+      path === '/api/mcp/servers' || path === '/api/integrations' ? json([]) : json(body),
+    ),
   )
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock

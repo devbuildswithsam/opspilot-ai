@@ -477,6 +477,7 @@ describe('Investigations tab', () => {
       id: 3,
       evidence_id: 'EV-TOOL-3',
       created_at: '2026-11-28T10:29:30Z',
+      transport: 'mcp',
       server: 'monitoring',
       tool: 'recent_deployments',
       access: 'read',
