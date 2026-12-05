@@ -311,11 +311,17 @@ def test_any_retrieval_error_is_skipped_not_fatal(api, corpus, monkeypatch):  # 
 
 
 @pytest.mark.usefixtures("require_database")
-def test_an_empty_knowledge_base_is_none_found(api):  # noqa: F811
+def test_an_empty_knowledge_base_skips_the_knowledge_search(api):  # noqa: F811
+    """OPS-62: no ready documents means nothing to search, decided before the step runs."""
     body = investigate(api, payment_incident(api))
 
-    assert step(body, "search_knowledge")["message"].startswith("None found:")
-    assert body["retrieval"]["knowledge_search"]["status"] == "none_found"
+    knowledge = step(body, "search_knowledge")
+    assert knowledge["status"] == "skipped"
+    assert knowledge["message"] == "Skipped: the knowledge base has no ready documents."
+    assert body["retrieval"]["knowledge_search"]["status"] == "skipped"
+    assert body["evidence_check"]["knowledge_documents"] == 0
+    # Past incidents are still searched (none are indexed here).
+    assert step(body, "similar_incidents")["status"] == "succeeded"
     assert body["retrieval"]["similar_incidents"]["status"] == "none_found"
 
 
@@ -328,6 +334,8 @@ def test_rca_v1_skips_retrieval(api, corpus, monkeypatch):  # noqa: F811
     assert step(body, "search_knowledge")["message"] == (
         "Skipped: prompt rca_v1 uses the log evidence only."
     )
+    assert step(body, "search_knowledge")["status"] == "skipped"  # OPS-62
+    assert step(body, "similar_incidents")["status"] == "skipped"
     assert body["retrieval"] is None
     cited = body["report"]["content"]["findings"]
     assert not any(i.startswith(("EV-DOC", "EV-INC")) for f in cited for i in f["evidence_ids"])

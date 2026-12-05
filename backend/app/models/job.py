@@ -8,6 +8,9 @@ and records each step's progress, so the UI can show it live (ADR 0009).
     queued ──► running ──► succeeded
                   │
                   └──► failed ──(retry)──► queued   (continues at the failed step)
+
+A step can also be "skipped": its job type decided, before running it, that
+it isn't needed this time (OPS-62), and its message says why.
 """
 
 from datetime import datetime
@@ -43,6 +46,7 @@ class StepStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    SKIPPED = "skipped"  # not needed this time; the message says why (OPS-62)
 
 
 def _enum(enum_class: type[StrEnum], name: str) -> Enum:

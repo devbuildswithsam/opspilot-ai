@@ -6,6 +6,12 @@ A step is a plain function that gets a JobContext and returns an optional
 message ("Parsed 1,210 entries"). Raising an exception fails the step and the
 job; a retry starts again at that step, keeping the earlier steps' results
 (stored in `context.state`).
+
+A step may also have a `should_run` check (OPS-62, ADR 0014). The runner
+calls it just before the step: it returns None to run the step, or the reason
+to skip it ("Skipped: no parsed logs to analyse"). A skipped step is shown as
+"skipped" with that reason, which is how a job adapts to its input without
+changing its list of steps.
 """
 
 import importlib
@@ -43,12 +49,15 @@ class JobContext:
 
 
 StepFunction = Callable[[JobContext], str | None]
+# Returns None to run the step, or why it's skipped. May write context.state.
+SkipCheck = Callable[[JobContext], str | None]
 
 
 @dataclass(frozen=True)
 class JobStepDef:
     name: str
     run: StepFunction
+    should_run: SkipCheck | None = None
 
 
 @dataclass(frozen=True)

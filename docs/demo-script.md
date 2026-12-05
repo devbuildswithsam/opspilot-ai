@@ -107,18 +107,24 @@ tokens in the logs become `<EMAIL_1>`, `<CARD_1>`, …
 
 ## 5. Investigate
 
-On the **Investigations** tab press **Investigate**. The seven steps tick by
+On the **Investigations** tab press **Investigate**. The eight steps tick by
 in a few seconds:
 
 | Step | Message (mock) |
 |---|---|
 | collect | 2 parsed log file(s) of 2, 0 timeline marker(s) |
+| check_evidence | Evidence: enough. 2 parsed log file(s), … error group(s), … No gaps found. |
 | search_knowledge | Found 2 passage(s): `EV-DOC-1#c4`, `EV-DOC-1#c1` (the payment gateway pool SOP) |
 | similar_incidents | Found 1 similar incident(s): INC-10011 |
 | preprocess | Redacted evidence summary: about 5,800 characters, 8 error group(s); reference material: 3 items |
 | analyse | mock / mock-rca-1 answered |
 | validate | Valid RCA report … 12 of 12 citations valid |
 | report | Report saved with prompt rca_v2 … 1 suspected root cause(s) added |
+
+**Optional, the adaptive path (P5):** create an empty incident and press
+**Investigate**. The evidence check finds nothing to analyse, so five steps
+show as *skipped* with the reason, no model is called, and the report lists
+what to upload. There is no "Draft" button: there is nothing to draft from.
 
 ## 6. Review the report and its citations
 
@@ -218,7 +224,7 @@ $logs | Select-Object id, status, format, entry_count                # parsed, t
 $groups = Invoke-RestMethod "$api/incidents/$inc/error-groups?limit=3"
 $groups | Select-Object rank, count, is_spike, template
 
-# Investigate and wait for the seven steps
+# Investigate and wait for the eight steps
 $inv = (Invoke-RestMethod -Method Post "$api/incidents/$inc/investigations").id
 do { Start-Sleep 1; $r = Invoke-RestMethod "$api/investigations/$inv" } while ($r.status -in 'queued', 'running')
 $r.steps | Select-Object name, status, message

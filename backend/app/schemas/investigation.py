@@ -67,6 +67,27 @@ class RetrievalRead(BaseModel):
     left_out: list[str] = []
 
 
+class EvidenceGapRead(BaseModel):
+    kind: str
+    description: str
+    how_to_get: str | None = None
+
+
+class EvidenceCheckRead(BaseModel):
+    """What the investigation had to work with, and the gaps found (OPS-62).
+    Written by rules, not by the AI (app/preprocessing/evidence_check.py)."""
+
+    level: Literal["none", "thin", "enough"]
+    parsed_files: int = 0
+    pending_files: list[str] = []
+    failed_files: list[str] = []
+    error_lines: int = 0
+    error_groups: int = 0
+    markers: int = 0
+    knowledge_documents: int = 0
+    gaps: list[EvidenceGapRead] = []
+
+
 class InvestigationRead(BaseModel):
     """An investigation, its progress (from its job) and, once done, its report."""
 
@@ -82,6 +103,8 @@ class InvestigationRead(BaseModel):
     evidence_truncated: bool | None
     # OPS-42: None for rca_v1 investigations and older ones.
     retrieval: RetrievalRead | None
+    # OPS-62: None for investigations made before the evidence check.
+    evidence_check: EvidenceCheckRead | None = None
     job_id: int | None
     status: JobStatus | None
     error: str | None
@@ -107,6 +130,11 @@ class InvestigationRead(BaseModel):
             retrieval=(
                 RetrievalRead.model_validate(investigation.retrieval)
                 if investigation.retrieval
+                else None
+            ),
+            evidence_check=(
+                EvidenceCheckRead.model_validate(investigation.evidence_check)
+                if investigation.evidence_check
                 else None
             ),
             job_id=investigation.job_id,

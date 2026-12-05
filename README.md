@@ -48,9 +48,13 @@ To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md)
 - **Redaction:** emails, phone numbers, card numbers, tokens, secrets (and
   optionally IPs) are replaced with placeholders before any text reaches an
   LLM or embedding provider. Always on; extendable with your own rules.
-- **AI investigation:** one click runs a seven-step background job with live
-  progress: collect → search knowledge → similar incidents → preprocess →
-  analyse → validate → report. The report (summary, timeline, findings,
+- **AI investigation:** one click runs a background job with live progress:
+  collect → check evidence → search knowledge → similar incidents →
+  preprocess → analyse → validate → report. It **adapts to the evidence**:
+  steps that aren't needed are skipped with the reason, an incident with
+  nothing to analyse gets an honest "upload these logs" report without a
+  model call, and the evidence check lists gaps such as a blamed service
+  without logs. The report (summary, timeline, findings,
   suspected causes, missing evidence, recommended checks) cites evidence IDs,
   and every citation is checked against what the model was actually shown.
 - **Evidence you can click:** `EV-LOG-12:47` opens the log line,
@@ -341,8 +345,9 @@ Honest notes for Milestone 1:
   connectors); four formats are recognised, anything else is read line by line.
 - **Integrations are mocks.** Approved actions go to a mock executor; there is
   no real ServiceNow, Jira, Grafana or Dynatrace connection yet (P7).
-- **Single-step investigation.** A fixed seven-step pipeline with one LLM call
-  (plus at most one repair); no agent loop or follow-up questions (P5).
+- **One analysis per investigation.** Steps adapt to the evidence, but there
+  is still one LLM call (plus at most one repair); a second pass for weak
+  reports and pausing for the engineer's answer are next (P5).
 - **Root causes come only from AI reports**; an engineer can't add one by hand
   yet (a validated resolution can be saved without one).
 - **English only**, and the sample data is small and synthetic.

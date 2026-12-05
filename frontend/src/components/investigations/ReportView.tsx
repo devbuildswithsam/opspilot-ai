@@ -8,9 +8,10 @@ import type {
   RetrievedItem,
   RootCause,
 } from '../../types/investigation'
-import { ROOT_CAUSE_STATUS_LABELS } from '../../types/investigation'
+import { NO_ANALYSIS_MODEL, ROOT_CAUSE_STATUS_LABELS } from '../../types/investigation'
 import { formatTime } from '../../utils/format'
 import { CitationLinks } from './CitationLinks'
+import { EvidenceCheckPanel } from './EvidenceCheckPanel'
 import { FeedbackPanel } from './FeedbackPanel'
 import { KnowledgeUsed, ReferencePanel } from './KnowledgeUsed'
 import { referencesOf } from './references'
@@ -33,6 +34,8 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
   const unsupported = report.citation_check?.unsupported_claims ?? 0
   const references = referencesOf(investigation.retrieval)
   const [openReference, setOpenReference] = useState<RetrievedItem | null>(null)
+  // Nothing to analyse: the report was written without a model (OPS-62).
+  const noAnalysis = report.model === NO_ANALYSIS_MODEL
 
   const cited = (section: ReportSection, index: number, ids: string[]) => (
     <Cited check={check(section, index)}>
@@ -48,20 +51,28 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
 
   return (
     <article className="report" aria-label="RCA report">
-      <p className="report__meta muted">
-        Model {report.model} ({report.provider}) · prompt {report.prompt_version} · schema v
-        {report.schema_version}
-        {report.repaired && ' · repaired once'} · evidence {report.evidence_hash.slice(0, 12)}
-      </p>
-      <p className="report__score">
-        <strong>Citations:</strong> <CitationScore report={report} />
-        {unsupported > 0 && (
-          <span role="note" className="warning">
-            {' '}
-            ⚠ {unsupported} claim{unsupported === 1 ? '' : 's'} without valid evidence
-          </span>
-        )}
-      </p>
+      {noAnalysis ? (
+        <p className="report__meta muted">
+          No AI model was called: there was nothing to analyse. Written by the evidence check.
+        </p>
+      ) : (
+        <>
+          <p className="report__meta muted">
+            Model {report.model} ({report.provider}) · prompt {report.prompt_version} · schema v
+            {report.schema_version}
+            {report.repaired && ' · repaired once'} · evidence {report.evidence_hash.slice(0, 12)}
+          </p>
+          <p className="report__score">
+            <strong>Citations:</strong> <CitationScore report={report} />
+            {unsupported > 0 && (
+              <span role="note" className="warning">
+                {' '}
+                ⚠ {unsupported} claim{unsupported === 1 ? '' : 's'} without valid evidence
+              </span>
+            )}
+          </p>
+        </>
+      )}
 
       <h3>Summary</h3>
       <p>{content.summary}</p>
@@ -139,6 +150,8 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
           ))}
         </ul>
       )}
+
+      {investigation.evidence_check && <EvidenceCheckPanel check={investigation.evidence_check} />}
 
       <h3>Recommended checks</h3>
       {content.recommended_checks.length === 0 ? (

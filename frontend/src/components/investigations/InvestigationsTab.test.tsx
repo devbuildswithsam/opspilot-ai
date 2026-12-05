@@ -12,6 +12,7 @@ import {
   sentBodies,
 } from '../../test/render'
 import type {
+  EvidenceCheck,
   Investigation,
   JobStep,
   PendingAction,
@@ -21,6 +22,24 @@ import type {
   RootCause,
 } from '../../types/investigation'
 import type { ErrorGroup } from '../../types/logs'
+
+const THIN_CHECK: EvidenceCheck = {
+  level: 'thin',
+  parsed_files: 1,
+  pending_files: [],
+  failed_files: [],
+  error_lines: 12,
+  error_groups: 1,
+  markers: 0,
+  knowledge_documents: 4,
+  gaps: [
+    {
+      kind: 'service_without_logs',
+      description: 'No logs from order-api, which 12 warning/error line(s) name as the upstream.',
+      how_to_get: "Add order-api's application logs from around the incident.",
+    },
+  ],
+}
 
 const ROUTE = '/incidents/1?tab=investigations'
 const STEP_NAMES = ['collect', 'preprocess', 'analyse', 'validate', 'report']
@@ -137,6 +156,7 @@ function makeInvestigation(overrides: Partial<Investigation> = {}): Investigatio
     evidence_chars: 1200,
     evidence_truncated: false,
     retrieval: null,
+    evidence_check: null,
     job_id: 11,
     status: 'succeeded',
     error: null,
@@ -456,6 +476,87 @@ describe('Investigations tab', () => {
     // Citations of items the model wasn't shown stay plain text.
     const report = screen.getByRole('article', { name: 'RCA report' })
     expect(within(report).getByText('EV-INC-10011')).toBeInTheDocument()
+  })
+
+  it('shows skipped steps with their reason and the evidence check gaps (OPS-62)', async () => {
+    const skipped: JobStep = {
+      position: 2,
+      name: 'search_knowledge',
+      status: 'skipped',
+      started_at: null,
+      finished_at: null,
+      message: 'Skipped: the knowledge base has no ready documents.',
+    }
+    mockInvestigationBackend({
+      investigations: () => [
+        makeInvestigation({ steps: [...steps(5), skipped], evidence_check: THIN_CHECK }),
+      ],
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const report = await screen.findByRole('article', { name: 'RCA report' })
+    const check = within(report).getByRole('region', { name: 'Evidence check' })
+    expect(within(check).getByText('Some gaps')).toBeInTheDocument()
+    expect(within(check).getByText(/not by the AI/)).toBeInTheDocument()
+    expect(within(check).getByText(/No logs from order-api/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByText(/How it ran/))
+    const list = screen.getByRole('list', { name: 'Investigation steps' })
+    expect(within(list).getByText('Search the knowledge base')).toBeInTheDocument()
+    expect(within(list).getByText('(skipped)')).toBeInTheDocument()
+    expect(
+      within(list).getByText('Skipped: the knowledge base has no ready documents.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows a report written without the AI when there was nothing to analyse', async () => {
+    const none: EvidenceCheck = {
+      ...THIN_CHECK,
+      level: 'none',
+      parsed_files: 0,
+      error_lines: 0,
+      error_groups: 0,
+      gaps: [
+        {
+          kind: 'no_logs',
+          description: 'No parsed log files: there is nothing to analyse yet.',
+          how_to_get: 'Upload the logs of Retail POS from around the time the incident started.',
+        },
+      ],
+    }
+    mockInvestigationBackend({
+      investigations: () => [
+        makeInvestigation({
+          provider: null,
+          model: null,
+          evidence_check: none,
+          root_causes: [],
+          report: {
+            ...REPORT,
+            provider: 'opspilot',
+            model: 'evidence-check',
+            citation_score: null,
+            citation_check: null,
+            content: {
+              summary: 'Not enough evidence to analyse yet.',
+              timeline: [],
+              findings: [],
+              suspected_causes: [],
+              missing_evidence: [],
+              recommended_checks: [],
+            },
+          },
+        }),
+      ],
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const report = await screen.findByRole('article', { name: 'RCA report' })
+    expect(within(report).getByText(/No AI model was called/)).toBeInTheDocument()
+    expect(within(report).queryByText(/Citations:/)).not.toBeInTheDocument()
+    expect(within(report).getByText('Nothing to analyse')).toBeInTheDocument()
+    expect(within(report).getByText(/Upload the logs of Retail POS/)).toBeInTheDocument()
+    expect(within(report).getByText('No suspected causes.')).toBeInTheDocument()
   })
 
   it('confirms a cause only with a note', async () => {

@@ -22,6 +22,11 @@ from app.db.base import Base
 from app.models.job import Job
 from app.models.root_cause import RootCause
 
+# The report written without a model when an investigation has nothing to
+# analyse (OPS-62): no AI analysis, so nothing to draft actions from.
+NO_ANALYSIS_PROVIDER = "opspilot"
+NO_ANALYSIS_MODEL = "evidence-check"
+
 
 class Investigation(Base):
     __tablename__ = "investigations"
@@ -47,6 +52,9 @@ class Investigation(Base):
     # and the passages and past incidents the model was shown (redacted).
     # None for rca_v1 investigations and those made before OPS-42.
     retrieval: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # OPS-62: what the investigation had to work with and the gaps found
+    # (app/preprocessing/evidence_check.py). None before OPS-62.
+    evidence_check: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     job: Mapped[Job | None] = relationship(lazy="joined")
     report: Mapped["RcaReportRecord | None"] = relationship(

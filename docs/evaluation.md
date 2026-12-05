@@ -509,3 +509,39 @@ uv run python -m app.ai.evaluation.run
 Remove-Item Env:POSTGRES_DB
 docker compose exec db psql -U opspilot -d postgres -c "drop database opspilot_eval;"
 ```
+
+## The evidence check (OPS-62)
+
+P5's first step: the investigation adapts to its evidence (ADR 0014). A new
+`check_evidence` step (rules, no LLM) lists what's missing, and steps that
+aren't needed are skipped. For the evaluation, the report's missing
+evidence now counts the evidence check's gaps too, because both are on the
+engineer's screen (`insufficient_handled` in `metrics.py`).
+
+### Result (run `20261205-100457`, fresh database, offline mock LLM, 16 scenarios)
+
+| Metric | M1 baseline `20261205-093621` | OPS-62 |
+|---|---|---|
+| Insufficient-evidence handling (15, 16) | 0% | **50%** |
+| Citation validity | 100% | 100% |
+| No hypothesis labelled confirmed | 100% | 100% |
+| Key evidence in the evidence pack / recall | 95% / 31% | 95% / 31% |
+| Reports citing knowledge | 31% | 31% |
+| Retrieval MRR: documents / sections / similar incidents | 1.00 / 0.83 / 1.00 | 1.00 / 0.83 / 1.00 |
+| Input / output tokens | 29,286 / 4,390 | 29,286 / 4,390 (the prompt is unchanged) |
+| Latency, mean (mock) | 411 ms | 462 ms (the extra step's queries) |
+
+- **Scenario 16 passes:** the proxy's error lines say
+  `upstream order-api prematurely closed connection` 40 times and no
+  order-api log was uploaded, so the gap reads "No logs from order-api …
+  its metrics or recent deployments would help too".
+- **Scenario 15 still fails.** The check does find "No logs from
+  pricing-service" (from `Call to pricing-service took …`), but the answer
+  key also wants JVM/host metrics and the session cache's logs. A rule can't
+  honestly infer those, so this needs the model (OPS-63 second pass, or a
+  real LLM).
+- **No false gaps** in the 14 scenarios with a known cause, except 09
+  (DNS overload): its callers name `inventory-api`, `pricing-api` and
+  `orders-api`, whose logs aren't in the scenario. That gap is true (their
+  logs would show they're healthy) and only makes the evidence *thin*; the
+  analysis runs as before.

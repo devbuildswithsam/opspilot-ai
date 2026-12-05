@@ -63,8 +63,8 @@ def run_job(session: Session, job: Job) -> Job:
     state = dict(job.result or {})
 
     for row, definition in zip(job.steps, job_type.steps, strict=True):
-        if row.status == StepStatus.SUCCEEDED:
-            continue  # done in an earlier attempt
+        if row.status in (StepStatus.SUCCEEDED, StepStatus.SKIPPED):
+            continue  # done (or decided) in an earlier attempt
         row.status = StepStatus.RUNNING
         row.started_at = job.heartbeat_at = _now()
         row.finished_at = None
@@ -73,6 +73,14 @@ def run_job(session: Session, job: Job) -> Job:
 
         context = JobContext(session=session, job=job, step=row, state=state)
         try:
+            skip = definition.should_run(context) if definition.should_run else None
+            if skip is not None:
+                row.status = StepStatus.SKIPPED
+                row.finished_at = job.heartbeat_at = _now()
+                row.message = skip[:MAX_MESSAGE]
+                job.result = dict(state)  # the check may have recorded why
+                session.commit()
+                continue
             message = definition.run(context)
         except Exception as error:  # a failing step must not stop the worker
             logger.exception("Job %s step %s failed", job.id, row.name)
