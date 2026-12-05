@@ -673,3 +673,25 @@ handling went from 0% to 50%.
 - **Still unmeasured:** root cause hit (0% by construction with the mock), and
   how often a real model's report is weak and the second report wins. Both
   need a real-model run (README, Limitations).
+
+## P6 baseline (P5 final, 2026-12-05)
+
+The numbers every P6 story (OPS-68 to OPS-73) is compared with
+([ADR 0015](decisions/0015-mcp-client-and-server.md)). This is P5's final
+run, `20261205-124529`, on `main` at v0.2.0, on an empty database: prompt
+`rca_v2`, offline mock LLM, mock embedder, 16 scenarios, default settings.
+
+| Metric | P6 baseline | P6 must |
+|---|---|---|
+| Citation validity | 100% | stay at 100% |
+| No hypothesis labelled confirmed | 100% | stay at 100% |
+| Key evidence in the evidence pack / recall | 95% / 31% | not drop |
+| Insufficient-evidence handling | 50% | not drop |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | not drop |
+| Retrieval MRR: documents / sections / similar incidents | 1.00 / 0.83 / 1.00 | not drop |
+| Failed runs | 0 | stay at 0 |
+| Input / output tokens | 29,286 / 4,390 | **unchanged with no MCP server configured**; report the change with one |
+| Latency, mean (mock) | 535 ms | report the change |
+
+With no MCP server configured, nothing about the run may change: the new
+investigation step is skipped and nothing new reaches the model.
