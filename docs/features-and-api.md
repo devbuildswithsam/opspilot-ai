@@ -687,3 +687,33 @@ under its own permission rules ([ADR 0015](decisions/0015-mcp-client-and-server.
 
 Settings: `MCP_SERVERS`, `MCP_CALL_TIMEOUT_SECONDS` (default 15),
 `MCP_RESULT_MAX_CHARS` (default 6000).
+
+### In investigations (OPS-71)
+
+- **A new step, `external_tools`,** runs after the retrieval steps. It calls
+  each server's `investigation_calls` (read tools only, checked at startup),
+  with the incident's values filled into the arguments: `{affected_system}`,
+  `{started_at}` (or the detection or creation time), `{incident_ref}`.
+  OpsPilot's code builds the calls; the model never chooses tools or
+  arguments.
+- **Never fatal.** No servers set up (the default), or
+  `INVESTIGATION_EXTERNAL_TOOLS=false`: the step is skipped. A server that
+  doesn't answer: its call is recorded as failed, its other calls aren't
+  tried, and the report is written without them.
+- **Evidence.** Successful answers go inside `<evidence>` as one block of
+  `<tool_result id="EV-TOOL-…">` fences, marked as untrusted data. Any
+  `tool_result` tag inside an answer is removed. They take at most
+  `INVESTIGATION_TOOLS_SHARE` (default 0.25) of `EVIDENCE_SUMMARY_MAX_CHARS`;
+  what doesn't fit is left out and listed. Only the block's own `EV-TOOL` IDs
+  are citable. An `EV-TOOL` citation the model wasn't shown is rejected
+  ("not one of the tool results the model was shown"). The second pass keeps
+  the tool results.
+- **Recorded.** Each call is a row in `mcp_tool_calls` linked to the
+  investigation (actor `opspilot-ai`), audited. `GET /api/investigations/…`
+  returns `tool_calls` and `tool_evidence` (`in_pack`, `left_out`, the
+  budget). `GET /api/evidence/EV-TOOL-<id>` returns `kind: "tool_result"`
+  with the call.
+- **UI.** A cited `EV-TOOL` shows as "monitoring · recent_deployments" and
+  opens the answer (plain text, pretty-printed JSON). The report has an
+  "External tools" section listing every call, its status and whether the AI
+  saw it.

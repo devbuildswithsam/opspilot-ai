@@ -18,6 +18,7 @@ from app.evidence.ids import (
     InvalidEvidenceId,
     LogEvidence,
     MarkerEvidence,
+    ToolCallEvidence,
     log_evidence_id,
     parse_evidence_id,
 )
@@ -41,8 +42,10 @@ from app.evidence.timeline import (
 )
 from app.models.error_group import ErrorGroup
 from app.models.incident import Incident
+from app.models.investigation import Investigation
 from app.models.log_entry import LogEntry
 from app.models.log_file import LogFile
+from app.models.mcp_tool_call import McpToolCall
 from app.models.timeline_marker import TimelineMarker
 from app.preprocessing.changes import CHANGE_KEYWORDS, is_change
 from app.preprocessing.redaction import Redactor
@@ -61,12 +64,13 @@ CHANGE_CANDIDATES = MAX_CHANGE_MARKERS * 25  # entries the SQL pre-filter may re
 @dataclass
 class ResolvedEvidence:
     evidence_id: str
-    kind: str  # "log_entry", "error_group", "timeline_marker" or "incident"
+    kind: str  # "log_entry", "error_group", "timeline_marker", "incident" or "tool_result"
     incident_id: int
     log_entry: LogEntry | None = None
     log_file: LogFile | None = None
     error_group: ErrorGroup | None = None
     marker: TimelineMarker | None = None
+    tool_call: McpToolCall | None = None
 
 
 class EvidenceService:
@@ -104,6 +108,20 @@ class EvidenceService:
             if incident is None:
                 raise NotFoundError("Evidence", str(ref))
             return ResolvedEvidence(str(ref), "incident", incident.id)
+
+        if isinstance(ref, ToolCallEvidence):
+            # What an external MCP tool answered for an investigation (OPS-71).
+            call = self.session.get(McpToolCall, ref.call_id)
+            investigation = (
+                self.session.get(Investigation, call.investigation_id)
+                if call is not None and call.investigation_id is not None
+                else None
+            )
+            if call is None or investigation is None:
+                raise NotFoundError("Evidence", str(ref))
+            return ResolvedEvidence(
+                str(ref), "tool_result", investigation.incident_id, tool_call=call
+            )
 
         if isinstance(ref, LogEvidence):
             log_file = self.files.get(ref.log_file_id)

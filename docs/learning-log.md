@@ -2105,3 +2105,37 @@ tell "permission refused" apart from "server down".
 **Visual check found a real bug.** The tool table looked fine in tests but
 broke names into single letters on the page (a global `overflow-wrap:
 anywhere`). On phones it now shows one block per tool.
+
+## OPS-71: Investigations use external tools as evidence (2026-12-05)
+
+**Configuration decides what to ask, not the model.** Each server's
+`investigation_calls` says which read tool to call and with which arguments,
+using placeholders the incident fills in (`{affected_system}`,
+`{started_at}`). A model choosing tools is more flexible, but much harder to
+make safe and repeatable; that can come later.
+
+**A tool answer is evidence, so it gets an evidence ID.** Each call's row ID
+becomes `EV-TOOL-<id>`. The same citation check that guards log lines and
+documents now guards tool answers: a report may only cite the tool results
+the model was actually shown.
+
+**Fences need to be unbreakable.** Answers go inside `<tool_result>` tags.
+If an answer contained `</tool_result>`, it could "close" its fence and
+write text that looks like OpsPilot's own. So every `tool_result` tag inside
+an answer is removed before it reaches the prompt.
+
+**"No server" must mean "no change".** The evaluation compares runs. With no
+server configured the step is skipped and the evidence pack is byte-for-byte
+the same, so the token counts match the baseline exactly. One trap: the
+mock's token counts depend on the *length* of evidence IDs (row numbers), and
+database sequences don't roll back. Exact comparisons need a freshly created
+database.
+
+**Budget everything that goes to the model.** Tool answers take at most a
+share of the evidence size, like the knowledge passages, and the logs get the
+rest. A metrics series with every data point was too big, so the mock server
+got a summary mode (`points: false`) with "unusual from" times instead.
+
+**Never fatal.** A monitoring system being down shouldn't stop an RCA. A
+failed call is recorded, the server's other calls are skipped (no point
+waiting for three timeouts), and the report is written from the logs.

@@ -13,6 +13,34 @@ export interface McpTool {
   offered: boolean
 }
 
+/** One call OpsPilot made (or refused) to an external tool (OPS-70). Evidence EV-TOOL-<id>. */
+export interface McpToolCall {
+  id: number
+  evidence_id: string
+  created_at: string
+  server: string
+  tool: string
+  access: string
+  arguments: Record<string, unknown>
+  status: 'succeeded' | 'failed' | 'refused'
+  error: string | null
+  /** The tool's answer, redacted and shortened. Untrusted text: plain text only. */
+  result: string | null
+  truncated: boolean
+  duration_ms: number
+  actor: string
+  investigation_id: number | null
+  action_id: number | null
+}
+
+/** OPS-71: which tool results went into the evidence pack. */
+export interface ToolEvidence {
+  budget_chars: number
+  used_chars: number
+  in_pack: string[]
+  left_out: string[]
+}
+
 export interface McpServer {
   name: string
   transport: 'http' | 'stdio'

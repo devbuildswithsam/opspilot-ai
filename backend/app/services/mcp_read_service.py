@@ -195,6 +195,11 @@ class McpReadService:
         elif found.error_group is not None:
             group = found.error_group
             result.update(template=_cut(group.template), count=group.count, spike=group.is_spike)
+        elif found.tool_call is not None:
+            call = found.tool_call
+            result.update(
+                server=call.server, tool=call.tool, arguments=call.arguments, text=call.result
+            )
         elif found.marker is not None:
             marker = found.marker
             result.update(

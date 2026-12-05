@@ -170,6 +170,36 @@ jobs:
           cat refused.json
           test "$code" = 403
 
+      - name: An investigation cites the monitoring tools (OPS-71)
+        run: |
+          # INC-10022 (Mobile checkout API, fictional): upload a scenario log, wait
+          # for parsing, investigate, then check the report cites an EV-TOOL result.
+          id=$(curl --fail --silent "http://127.0.0.1:8080/api/incidents?q=INC-10022" | python3 -c "import json,sys; print(json.load(sys.stdin)['items'][0]['id'])")
+          curl --fail --silent --show-error -F "file=@evaluation/scenarios/10-bad-release/logs/mobile-checkout-api.log"             "http://127.0.0.1:8080/api/incidents/${id}/logs" > /dev/null
+          for i in $(seq 1 60); do
+            curl --fail --silent "http://127.0.0.1:8080/api/incidents/${id}/logs" > logs.json
+            if python3 -c "import json,sys; sys.exit(0 if all(f['status'] == 'parsed' for f in json.load(open('logs.json'))) else 1)"; then break; fi
+            sleep 1
+          done
+          inv=$(curl --fail --silent -X POST "http://127.0.0.1:8080/api/incidents/${id}/investigations" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+          for i in $(seq 1 60); do
+            curl --fail --silent "http://127.0.0.1:8080/api/investigations/${inv}" > inv.json
+            status=$(python3 -c "import json; print(json.load(open('inv.json'))['status'])")
+            if [ "$status" = "succeeded" ] || [ "$status" = "failed" ]; then break; fi
+            sleep 1
+          done
+          python3 - <<'PY'
+          import json
+          body = json.load(open("inv.json"))
+          assert body["status"] == "succeeded", body["error"]
+          calls = [(c["tool"], c["status"]) for c in body["tool_calls"]]
+          print("tool calls:", calls)
+          assert calls and all(status == "succeeded" for _, status in calls)
+          cited = {i for f in body["report"]["content"]["findings"] for i in f["evidence_ids"]}
+          assert any(i.startswith("EV-TOOL-") for i in cited), cited
+          assert "3.8.0" in body["tool_calls"][0]["result"]  # the bad release
+          PY
+
       - name: The worker runs background jobs
         run: |
           docker compose exec -T backend python -m app.scripts.demo_job --seconds 0 | tee demo.txt

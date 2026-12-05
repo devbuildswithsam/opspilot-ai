@@ -47,6 +47,8 @@ const INVESTIGATION: Investigation = {
   evidence_check: null,
   attempts: null,
   question: null,
+  tool_calls: [],
+  tool_evidence: null,
   job_id: 11,
   status: 'succeeded',
   error: null,

@@ -1,6 +1,6 @@
 """Job type "investigation": the AI root cause analysis (OPS-28, ADR 0008).
 
-Payload: {"investigation_id": 5}. Eleven steps:
+Payload: {"investigation_id": 5}. Twelve steps:
 
     collect            the incident and what we know about it
     check_evidence     what there is to work with, and the gaps (OPS-62)
@@ -8,6 +8,8 @@ Payload: {"investigation_id": 5}. Eleven steps:
                        continue without (OPS-64); runs again once answered
     search_knowledge   knowledge base passages for the incident (OPS-42)
     similar_incidents  similar past incidents and their resolutions (OPS-42)
+    external_tools     the read tools of the configured MCP servers, e.g. recent
+                       deployments and alerts for the affected system (OPS-71)
     preprocess  the evidence pack: the redacted log evidence summary (P2) plus
                 the retrieved passages and incidents (within their share of
                 the size limit), and its hash
@@ -33,6 +35,10 @@ a `should_run` check are skipped, with the reason shown in "How it ran":
   (rca_v1, ADR 0013), when INVESTIGATION_RETRIEVAL_SHARE is 0, and (the
   knowledge search) when the knowledge base has no ready documents.
 
+- external_tools: skipped when no MCP server has `investigation_calls`
+  (the default), or with INVESTIGATION_EXTERNAL_TOOLS=false. A server that
+  doesn't answer is never fatal: its calls are recorded as failed and the
+  report is written without them.
 - ask_engineer: skipped unless the evidence is thin (some gaps), or with
   INVESTIGATION_ASK_ENGINEER=false.
 - the second pass (refine_retrieve, refine_analyse): skipped when the
@@ -61,10 +67,18 @@ from app.evidence.ids import (
     DocumentChunkEvidence,
     IncidentEvidence,
     InvalidEvidenceId,
+    ToolCallEvidence,
     find_evidence_ids,
     parse_evidence_id,
 )
 from app.evidence.knowledge_context import RetrievedItem, build_knowledge_block
+from app.evidence.tool_context import (
+    ToolBlock,
+    ToolResult,
+    build_tool_block,
+    fill_placeholders,
+    uses_missing,
+)
 from app.jobs.registry import JobContext, JobStepDef, JobType, register
 from app.models.investigation import (
     NO_ANALYSIS_MODEL,
@@ -92,6 +106,12 @@ NAME = "investigation"
 PROMPTS = RCA_PROMPTS
 SCHEMA_NAME = "rca_report"
 NOT_SHOWN_KNOWLEDGE = "not one of the passages or incidents the model was shown"
+NOT_SHOWN_TOOL = "not one of the tool results the model was shown"
+NO_TOOLS = (
+    "Skipped: no MCP server is set up for investigations (investigation_calls in MCP_SERVERS)."
+)
+TOOLS_OFF = "Skipped: INVESTIGATION_EXTERNAL_TOOLS is false."
+TOOL_ACTOR = "opspilot-ai"  # the audit actor of the investigation's tool calls
 NOTHING_TO_ANALYSE = (
     "Skipped: there are no parsed logs or timeline markers to analyse (see the evidence check)."
 )
@@ -314,6 +334,82 @@ def similar_incidents(context: JobContext) -> str:
     return result.message
 
 
+def skip_external_tools(context: JobContext) -> str | None:
+    if _nothing_to_analyse(context):
+        return NOTHING_TO_ANALYSE
+    settings = get_settings()
+    if not settings.investigation_external_tools:
+        return TOOLS_OFF
+    if not any(server.investigation_calls for server in settings.mcp_servers):
+        return NO_TOOLS
+    return None
+
+
+def _placeholder_values(context: JobContext) -> dict[str, str]:
+    incident = IncidentRepository(context.session).get(context.state["incident_id"])
+    if incident is None:
+        raise LookupError("The incident no longer exists.")
+    moment = incident.started_at or incident.detected_at or incident.created_at
+    return {
+        "{affected_system}": (incident.affected_system or "").strip(),
+        "{started_at}": moment.isoformat() if moment else "",
+        "{incident_ref}": incident.external_ref or "",
+    }
+
+
+def external_tools(context: JobContext) -> str:
+    """Call each server's `investigation_calls` (read tools only; the arguments
+    come from the incident, never from the model). Never fails the job."""
+    from app.models.mcp_tool_call import McpCallStatus
+    from app.services.mcp_tool_service import UNREACHABLE, McpToolService
+
+    investigation = _investigation(context)
+    values = _placeholder_values(context)
+    service = McpToolService(context.session, actor=TOOL_ACTOR)
+    answered: list[int] = []
+    notes: list[str] = []
+    total = 0
+    for server in get_settings().mcp_servers:
+        unreachable = False
+        for planned in server.investigation_calls:
+            total += 1
+            name = f"{server.name}/{planned.tool}"
+            if unreachable:
+                notes.append(f"{name}: not called (the server didn't answer)")
+                continue
+            if uses_missing(planned.arguments, values):
+                notes.append(f"{name}: not called (the incident has no value for it)")
+                continue
+            context.progress(f"Asking {name}…")
+            call = service.call_read(
+                server.name,
+                planned.tool,
+                fill_placeholders(planned.arguments, values),
+                investigation_id=investigation.id,
+            )
+            if call.status == McpCallStatus.SUCCEEDED:
+                answered.append(call.id)
+                continue
+            notes.append(f"{name}: {call.status.value} ({(call.error or '')[:160]})")
+            unreachable = (call.error or "").startswith(UNREACHABLE)
+    context.state["tool_call_ids"] = answered
+    message = f"{len(answered)} of {total} external tool call(s) answered."
+    return message + (" " + "; ".join(notes) + "." if notes else "")
+
+
+def _tool_results(context: JobContext) -> list[ToolResult]:
+    from app.models.mcp_tool_call import McpToolCall
+
+    results = []
+    for call_id in context.state.get("tool_call_ids", []):
+        call = context.session.get(McpToolCall, call_id)
+        if call is not None and call.result:
+            results.append(
+                ToolResult(call.evidence_id, call.server, call.tool, call.arguments, call.result)
+            )
+    return results
+
+
 def preprocess(context: JobContext) -> str:
     # Imported here: services import the job system (circular otherwise).
     from app.services.evidence_service import EvidenceService
@@ -332,15 +428,30 @@ def preprocess(context: JobContext) -> str:
     }
     items = [item for result in searches.values() for item in result.items]
     block = build_knowledge_block(items, int(total * settings.investigation_retrieval_share))
-    summary = EvidenceService(context.session, total - len(block.text)).summary(
+    # External tool results (OPS-71) take at most their share too, inside the
+    # incident's evidence. With no tool results nothing changes at all.
+    tool_results = _tool_results(context)
+    tools_budget = int(total * settings.investigation_tools_share)
+    tools = build_tool_block(tool_results, tools_budget) if tool_results else ToolBlock()
+    summary = EvidenceService(context.session, total - len(block.text) - len(tools.text)).summary(
         investigation.incident_id
     )
+    evidence = summary.text + ("\n\n" + tools.text if tools.text else "")
 
-    pack = summary.text + ("\n\n" + block.text if block.text else "")
+    pack = evidence + ("\n\n" + block.text if block.text else "")
     digest = hashlib.sha256(pack.encode("utf-8")).hexdigest()
     investigation.evidence_hash = digest
-    investigation.evidence_chars = len(summary.text) + len(block.text)
-    investigation.evidence_truncated = summary.truncated or bool(block.left_out)
+    investigation.evidence_chars = len(evidence) + len(block.text)
+    investigation.evidence_truncated = (
+        summary.truncated or bool(block.left_out) or bool(tools.left_out)
+    )
+    if tool_results:
+        investigation.tool_evidence = {
+            "budget_chars": tools_budget,
+            "used_chars": len(tools.text),
+            "in_pack": [result.evidence_id for result in tools.included],
+            "left_out": [result.evidence_id for result in tools.left_out],
+        }
     if searches:
         investigation.retrieval = {
             **{key: result.to_json() for key, result in searches.items()},
@@ -352,11 +463,15 @@ def preprocess(context: JobContext) -> str:
     # Redacted text only: this is what the model will see. The pack's IDs are
     # the log evidence's IDs plus the retrieved items' own IDs (not IDs that
     # happen to be written inside a retrieved document).
-    context.state["evidence"] = summary.text
+    context.state["evidence"] = evidence
+    context.state["tool_block"] = tools.text
     context.state["knowledge"] = block.text
-    context.state["pack_ids"] = find_evidence_ids(summary.text) + [
-        item.evidence_id for item in block.included
-    ]
+    # IDs inside a tool's answer don't count: only the block's own EV-TOOL IDs.
+    context.state["pack_ids"] = (
+        find_evidence_ids(summary.text)
+        + [result.evidence_id for result in tools.included]
+        + [item.evidence_id for item in block.included]
+    )
     context.state["evidence_hash"] = digest
     shortened = " (shortened to fit the size limit)" if summary.truncated else ""
     knowledge = ""
@@ -365,9 +480,13 @@ def preprocess(context: JobContext) -> str:
             f" Reference material: {len(block.included)} item(s), {len(block.text):,} characters"
         )
         knowledge += f" ({len(block.left_out)} didn't fit)." if block.left_out else "."
+    external = ""
+    if tool_results:
+        external = f" External tool results: {len(tools.included)}, {len(tools.text):,} characters"
+        external += f" ({len(tools.left_out)} didn't fit)." if tools.left_out else "."
     return (
         f"Redacted evidence summary: {len(summary.text):,} characters, "
-        f"{summary.groups_included} error group(s){shortened}.{knowledge}"
+        f"{summary.groups_included} error group(s){shortened}.{external}{knowledge}"
     )
 
 
@@ -488,16 +607,18 @@ def refine_retrieve(context: JobContext) -> str:
 
     check = context.state["citation_check"]
     knowledge = context.state.get("knowledge", "")
+    tools = context.state.get("tool_block", "")
     first_pack = context.state.get("pack_ids") or find_evidence_ids(context.state["evidence"])
     extra = SecondPassService(context.session).extra_evidence(
         context.state["incident_id"],
-        get_settings().evidence_summary_max_chars - len(knowledge),
+        get_settings().evidence_summary_max_chars - len(knowledge) - len(tools),
         first_pack,
         second_pass.invalid_ids(check),
         second_pass.claim_keywords(context.state["report"], check),
     )
     pack_ids = [*first_pack, *find_evidence_ids(extra.summary), *extra.evidence_ids]
-    context.state["second_evidence"] = extra.evidence
+    # The external tool results stay in the evidence for the second analysis.
+    context.state["second_evidence"] = extra.evidence + ("\n\n" + tools if tools else "")
     context.state["second_pack_ids"] = list(dict.fromkeys(pack_ids))
     context.state["extra_lines"] = len(extra.evidence_ids)
     searched = f" (searched the logs for: {', '.join(extra.keywords)})" if extra.keywords else ""
@@ -640,8 +761,11 @@ def _citation_explainer(context: JobContext):
 
     def explain(evidence_id: str) -> str:
         try:
-            if isinstance(parse_evidence_id(evidence_id), DocumentChunkEvidence | IncidentEvidence):
+            ref = parse_evidence_id(evidence_id)
+            if isinstance(ref, DocumentChunkEvidence | IncidentEvidence):
                 return NOT_SHOWN_KNOWLEDGE
+            if isinstance(ref, ToolCallEvidence):
+                return NOT_SHOWN_TOOL
         except InvalidEvidenceId:
             return "not a valid evidence ID"
         try:
@@ -733,6 +857,7 @@ register(
             JobStepDef("ask_engineer", ask_engineer, skip_unless_gaps),
             JobStepDef("search_knowledge", search_knowledge, skip_knowledge_search),
             JobStepDef("similar_incidents", similar_incidents, skip_similar_incidents),
+            JobStepDef("external_tools", external_tools, skip_external_tools),
             JobStepDef("preprocess", preprocess, skip_without_evidence),
             JobStepDef("analyse", analyse, skip_without_evidence),
             JobStepDef("validate", validate, skip_without_evidence),

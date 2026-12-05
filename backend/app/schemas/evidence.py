@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.models.log_entry import LogLevel
 from app.schemas.error_group import ErrorGroupRead
+from app.schemas.mcp import McpToolCallRead
 from app.schemas.timeline_marker import MarkerRead
 
 
@@ -39,11 +40,14 @@ class EvidenceRead(BaseModel):
     evidence_id: str
     # "incident" (EV-INC-<number>, OPS-41): incident_id is that incident; read it
     # with GET /api/incidents/{incident_id}.
-    kind: Literal["log_entry", "error_group", "timeline_marker", "incident"]
+    # "tool_result" (EV-TOOL-<id>, OPS-71): what an external MCP tool answered
+    # during one of this incident's investigations (redacted).
+    kind: Literal["log_entry", "error_group", "timeline_marker", "incident", "tool_result"]
     incident_id: int
     log_entry: LogEntryEvidence | None = None
     error_group: ErrorGroupRead | None = None
     marker: MarkerRead | None = None
+    tool_call: McpToolCallRead | None = None
 
 
 class TimelineEventRead(BaseModel):

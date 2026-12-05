@@ -120,7 +120,10 @@ calls become frequent.
   in charge (OPS-70).
 - **Read tools:** the investigation may call them, with arguments built by
   OpsPilot's code (for example the affected system and the incident's time
-  window). In P6 the model doesn't choose tools or arguments.
+  window). In P6 the model doesn't choose tools or arguments. *OPS-71:* each
+  server's `investigation_calls` in `MCP_SERVERS` lists them, with
+  placeholders (`{affected_system}`, `{started_at}`, `{incident_ref}`) that
+  the incident fills in. They must be read tools (checked at startup).
 - **Write tools:** only through a pending action that an engineer approved
   (OPS-72). The client's write method takes an `ApprovedAction`, exactly
   like today's executors, and a test checks no other code calls it.

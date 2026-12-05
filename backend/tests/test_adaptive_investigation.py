@@ -27,6 +27,7 @@ SKIPPED_WITHOUT_EVIDENCE = [
     "ask_engineer",
     "search_knowledge",
     "similar_incidents",
+    "external_tools",
     "preprocess",
     "analyse",
     "validate",
@@ -66,7 +67,7 @@ def test_no_evidence_skips_the_ai_and_says_what_to_upload(api, db_session, scrip
 
     assert body["status"] == "succeeded", body["error"]
     steps = statuses(body)
-    assert [steps[name] for name in SKIPPED_WITHOUT_EVIDENCE] == ["skipped"] * 8
+    assert [steps[name] for name in SKIPPED_WITHOUT_EVIDENCE] == ["skipped"] * 9
     assert message(body, "refine_analyse").startswith("Skipped: there are no parsed logs")
     assert steps["collect"] == steps["check_evidence"] == steps["report"] == "succeeded"
     assert message(body, "analyse").startswith("Skipped: there are no parsed logs")

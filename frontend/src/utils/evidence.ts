@@ -54,3 +54,10 @@ const INCIDENT_ID = /^EV-INC-([1-9]\d{0,9})$/
 export function isIncidentEvidenceId(text: string): boolean {
   return INCIDENT_ID.test(text.trim())
 }
+
+const TOOL_ID = /^EV-TOOL-([1-9]\d{0,9})$/
+
+/** EV-TOOL-<id>: what an external MCP tool answered (OPS-71). */
+export function isToolEvidenceId(text: string): boolean {
+  return TOOL_ID.test(text.trim())
+}

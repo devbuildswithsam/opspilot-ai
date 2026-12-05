@@ -28,6 +28,8 @@ from app.preprocessing.redaction import Redactor, drop_partial_placeholder
 from app.repositories.mcp_tool_call_repository import McpToolCallRepository
 from app.services.audit_service import AuditService
 
+UNREACHABLE = "Unreachable: "  # how a failed call's error starts when the server didn't answer
+
 
 class _Refused(PermissionError):
     pass
@@ -151,7 +153,9 @@ class McpToolService:
         except _Refused as refusal:
             return self._save(record, McpCallStatus.REFUSED, error=str(refusal), started=started)
         except McpUnavailable as error:
-            return self._save(record, McpCallStatus.FAILED, error=str(error), started=started)
+            return self._save(
+                record, McpCallStatus.FAILED, error=f"{UNREACHABLE}{error}", started=started
+            )
 
         # Redact the whole answer, then shorten it. (Shortening first could cut
         # an email address in half, and half an address isn't caught.) A huge

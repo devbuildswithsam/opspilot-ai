@@ -113,6 +113,17 @@ def mock_rca_answer(request: StructuredRequest) -> str:
             {"action": "Review the error groups and the timeline by hand.", "evidence_ids": ids[:1]}
         ],
     }
+    # External tool results (OPS-71): only the block's own tags, inside <evidence>.
+    from app.evidence.tool_context import TOOL_RESULT_TAG
+
+    tools = [match["id"] for match in TOOL_RESULT_TAG.finditer(evidence)][:2]
+    if tools:
+        report["findings"].append(
+            {
+                "statement": "External tools returned data about the affected system (mock).",
+                "evidence_ids": tools,
+            }
+        )
     if references:
         report["findings"].append(
             {

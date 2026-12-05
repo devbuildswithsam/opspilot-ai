@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.job import Job
+from app.models.mcp_tool_call import McpToolCall
 from app.models.root_cause import RootCause
 
 # The report written without a model when an investigation has nothing to
@@ -59,6 +60,9 @@ class Investigation(Base):
     # scores, which one was kept, and the report that wasn't kept). None when
     # there was no second pass.
     attempts: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    # OPS-71: the external tool results (EV-TOOL-<id>) the model was shown and
+    # those left out for lack of room. None when no external tool was called.
+    tool_evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     job: Mapped[Job | None] = relationship(lazy="joined")
     report: Mapped["RcaReportRecord | None"] = relationship(
@@ -67,6 +71,10 @@ class Investigation(Base):
     # The suspected causes it proposed (OPS-30), in report order.
     root_causes: Mapped[list["RootCause"]] = relationship(
         lazy="selectin", order_by="RootCause.report_index", viewonly=True
+    )
+    # The external MCP tool calls it made (OPS-71), in call order.
+    tool_calls: Mapped[list["McpToolCall"]] = relationship(
+        lazy="selectin", order_by="McpToolCall.id", viewonly=True
     )
 
     def __repr__(self) -> str:

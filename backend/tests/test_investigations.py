@@ -111,6 +111,7 @@ def test_investigation_saves_a_schema_valid_report(api, db_session):  # noqa: F8
         "ask_engineer",
         "search_knowledge",
         "similar_incidents",
+        "external_tools",
         "preprocess",
         "analyse",
         "validate",
@@ -123,6 +124,7 @@ def test_investigation_saves_a_schema_valid_report(api, db_session):  # noqa: F8
     statuses = {s["name"]: s["status"] for s in body["steps"]}
     assert statuses.pop("ask_engineer") == "skipped"  # enough evidence: nothing to ask (OPS-64)
     assert statuses.pop("search_knowledge") == "skipped"
+    assert statuses.pop("external_tools") == "skipped"  # no MCP server (OPS-71)
     assert statuses.pop("refine_retrieve") == statuses.pop("refine_analyse") == "skipped"
     assert set(statuses.values()) == {"succeeded"}
     assert body["evidence_check"]["level"] == "enough"

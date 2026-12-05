@@ -66,11 +66,16 @@ services:
       # External MCP servers (OPS-70): the mock monitoring server below, by its
       # service name. Like DATABASE_URL, a value in .env usually points to
       # 127.0.0.1 (this container here), so Docker sets its own. Edit it here
-      # to add servers; "[]" turns external tools off.
+      # to add servers; "[]" turns external tools off. investigation_calls
+      # (OPS-71): what every investigation asks it, with the incident's values.
       MCP_SERVERS: >-
         [{"name": "monitoring", "url": "http://mcp-monitoring:8002/mcp",
         "read_tools": ["list_services", "recent_deployments", "service_metrics", "open_alerts"],
-        "write_tools": ["acknowledge_alert"]}]
+        "write_tools": ["acknowledge_alert"],
+        "investigation_calls": [
+        {"tool": "recent_deployments", "arguments": {"service": "{affected_system}", "around": "{started_at}", "hours": 72}},
+        {"tool": "open_alerts", "arguments": {"service": "{affected_system}", "around": "{started_at}"}},
+        {"tool": "service_metrics", "arguments": {"service": "{affected_system}", "around": "{started_at}", "minutes_before": 60, "minutes_after": 30, "points": false}}]}]
     # Note: URLs in .env (LLM_BASE_URL, EMBEDDING_BASE_URL) are used as they
     # are. For a local Ollama use http://host.docker.internal:11434/v1: inside
     # a container, "localhost" is the container itself.
