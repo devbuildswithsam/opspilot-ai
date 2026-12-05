@@ -5,6 +5,7 @@ const STEP_ICONS: Record<StepStatus, string> = {
   running: '◐',
   succeeded: '✓',
   failed: '✗',
+  skipped: '–',
 }
 
 /**

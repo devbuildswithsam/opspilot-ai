@@ -6,7 +6,7 @@ import {
   useRetryInvestigation,
   useStartInvestigation,
 } from '../../hooks/useInvestigations'
-import type { Investigation, JobStep } from '../../types/investigation'
+import { type Investigation, type JobStep, NO_ANALYSIS_MODEL } from '../../types/investigation'
 import { formatTime } from '../../utils/format'
 import { JobSteps } from '../JobSteps'
 import { ActionsPanel } from './ActionsPanel'
@@ -15,6 +15,7 @@ import { ReportView } from './ReportView'
 
 const STEP_LABELS: Record<string, string> = {
   collect: 'Collect the incident data',
+  check_evidence: 'Check what evidence there is',
   search_knowledge: 'Search the knowledge base',
   similar_incidents: 'Find similar past incidents',
   preprocess: 'Build the redacted evidence summary',
@@ -140,7 +141,8 @@ function InvestigationView({ investigation }: { investigation: Investigation }) 
 
       <ActionsPanel
         incidentId={investigation.incident_id}
-        investigationId={report ? investigation.id : null}
+        // Nothing to draft from a report written without the AI (OPS-62).
+        investigationId={report && report.model !== NO_ANALYSIS_MODEL ? investigation.id : null}
       />
     </section>
   )

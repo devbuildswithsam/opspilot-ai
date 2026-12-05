@@ -1811,3 +1811,38 @@ and a manual check had added a resolution to INC-10025 in the dev database.
 On a fresh, empty database the numbers matched 4 December exactly. Lesson:
 a benchmark is only comparable when its inputs are pinned, and data is an
 input too.
+
+## OPS-62: An investigation that adapts to its evidence (2026-12-05)
+
+**Skip, don't branch.** ADR 0014 chose our own job runner over LangGraph, so
+"branching" here means a step can decide not to run. Each step definition may
+have a `should_run` check. The runner calls it just before the step: `None`
+means run it, a sentence means skip it, and that sentence is shown as the
+step's message. The list of steps never changes, so "How it ran" always
+shows the whole path, including what didn't happen and why.
+
+**A real status beats a magic prefix.** Before, a skipped knowledge search
+was a *succeeded* step whose message started with "Skipped:". Now `skipped`
+is its own status (a one-line CHECK constraint change in migration 0021). The
+UI greys it out, and the API and tests can ask "was it skipped?" without
+parsing text.
+
+**Rules first, model second.** The evidence check is plain Python: count
+files, error groups and markers, and spot services the error lines blame but
+that have no logs (`upstream order-api …`, `Call to pricing-service …`). It
+needs no network, costs nothing, and is the same every time. That's why its
+gaps are labelled "found by OpsPilot's rules, not by the AI": an engineer
+should know which statements are facts about the uploads and which are the
+model's guesses.
+
+**Don't ask the model when there's nothing to ask about.** With no logs and
+no markers, the analysis steps are skipped and the report says what to
+upload. It's the same idea as the knowledge base's "insufficient evidence"
+answer, and it saves a model call. Drafting a work note from such a report is
+refused (HTTP 409), and the UI hides the button.
+
+**Look for false alarms before shipping a rule.** Before trusting the
+service rule, we ran it over all 16 scenarios and the sample logs. One naming
+bug turned up (Kubernetes addresses like `inventory-api.staging.svc.cluster.local`
+must become `inventory-api`), and one true-but-unexpected gap (scenario 09).
+Both are now covered by tests.

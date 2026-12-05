@@ -115,12 +115,15 @@ flowchart TB
     validate --> report["rca_reports row<br/>+ root_causes (status suspected)"]
 ```
 
-The **investigation** job has seven steps, each recorded in `job_steps`
-with its status and a message the Investigations tab shows live:
+The **investigation** job has eight steps, each recorded in `job_steps`
+with its status and a message the Investigations tab shows live. Since P5 it
+**adapts to its evidence** (OPS-62, ADR 0014): a step can be **skipped**
+before it runs, with the reason as its message.
 
 | Step | What happens |
 |---|---|
 | `collect` | The incident, its parsed log files and its timeline markers |
+| `check_evidence` | Rules, no LLM (`app/preprocessing/evidence_check.py`): counts parsed / still-parsing / unreadable files, error groups, markers and ready documents, rates the evidence **none**, **thin** or **enough**, and lists **gaps** (for example a service the error lines blame, such as `upstream order-api`, that has no logs). Saved as `investigations.evidence_check` and shown in the report apart from the AI's own missing evidence |
 | `search_knowledge` | Knowledge base passages for a search text built from the incident and its top error templates (score floor, top-k) |
 | `similar_incidents` | Past incidents with a similar profile, with their confirmed root cause and validated resolution |
 | `preprocess` | The evidence pack: the redacted evidence summary plus the retrieved items (at most `INVESTIGATION_RETRIEVAL_SHARE` of the size budget), and its hash |
@@ -128,10 +131,21 @@ with its status and a message the Investigations tab shows live:
 | `validate` | The answer must match `app/ai/rca_schema.py` (one repair attempt otherwise). Every cited ID must be in the pack the model was shown; claims without a valid citation are marked **unsupported**, not hidden |
 | `report` | Save the report and turn each suspected cause into a `root_causes` row with status `suspected` |
 
+Skip rules (`should_run` on the step definition; the runner records
+`skipped` and the reason):
+
+- **Nothing to analyse** (no parsed logs and no markers): the retrieval
+  steps, `preprocess`, `analyse` and `validate` are skipped. No model is
+  called; `report` saves a short report written by the evidence check
+  (model `evidence-check`, no root causes, nothing to draft actions from).
+- `search_knowledge` and `similar_incidents`: skipped for prompts without
+  knowledge (`rca_v1`) or `INVESTIGATION_RETRIEVAL_SHARE=0`;
+  `search_knowledge` also when the knowledge base has no ready documents.
+
 A failed step can be retried (`POST /api/jobs/{id}/retry`); the job continues
-at the step that failed. The retrieval steps are never fatal: with an empty
-knowledge base or an unreachable embedder they say "None found" or "Skipped"
-and the report is written from the logs alone.
+at the step that failed, and skipped steps stay skipped. The retrieval steps
+are never fatal: with an unreachable embedder they say "Skipped" while
+running and the report is written from the logs alone.
 
 **Evidence IDs** are how every claim points back to its source:
 
@@ -227,7 +241,7 @@ flowchart LR
 | Job type | Started by | Steps |
 |---|---|---|
 | `parse_log_file` | a log upload | `parse` |
-| `investigation` | **Investigate** (`POST /api/incidents/{id}/investigations`) | `collect`, `search_knowledge`, `similar_incidents`, `preprocess`, `analyse`, `validate`, `report` |
+| `investigation` | **Investigate** (`POST /api/incidents/{id}/investigations`) | `collect`, `check_evidence`, `search_knowledge`, `similar_incidents`, `preprocess`, `analyse`, `validate`, `report` (some may be `skipped`, OPS-62) |
 | `ingest_document` | a document upload, `load_documents` | `extract`, `redact`, `chunk`, `embed`, `finish` |
 | `embed_incident` | incident changes (at most one waiting per incident) | `embed` |
 | `reembed` | `reembed --start`, **Rebuild index** | `prepare`, `documents`, `incidents`, `switch` |
@@ -272,7 +286,9 @@ See [evaluation](evaluation.md).
 
 ## 10. What comes next
 
-The spec's later phases build on these seams: P5 agent workflows (a graph of
-steps instead of the fixed seven), P6 MCP tools, P7 real ITSM / Jira /
+The spec's later phases build on these seams: P5 agent workflows (the
+investigation adapts to its evidence with skip rules on our own job runner,
+ADR 0014; a bounded second pass and pausing for the engineer follow), P6 MCP
+tools, P7 real ITSM / Jira /
 monitoring adapters behind the same executor and adapter interfaces, P8
 authentication, roles and hardening. See the [roadmap](../README.md#roadmap).

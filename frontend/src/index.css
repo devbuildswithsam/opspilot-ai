@@ -880,6 +880,10 @@ code {
   color: #b42318;
 }
 
+.steps__item--skipped {
+  color: #667085;
+}
+
 .steps__message {
   margin: 0.1rem 0 0 1.5rem;
 }
@@ -1011,6 +1015,26 @@ code {
 .badge--cause-suspected {
   background: #eaecf0;
   color: #344054;
+}
+
+/* The evidence check's verdict (OPS-62). */
+.badge--evidence-none {
+  background: #fee4e2;
+  color: #912018;
+}
+
+.badge--evidence-thin {
+  background: #fef0c7;
+  color: #93370d;
+}
+
+.badge--evidence-enough {
+  background: #d1fadf;
+  color: #05603a;
+}
+
+.evidence-check h3 {
+  overflow-wrap: anywhere;
 }
 
 .badge--cause-under_investigation {

@@ -235,8 +235,12 @@ class ScenarioRun:
             c.get("status", "suspected") == "suspected" for c in causes
         ) and all(status == RootCauseStatus.SUSPECTED for status in saved)
         if self.truth.insufficient_evidence:
+            # The report shows the model's missing evidence and, next to it, the
+            # gaps the evidence check found (OPS-62): both count, as both are on
+            # the engineer's screen.
+            gaps = (investigation.evidence_check or {}).get("gaps", [])
             result.insufficient_handled = insufficient_handled(
-                self.truth, causes, content.get("missing_evidence", [])
+                self.truth, causes, [*content.get("missing_evidence", []), *gaps]
             )
         return result
 

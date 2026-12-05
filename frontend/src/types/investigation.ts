@@ -2,7 +2,8 @@
 // root_cause.py, pending_action.py and backend/app/ai/rca_schema.py / citations.py.
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
-export type StepStatus = 'pending' | 'running' | 'succeeded' | 'failed'
+/** `skipped`: not needed this time, the message says why (OPS-62). */
+export type StepStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped'
 
 export interface JobStep {
   position: number
@@ -142,6 +143,30 @@ export interface Retrieval {
   left_out: string[]
 }
 
+export type EvidenceLevel = 'none' | 'thin' | 'enough'
+
+export interface EvidenceGap {
+  kind: string
+  description: string
+  how_to_get: string | null
+}
+
+/** What the investigation had to work with, and the gaps found. Rules, not the AI (OPS-62). */
+export interface EvidenceCheck {
+  level: EvidenceLevel
+  parsed_files: number
+  pending_files: string[]
+  failed_files: string[]
+  error_lines: number
+  error_groups: number
+  markers: number
+  knowledge_documents: number
+  gaps: EvidenceGap[]
+}
+
+/** The report written without a model when there was nothing to analyse (OPS-62). */
+export const NO_ANALYSIS_MODEL = 'evidence-check'
+
 export interface Investigation {
   id: number
   incident_id: number
@@ -155,6 +180,8 @@ export interface Investigation {
   evidence_truncated: boolean | null
   /** OPS-42; null for rca_v1 investigations and older ones. */
   retrieval: Retrieval | null
+  /** OPS-62; null for investigations made before the evidence check. */
+  evidence_check: EvidenceCheck | null
   job_id: number | null
   status: JobStatus | null
   error: string | null

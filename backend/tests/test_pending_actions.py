@@ -68,13 +68,24 @@ def test_the_ai_drafts_a_work_note_and_a_defect(drafts):
 
 def test_drafting_needs_a_report(api, scripted):  # noqa: F811
     scripted("{}", "{}")  # invalid twice: the investigation fails, no report
-    investigation = start(api, create_incident(api)).json()
+    investigation = start(api, incident_with_logs(api)).json()
     assert investigation["status"] == "failed"
 
     response = api.post(f"/api/investigations/{investigation['id']}/draft-actions")
 
     assert response.status_code == 409
     assert api.post("/api/investigations/999999/draft-actions").status_code == 404
+
+
+def test_nothing_is_drafted_from_a_report_without_ai_analysis(api):  # noqa: F811
+    """OPS-62: no evidence, no AI analysis, so nothing to put in a work note."""
+    investigation = start(api, create_incident(api)).json()
+    assert investigation["report"]["model"] == "evidence-check"
+
+    response = api.post(f"/api/investigations/{investigation['id']}/draft-actions")
+
+    assert response.status_code == 409
+    assert "no AI analysis" in response.json()["detail"]
 
 
 # --- the done-when path: edit, approve, execute ---------------------------------------

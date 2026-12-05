@@ -44,6 +44,7 @@ const INVESTIGATION: Investigation = {
   evidence_chars: 100,
   evidence_truncated: false,
   retrieval: null,
+  evidence_check: null,
   job_id: 11,
   status: 'succeeded',
   error: null,

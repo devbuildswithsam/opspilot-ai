@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError, RequestRejected, RuleViolation
 from app.integrations.actions import ApprovedAction, NotApproved, get_executor
+from app.models.investigation import NO_ANALYSIS_MODEL
 from app.models.pending_action import ActionStatus, ActionType, PendingAction
 from app.repositories.incident_repository import IncidentRepository
 from app.repositories.investigation_repository import InvestigationRepository
@@ -74,6 +75,10 @@ class ActionService:
             raise NotFoundError("Investigation", investigation_id)
         if investigation.report is None:
             raise RequestRejected(409, "This investigation has no report to draft from yet.")
+        if investigation.report.model == NO_ANALYSIS_MODEL:  # OPS-62
+            raise RequestRejected(
+                409, "This report has no AI analysis to draft from: upload evidence first."
+            )
         incident = self.incidents.get(investigation.incident_id)
         assert incident is not None  # investigations are deleted with their incident
         report = investigation.report.content

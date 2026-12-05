@@ -107,6 +107,7 @@ def test_investigation_saves_a_schema_valid_report(api, db_session):  # noqa: F8
     assert body["status"] == "succeeded", body["error"]
     assert [s["name"] for s in body["steps"]] == [
         "collect",
+        "check_evidence",
         "search_knowledge",
         "similar_incidents",
         "preprocess",
@@ -114,7 +115,11 @@ def test_investigation_saves_a_schema_valid_report(api, db_session):  # noqa: F8
         "validate",
         "report",
     ]
-    assert all(s["status"] == "succeeded" for s in body["steps"])
+    # No knowledge documents in the test database: that search is skipped (OPS-62).
+    statuses = {s["name"]: s["status"] for s in body["steps"]}
+    assert statuses.pop("search_knowledge") == "skipped"
+    assert set(statuses.values()) == {"succeeded"}
+    assert body["evidence_check"]["level"] == "enough"
     assert body["prompt_version"] == rca_v2.VERSION  # the default (OPS-42)
     assert (body["provider"], body["model"]) == ("mock", MOCK_MODEL)
     assert body["evidence_chars"] > 0 and len(body["evidence_hash"]) == 64

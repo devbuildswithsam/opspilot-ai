@@ -1,8 +1,9 @@
 """Job type "investigation": the AI root cause analysis (OPS-28, ADR 0008).
 
-Payload: {"investigation_id": 5}. Seven steps:
+Payload: {"investigation_id": 5}. Eight steps:
 
     collect            the incident and what we know about it
+    check_evidence     what there is to work with, and the gaps (OPS-62)
     search_knowledge   knowledge base passages for the incident (OPS-42)
     similar_incidents  similar past incidents and their resolutions (OPS-42)
     preprocess  the evidence pack: the redacted log evidence summary (P2) plus
@@ -17,10 +18,19 @@ Payload: {"investigation_id": 5}. Seven steps:
 Each step keeps its output in `context.state`, so a retry after a failed
 "analyse" (say, a rate limit) doesn't rebuild the evidence.
 
-The two retrieval steps run only for prompts that use knowledge (rca_v2,
-ADR 0013); with rca_v1 they say "Skipped". They never fail the job: no
-documents, the embedder down or a rebuild in progress just means "none
-found" or "skipped", and the report is written from the log evidence.
+**The investigation adapts to its evidence (OPS-62, ADR 0014).** Steps with
+a `should_run` check are skipped, with the reason shown in "How it ran":
+
+- nothing to analyse (no parsed logs, no timeline markers): retrieval,
+  preprocess, analyse and validate are skipped. No model is called; the
+  report says so and the evidence check lists what to upload.
+- the two retrieval steps: skipped for prompts that don't use knowledge
+  (rca_v1, ADR 0013), when INVESTIGATION_RETRIEVAL_SHARE is 0, and (the
+  knowledge search) when the knowledge base has no ready documents.
+
+The retrieval steps never fail the job: the embedder down or a rebuild in
+progress means "skipped" (decided while running) and the report is written
+from the log evidence.
 """
 
 import hashlib
@@ -42,10 +52,24 @@ from app.evidence.ids import (
 )
 from app.evidence.knowledge_context import RetrievedItem, build_knowledge_block
 from app.jobs.registry import JobContext, JobStepDef, JobType, register
-from app.models.investigation import Investigation, RcaReportRecord
+from app.models.investigation import (
+    NO_ANALYSIS_MODEL,
+    NO_ANALYSIS_PROVIDER,
+    Investigation,
+    RcaReportRecord,
+)
 from app.models.log_file import LogFileStatus
+from app.preprocessing.evidence_check import (
+    NONE,
+    EvidenceCheck,
+    LogFileFact,
+    check_evidence,
+)
+from app.repositories.document_repository import DocumentRepository
+from app.repositories.error_group_repository import ErrorGroupRepository
 from app.repositories.incident_repository import IncidentRepository
 from app.repositories.investigation_repository import InvestigationRepository
+from app.repositories.log_entry_repository import LogEntryRepository
 from app.repositories.log_file_repository import LogFileRepository
 from app.repositories.timeline_marker_repository import TimelineMarkerRepository
 
@@ -53,6 +77,17 @@ NAME = "investigation"
 PROMPTS = RCA_PROMPTS
 SCHEMA_NAME = "rca_report"
 NOT_SHOWN_KNOWLEDGE = "not one of the passages or incidents the model was shown"
+NOTHING_TO_ANALYSE = (
+    "Skipped: there are no parsed logs or timeline markers to analyse (see the evidence check)."
+)
+NO_DOCUMENTS = "Skipped: the knowledge base has no ready documents."
+NO_ANALYSIS_SUMMARY = (
+    "Not enough evidence to analyse yet: this incident has no parsed log files and no "
+    "timeline markers, so no AI analysis was run (nothing was sent to a model). "
+    "Upload the logs listed under the evidence check, then investigate again."
+)
+ERROR_LEVELS = {"WARN", "ERROR", "FATAL"}
+MAX_SERVICES = 500
 
 
 def default_provider() -> LLMProvider:
@@ -98,31 +133,98 @@ def collect(context: JobContext) -> str:
     )
 
 
+def check_evidence_step(context: JobContext) -> str:
+    """What there is to work with and what's missing (OPS-62). No LLM."""
+    investigation = _investigation(context)
+    incident_id = context.state["incident_id"]
+    session = context.session
+    incident = IncidentRepository(session).get(incident_id)
+    files = [
+        LogFileFact(f.original_name, f.status.value)
+        for f in LogFileRepository(session).list_for_incident(incident_id)
+    ]
+    groups = ErrorGroupRepository(session)
+    messages = (
+        entry.message
+        for entry in groups.error_candidates(incident_id)
+        if entry.level in ERROR_LEVELS
+    )
+    check = check_evidence(
+        files=files,
+        error_messages=messages,
+        services_with_logs=LogEntryRepository(session).distinct_values(
+            incident_id, "service", MAX_SERVICES
+        ),
+        error_groups=len(groups.list_for_incident(incident_id, limit=10_000)),
+        markers=len(TimelineMarkerRepository(session).list_for_incident(incident_id)),
+        knowledge_documents=len(DocumentRepository(session).ready_ids()),
+        affected_system=incident.affected_system if incident else None,
+    )
+    context.state["evidence_check"] = check.to_json()
+    investigation.evidence_check = check.to_json()
+    return check.summary()
+
+
+def _evidence(context: JobContext) -> EvidenceCheck | None:
+    data = context.state.get("evidence_check")
+    return EvidenceCheck.from_json(data) if data else None
+
+
+def _nothing_to_analyse(context: JobContext) -> bool:
+    check = _evidence(context)
+    return check is not None and check.level == NONE
+
+
+def skip_without_evidence(context: JobContext) -> str | None:
+    """should_run for the steps that need something to analyse."""
+    return NOTHING_TO_ANALYSE if _nothing_to_analyse(context) else None
+
+
 def _uses_knowledge(context: JobContext) -> bool:
     prompt = PROMPTS[_investigation(context).prompt_version]
     return getattr(prompt, "USES_KNOWLEDGE", False)
 
 
-def _skip_retrieval(context: JobContext):
+def _retrieval_off(context: JobContext) -> str | None:
     """Why this investigation doesn't retrieve anything, or None if it does."""
-    from app.services.investigation_knowledge_service import SKIPPED, RetrievalResult
-
+    if _nothing_to_analyse(context):
+        return NOTHING_TO_ANALYSE
     if not _uses_knowledge(context):
         version = _investigation(context).prompt_version
-        reason = f"Skipped: prompt {version} uses the log evidence only."
-    elif get_settings().investigation_retrieval_share <= 0:
-        reason = "Skipped: INVESTIGATION_RETRIEVAL_SHARE is 0 (retrieval is off)."
-    else:
-        return None
-    return RetrievalResult(status=SKIPPED, message=reason)
+        return f"Skipped: prompt {version} uses the log evidence only."
+    if get_settings().investigation_retrieval_share <= 0:
+        return "Skipped: INVESTIGATION_RETRIEVAL_SHARE is 0 (retrieval is off)."
+    return None
+
+
+def _record_skip(context: JobContext, key: str, reason: str | None) -> str | None:
+    """Keep a "skipped" result for the investigation's retrieval snapshot."""
+    from app.services.investigation_knowledge_service import SKIPPED, RetrievalResult
+
+    if reason is not None:
+        context.state[key] = RetrievalResult(status=SKIPPED, message=reason).to_json()
+    return reason
+
+
+def skip_knowledge_search(context: JobContext) -> str | None:
+    reason = _retrieval_off(context)
+    if reason is None:
+        check = _evidence(context)
+        if check is not None and check.knowledge_documents == 0:
+            reason = NO_DOCUMENTS
+    return _record_skip(context, "knowledge_search", reason)
+
+
+def skip_similar_incidents(context: JobContext) -> str | None:
+    return _record_skip(context, "similar_incidents", _retrieval_off(context))
 
 
 def search_knowledge(context: JobContext) -> str:
     from app.services.investigation_knowledge_service import InvestigationKnowledgeService
 
-    result = _skip_retrieval(context) or InvestigationKnowledgeService(
-        context.session
-    ).search_knowledge(context.state["incident_id"], retrieval_guard)
+    result = InvestigationKnowledgeService(context.session).search_knowledge(
+        context.state["incident_id"], retrieval_guard
+    )
     context.state["knowledge_search"] = result.to_json()
     return result.message
 
@@ -130,9 +232,9 @@ def search_knowledge(context: JobContext) -> str:
 def similar_incidents(context: JobContext) -> str:
     from app.services.investigation_knowledge_service import InvestigationKnowledgeService
 
-    result = _skip_retrieval(context) or InvestigationKnowledgeService(
-        context.session
-    ).similar_incidents(context.state["incident_id"], retrieval_guard)
+    result = InvestigationKnowledgeService(context.session).similar_incidents(
+        context.state["incident_id"], retrieval_guard
+    )
     context.state["similar_incidents"] = result.to_json()
     return result.message
 
@@ -301,8 +403,35 @@ def _citation_explainer(context: JobContext):
     return explain
 
 
+def _no_analysis_report(context: JobContext, investigation: Investigation) -> str:
+    """Nothing to analyse: a short report written without a model, no root causes."""
+    content = RcaReport(summary=NO_ANALYSIS_SUMMARY).model_dump(mode="json")
+    values = {
+        "incident_id": investigation.incident_id,
+        "schema_version": RCA_SCHEMA_VERSION,
+        "prompt_version": investigation.prompt_version,
+        "provider": NO_ANALYSIS_PROVIDER,
+        "model": NO_ANALYSIS_MODEL,
+        "evidence_hash": hashlib.sha256(b"").hexdigest(),
+        "content": content,
+        "repaired": False,
+        "citation_score": None,
+        "citation_check": None,
+    }
+    if investigation.report is None:
+        InvestigationRepository(context.session).add_report(
+            RcaReportRecord(investigation_id=investigation.id, **values)
+        )
+    else:
+        for key, value in values.items():
+            setattr(investigation.report, key, value)
+    return "No AI analysis: there was nothing to analyse. The report lists what to upload."
+
+
 def save_report(context: JobContext) -> str:
     investigation = _investigation(context)
+    if _nothing_to_analyse(context):
+        return _no_analysis_report(context, investigation)
     content = context.state["report"]
     values = {
         "incident_id": investigation.incident_id,
@@ -346,11 +475,12 @@ register(
         NAME,
         (
             JobStepDef("collect", collect),
-            JobStepDef("search_knowledge", search_knowledge),
-            JobStepDef("similar_incidents", similar_incidents),
-            JobStepDef("preprocess", preprocess),
-            JobStepDef("analyse", analyse),
-            JobStepDef("validate", validate),
+            JobStepDef("check_evidence", check_evidence_step),
+            JobStepDef("search_knowledge", search_knowledge, skip_knowledge_search),
+            JobStepDef("similar_incidents", similar_incidents, skip_similar_incidents),
+            JobStepDef("preprocess", preprocess, skip_without_evidence),
+            JobStepDef("analyse", analyse, skip_without_evidence),
+            JobStepDef("validate", validate, skip_without_evidence),
             JobStepDef("report", save_report),
         ),
     )

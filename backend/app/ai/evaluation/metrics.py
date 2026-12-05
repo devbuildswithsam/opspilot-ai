@@ -18,7 +18,8 @@ Metrics (spec Module 8):
   pack at all: a miss there is preprocessing's fault, not the model's.
 - **No confirmed hypothesis:** the AI only ever says "suspected".
 - **Insufficient-evidence handling** (unclear scenarios only): no cause with
-  high confidence, and every expected missing item is mentioned.
+  high confidence, and every expected missing item is mentioned, in the
+  model's missing evidence or the evidence check's gaps (OPS-62).
 - **Latency, tokens, cost:** from the run and the recorded LLM calls.
 - **Knowledge (OPS-42, rca_v2):** how many retrieved passages and past
   incidents went into the evidence pack, and the share of reports that cite
