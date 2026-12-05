@@ -113,6 +113,38 @@ services:
       retries: 3
       start_period: 30s
 
+  # OpsPilot's own MCP server (OPS-68, ADR 0015): read-only tools for AI
+  # clients over streamable HTTP at http://localhost:8001/mcp. No
+  # authentication yet (P8), so the port is published on 127.0.0.1 only.
+  mcp:
+    build: ./backend
+    restart: unless-stopped
+    env_file: *backend-env-file
+    environment:
+      <<: *backend-environment
+      MCP_SERVER_HOST: 0.0.0.0 # inside the container; the port mapping keeps it local
+      MCP_SERVER_ALLOWED_HOSTS: "mcp:*" # other containers may call it by name
+    entrypoint: ["python", "-m", "app.mcp.server", "--http"]
+    volumes:
+      - ./sample_data:/sample_data:ro
+      - uploads:/data/uploads
+    depends_on:
+      backend:
+        condition: service_healthy # the backend applies the migrations
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      # Is the port open? (A real MCP call needs a handshake.)
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; socket.create_connection(('127.0.0.1', 8001), timeout=3).close()"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
   frontend:
     build: ./frontend
     restart: unless-stopped

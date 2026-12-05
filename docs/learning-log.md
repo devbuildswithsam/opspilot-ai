@@ -2011,3 +2011,34 @@ code. A library can't know our safety rules.
 arguments opens a path from untrusted logs to tool calls (prompt
 injection). In P6 OpsPilot's own code decides which read tools to call and
 with what arguments; the model only reads the results.
+
+## OPS-68: OpsPilot as an MCP server (2026-12-05)
+
+**An MCP server is like another API layer.** `app/mcp/server.py` does what
+`app/api/` does for HTTP: it receives a call, opens a session, hands it to a
+service and returns the result. The tool's Python signature *is* its
+contract: type hints and `Field(description=…)` become the JSON Schema the
+AI client sees, so good descriptions matter as much as good code.
+
+**"Read-only" has to be checked, not assumed.** Reading an investigation
+through `InvestigationService.get` gives an overdue question its default
+answer (OPS-64), which is a write hidden inside a read. The MCP service reads
+the repositories directly, and a test makes an overdue question and checks it
+is still waiting after `get_incident`.
+
+**Redact the whole answer once.** Instead of remembering which fields come
+from logs, the service builds the answer and passes it through
+`Redactor.redact_value`. One redactor per answer keeps placeholders
+consistent (`<EMAIL_1>` is the same person in the error group and the log
+line).
+
+**Return types matter to the SDK.** A tool declared `-> dict` came back with
+no structured content; `-> dict[str, Any]` gives clients both the JSON and
+the text. Errors I expect (unknown incident) are raised as `ToolError` so the
+client sees the message; anything else shows only "Error executing tool",
+so internals don't leak.
+
+**DNS-rebinding protection.** A browser page could trick a local HTTP server
+into answering by pointing a domain at 127.0.0.1. The SDK checks the `Host`
+header, so only `localhost`, `127.0.0.1` and the configured names (Compose's
+`mcp:*`) are accepted. A test sends `evil.example` and expects 421.
