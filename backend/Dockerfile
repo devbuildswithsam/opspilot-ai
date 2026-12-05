@@ -24,6 +24,8 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY alembic.ini docker-entrypoint.sh ./
 COPY alembic ./alembic
 COPY app ./app
+# The mock external servers (OPS-69): the same image runs them in Compose.
+COPY mock_servers ./mock_servers
 
 # Run as an unprivileged user, not root.
 # /data/uploads belongs to that user, so it can store uploaded log files

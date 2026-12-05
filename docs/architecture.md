@@ -11,7 +11,8 @@ The diagrams are [Mermaid](https://mermaid.js.org/) and render on GitHub.
 
 ## 1. Components
 
-Five containers, started by `docker compose up --build`:
+Five OpsPilot containers, plus one mock external server for development, started by
+`docker compose up --build`:
 
 ```mermaid
 flowchart LR
@@ -24,6 +25,7 @@ flowchart LR
         mcp["mcp<br/>OpsPilot MCP server (read-only)<br/>:8001"]
         db[("db<br/>PostgreSQL 16 + pgvector<br/>:5432")]
         uploads[["uploads volume<br/>log files, documents"]]
+        monitoring["mcp-monitoring<br/>mock external monitoring (MCP)<br/>:8002"]
     end
 
     llm["LLM provider<br/>mock (default) · Gemini / Groq · Ollama"]
@@ -50,6 +52,7 @@ flowchart LR
 | **backend** | The FastAPI app: HTTP endpoints, validation, business rules. Its container applies the database migrations (Alembic) before it starts | `backend/app/main.py` |
 | **worker** | Runs slow work as **jobs**: log parsing, AI investigations, document ingestion, incident embedding and re-embedding. Same image and settings as the backend, different command ([ADR 0009](decisions/0009-postgres-backed-background-jobs.md)). Its Docker healthcheck checks a heartbeat file the worker touches each loop (`python -m app.jobs.healthcheck`) | `backend/app/jobs/` |
 | **mcp** | OpsPilot's own **MCP server** (OPS-68, [ADR 0015](decisions/0015-mcp-client-and-server.md)): read-only tools for AI clients (`search_incidents`, `get_incident`, `search_knowledge`, `evidence`) over streamable HTTP at `/mcp`. Same image as the backend; it calls `McpReadService`, which only reads, redacts every result and never calls a model. Every call is audited (`mcp.tool_called`). Over stdio: `python -m app.mcp.server` | `backend/app/mcp/`, `backend/app/services/mcp_read_service.py` |
+| **mcp-monitoring** | Not part of OpsPilot: a **mock external monitoring system** (OPS-69) with fictional deployments, metrics and alerts, as an MCP server at `/mcp`. Four read tools (`list_services`, `recent_deployments`, `service_metrics`, `open_alerts`) and one write tool (`acknowledge_alert`). It never imports `app`, has no database and keeps state in memory only. OpsPilot's MCP client (OPS-70) talks to it like any third-party server. Same image as the backend, to avoid another build | `backend/mock_servers/monitoring/` |
 | **db** | PostgreSQL 16 with the pgvector extension: all data, the job queue, the audit log and the vectors | `backend/app/models/`, `backend/alembic/` |
 | **LLM provider** | Writes RCA reports and knowledge answers. `mock` by default (offline, no key); any OpenAI-compatible API (Gemini, Groq, a local Ollama) through one adapter ([ADR 0008](decisions/0008-investigation-pipeline-and-rca-schema.md)) | `backend/app/ai/providers/` |
 | **Embedding provider** | Turns redacted text into vectors. `mock` by default (a hashing embedder, keyword-level); Ollama or a hosted OpenAI-compatible API for real semantic search ([ADR 0011](decisions/0011-rag-chunking-embeddings-and-pgvector.md)) | `backend/app/ai/embeddings/` |
@@ -57,7 +60,7 @@ flowchart LR
 There is no Redis, no message broker and no separate vector database: the job
 queue is a Postgres table (`SELECT … FOR UPDATE SKIP LOCKED`) and the vectors
 live next to the data in pgvector. That keeps the app to one database and
-five containers, all self-hostable.
+five containers (plus the optional mock monitoring server), all self-hostable.
 
 ## 2. Backend layers
 

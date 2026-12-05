@@ -145,6 +145,31 @@ services:
       retries: 3
       start_period: 20s
 
+  # A mock *external* monitoring system (OPS-69): fictional deployments,
+  # metrics and alerts as an MCP server, for OpsPilot's MCP client (OPS-70) to
+  # call. Not part of OpsPilot: no database, no OpsPilot settings. It reuses
+  # the backend image only to avoid a second build.
+  mcp-monitoring:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      MONITORING_MCP_HOST: 0.0.0.0 # inside the container; the port mapping keeps it local
+      MONITORING_MCP_PORT: "8002"
+      MONITORING_MCP_ALLOWED_HOSTS: "mcp-monitoring:*" # OpsPilot calls it by name
+    entrypoint: ["python", "-m", "mock_servers.monitoring.server", "--http"]
+    ports:
+      - "127.0.0.1:8002:8002"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; socket.create_connection(('127.0.0.1', 8002), timeout=3).close()"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   frontend:
     build: ./frontend
     restart: unless-stopped
