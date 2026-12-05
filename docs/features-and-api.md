@@ -653,3 +653,37 @@ OPS-68, [ADR 0015](decisions/0015-mcp-client-and-server.md). AI clients such as 
   - over HTTP: `uv run python -m app.mcp.server --http`.
 - **Check it:** `python -m app.scripts.mcp_check [--url URL] [--call TOOL '{json}']` lists the tools and calls one.
 - **Security:** no authentication yet (P8). The port is published on 127.0.0.1 only, and the server checks the `Host` header against localhost plus `MCP_SERVER_ALLOWED_HOSTS` (DNS-rebinding protection).
+
+## External tools: OpsPilot as an MCP client (OPS-70)
+
+OpsPilot can call tools on other MCP servers (monitoring, deployments, …),
+under its own permission rules ([ADR 0015](decisions/0015-mcp-client-and-server.md)).
+
+- **Configured, not discovered:** `MCP_SERVERS` (JSON) lists each server's
+  `name`, `url` (streamable HTTP) or `command` (stdio), and its tools under
+  `read_tools` and `write_tools`. Docker Compose configures the mock
+  monitoring server (`mcp-monitoring`, OPS-69). Empty by default.
+- **Permissions:** a tool that isn't listed is **not allowed**, whatever the
+  server offers. Read tools may be called. Write tools are refused unless
+  they run for an approved pending action (OPS-72). A tool listed as read
+  whose server annotates it `readOnlyHint: false` is treated as a write tool
+  (the stricter label wins); the server's hint can take access away, never
+  grant it.
+- **Every call is recorded** in `mcp_tool_calls`: refused and failed ones
+  too, with redacted arguments, status, duration and the answer (redacted,
+  then shortened to `MCP_RESULT_MAX_CHARS`). Each row is evidence
+  `EV-TOOL-<id>`, and each call is audited (`mcp.external_tool_called`).
+- **Untrusted:** tool answers and descriptions are data, never instructions.
+  Descriptions are shown to engineers as plain text only.
+- **System status** shows each server (connected or unreachable), its tools
+  and what OpsPilot allows for each.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/mcp/servers` | Each configured server: reachable, its tools, `access` (`read`, `write`, `not_allowed`) and any warning |
+| POST | `/api/mcp/calls` | `{server, tool, arguments}`: call a **read** tool (an engineer's check). 403 for anything else (recorded as refused), 404 for an unknown server. A server that is down gives `status: "failed"` |
+| GET | `/api/mcp/calls?limit=20` | The latest calls, newest first |
+| GET | `/api/mcp/calls/{id}` | One call |
+
+Settings: `MCP_SERVERS`, `MCP_CALL_TIMEOUT_SECONDS` (default 15),
+`MCP_RESULT_MAX_CHARS` (default 6000).

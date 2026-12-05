@@ -35,6 +35,7 @@ flowchart LR
     user -->|"pages, /api/*"| fe
     aiclient -->|"MCP tools/call"| mcp
     mcp --> db
+    api -.->|"MCP tools/call<br/>(allowed read tools)"| monitoring
     fe -->|"/api/* proxied"| api
     api --> db
     worker --> db
@@ -53,6 +54,7 @@ flowchart LR
 | **worker** | Runs slow work as **jobs**: log parsing, AI investigations, document ingestion, incident embedding and re-embedding. Same image and settings as the backend, different command ([ADR 0009](decisions/0009-postgres-backed-background-jobs.md)). Its Docker healthcheck checks a heartbeat file the worker touches each loop (`python -m app.jobs.healthcheck`) | `backend/app/jobs/` |
 | **mcp** | OpsPilot's own **MCP server** (OPS-68, [ADR 0015](decisions/0015-mcp-client-and-server.md)): read-only tools for AI clients (`search_incidents`, `get_incident`, `search_knowledge`, `evidence`) over streamable HTTP at `/mcp`. Same image as the backend; it calls `McpReadService`, which only reads, redacts every result and never calls a model. Every call is audited (`mcp.tool_called`). Over stdio: `python -m app.mcp.server` | `backend/app/mcp/`, `backend/app/services/mcp_read_service.py` |
 | **mcp-monitoring** | Not part of OpsPilot: a **mock external monitoring system** (OPS-69) with fictional deployments, metrics and alerts, as an MCP server at `/mcp`. Four read tools (`list_services`, `recent_deployments`, `service_metrics`, `open_alerts`) and one write tool (`acknowledge_alert`). It never imports `app`, has no database and keeps state in memory only. OpsPilot's MCP client (OPS-70) talks to it like any third-party server. Same image as the backend, to avoid another build | `backend/mock_servers/monitoring/` |
+| **MCP client** | Not a container: how OpsPilot calls external MCP tools (OPS-70). `McpToolService` checks the permission rules (only tools in `MCP_SERVERS`; read tools freely, write tools only for an approved action; a server's `readOnlyHint: false` makes a tool a write tool), calls through `app/integrations/mcp/client.py` (one connection per call, `anyio.run` with a timeout), redacts and shortens the answer, and records every call in `mcp_tool_calls` (`EV-TOOL-<id>`) with an audit event | `backend/app/integrations/mcp/`, `backend/app/services/mcp_tool_service.py` |
 | **db** | PostgreSQL 16 with the pgvector extension: all data, the job queue, the audit log and the vectors | `backend/app/models/`, `backend/alembic/` |
 | **LLM provider** | Writes RCA reports and knowledge answers. `mock` by default (offline, no key); any OpenAI-compatible API (Gemini, Groq, a local Ollama) through one adapter ([ADR 0008](decisions/0008-investigation-pipeline-and-rca-schema.md)) | `backend/app/ai/providers/` |
 | **Embedding provider** | Turns redacted text into vectors. `mock` by default (a hashing embedder, keyword-level); Ollama or a hosted OpenAI-compatible API for real semantic search ([ADR 0011](decisions/0011-rag-chunking-embeddings-and-pgvector.md)) | `backend/app/ai/embeddings/` |

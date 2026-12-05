@@ -269,6 +269,14 @@ uv run python -m app.scripts.mcp_check --url http://127.0.0.1:8002/mcp --call op
 uv run python -m mock_servers.monitoring.server --http   # without Docker (port 8002)
 ```
 
+**OpsPilot as an MCP client.** OpsPilot itself calls tools on the servers in
+`MCP_SERVERS` (Docker Compose configures the mock monitoring server). Only
+tools listed there can be called: read tools freely, write tools only for an
+approved action. **System status** shows each server, its tools and what
+OpsPilot allows. Every call (refused ones too) is recorded and audited; try
+one at <http://localhost:8000/docs> under *mcp*, or see
+[features and API](docs/features-and-api.md#external-tools-opspilot-as-an-mcp-client-ops-70).
+
 ## Configuration
 
 All settings are environment variables, read from `.env`. Every one is listed

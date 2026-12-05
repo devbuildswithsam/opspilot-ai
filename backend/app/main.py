@@ -21,6 +21,7 @@ from app.api import (
     jobs,
     knowledge,
     logs,
+    mcp_tools,
     root_causes,
     similar_incidents,
     timeline_markers,
@@ -65,6 +66,7 @@ def create_app() -> FastAPI:
     app.include_router(documents.router, prefix="/api")
     app.include_router(knowledge.router, prefix="/api")
     app.include_router(similar_incidents.router, prefix="/api")
+    app.include_router(mcp_tools.router, prefix="/api")
 
     # Turn service errors (NotFoundError, RuleViolation, RequestRejected) into responses.
     register_error_handlers(app)

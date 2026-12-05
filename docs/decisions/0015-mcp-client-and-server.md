@@ -76,7 +76,7 @@ LLM gets to see* stays ours, in the existing layers.
 | Part | Place | Story |
 |---|---|---|
 | OpsPilot MCP server (read-only) | `backend/app/mcp/server.py`, run as `python -m app.mcp.server` over stdio (Claude Code / Desktop) or `--http` (a Docker Compose service, port 8001 on 127.0.0.1). It calls the existing **services**, never the database directly | OPS-68 |
-| Mock monitoring server (fictional) | `mcp_servers/monitoring/`, a small project of its own (only depends on `mcp`), with a Compose service. Synthetic deployments, metrics and alerts for the sample systems | OPS-69 |
+| Mock monitoring server (fictional) | `backend/mock_servers/monitoring/`, with a Compose service. Synthetic deployments, metrics and alerts for the sample systems. *Changed in OPS-69:* it lives under `backend/` to reuse the dependencies and the image (simpler than a second project and lockfile), but it never imports `app`, and a test checks that | OPS-69 |
 | MCP client and tool registry | `backend/app/integrations/mcp/`, behind the adapter rule. `app/ai` and `app/preprocessing` never import it | OPS-70 |
 | Investigation step | the job runner (ADR 0014), as a skippable step | OPS-71 |
 | Write tools | a new pending-action type, executed only from an `ApprovedAction` | OPS-72 |
@@ -116,6 +116,8 @@ calls become frequent.
   server annotates it as *not* read-only is treated as a write tool, and
   System status shows the mismatch. We never trust a server's
   `readOnlyHint` to *grant* read access; we only use it to *take it away*.
+  A server that says nothing about a tool (no annotation) leaves the setting
+  in charge (OPS-70).
 - **Read tools:** the investigation may call them, with arguments built by
   OpsPilot's code (for example the affected system and the incident's time
   window). In P6 the model doesn't choose tools or arguments.

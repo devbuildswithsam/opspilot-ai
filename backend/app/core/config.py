@@ -51,6 +51,31 @@ class LlmPrice(BaseModel):
     output: float = Field(ge=0)
 
 
+class McpServerSetting(BaseModel):
+    """An external MCP server OpsPilot may call (OPS-70, ADR 0015).
+
+    Only tools listed under `read_tools` or `write_tools` can ever be called,
+    whatever the server offers. Write tools only through an approved action.
+    """
+
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,49}$")
+    url: str | None = None  # streamable HTTP, e.g. http://mcp-monitoring:8002/mcp
+    command: list[str] | None = None  # or stdio: the command that starts it
+    read_tools: list[str] = Field(default_factory=list)
+    write_tools: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _valid_server(self) -> Self:
+        if bool(self.url) == bool(self.command):
+            raise ValueError(f"MCP server {self.name!r}: give either url or command.")
+        both = set(self.read_tools) & set(self.write_tools)
+        if both:
+            raise ValueError(
+                f"MCP server {self.name!r}: {sorted(both)} can't be both read and write tools."
+            )
+        return self
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         # Look for .env in the current folder and in the repo root, so it works
@@ -283,6 +308,28 @@ class Settings(BaseSettings):
     mcp_server_allowed_hosts: str = ""
     # The audit log's actor for calls made through the MCP server.
     mcp_server_actor: str = Field(default="mcp-client", min_length=1, max_length=100)
+
+    # --- External MCP servers OpsPilot calls (OPS-70, ADR 0015) --------------
+    # A JSON list. Each server: a name, a url (or a stdio command) and the
+    # tools OpsPilot may use, classed as read or write. Unlisted tools can't be
+    # called; write tools only through an approved action (OPS-72). Empty: no
+    # external tools at all (the default, and how the evaluation runs). Example:
+    # [{"name": "monitoring", "url": "http://mcp-monitoring:8002/mcp",
+    #   "read_tools": ["recent_deployments", "service_metrics", "open_alerts"],
+    #   "write_tools": ["acknowledge_alert"]}]
+    mcp_servers: list[McpServerSetting] = Field(default_factory=list)
+    # Connect, call and disconnect must fit in this time (seconds).
+    mcp_call_timeout_seconds: float = Field(default=15, gt=0, le=300)
+    # A tool's answer is shortened to this many characters before it is
+    # redacted, stored and (OPS-71) shown to the model.
+    mcp_result_max_chars: int = Field(default=6000, ge=200, le=100_000)
+
+    @model_validator(mode="after")
+    def _unique_mcp_server_names(self) -> Self:
+        names = [server.name for server in self.mcp_servers]
+        if len(names) != len(set(names)):
+            raise ValueError("MCP_SERVERS: every server needs its own name.")
+        return self
 
     @model_validator(mode="after")
     def _check_embedding_settings(self) -> Self:

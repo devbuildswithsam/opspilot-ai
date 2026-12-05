@@ -4,6 +4,7 @@
 // URLs are relative (/api/...). In development the Vite proxy forwards them to
 // the backend, so no backend address is hard-coded in browser code.
 
+import type { McpServer } from '../types/mcp'
 import type {
   AuditEvent,
   Incident,
@@ -129,6 +130,11 @@ function sendJson<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unkno
 
 export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return getJson<HealthResponse>('/api/health', signal)
+}
+
+/** The external MCP servers in MCP_SERVERS, their tools and what OpsPilot allows (OPS-70). */
+export function fetchMcpServers(signal?: AbortSignal): Promise<McpServer[]> {
+  return getJson<McpServer[]>('/api/mcp/servers', signal)
 }
 
 /** Build "?q=...&status=..." from the params, skipping empty values. */
