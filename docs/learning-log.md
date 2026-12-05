@@ -2268,3 +2268,26 @@ title's words only rank the matches.
 **Mock and real share the rules.** Both adapters use the same checked search
 plan and answer shape, so the demo behaves like the real thing, and the tests
 for the rules run without a Jira account.
+
+## OPS-77: The first real external write (2026-12-06)
+
+**The rule was already in the types.** Since OPS-31, an executor's `execute`
+only accepts an `ApprovedAction`, and only an approved pending action can
+make one. The Jira executor just implements that interface, so it couldn't
+be called for a draft even by mistake. Good foundations make later features
+small.
+
+**Prove "no other path" by reading the code.** A test walks the backend's
+syntax trees (`ast`) and lists every HTTP request that isn't a GET. Today
+there are exactly two: Jira's search (a read that happens to use POST) and
+the executor's create. If someone adds a third, the test fails and makes
+them think about it.
+
+**Send what was approved, exactly.** The engineer approved a specific text.
+Changing it afterwards, even to "clean it up", would mean sending something
+nobody approved. So OpsPilot only adds a provenance line and fixes what Jira
+rejects outright (spaces in labels).
+
+**Fail loudly, not quietly.** Real mode without a defect project could have
+fallen back to the mock, but then the engineer would think an issue exists.
+Instead the action fails with "JIRA_DEFECT_PROJECT isn't set".

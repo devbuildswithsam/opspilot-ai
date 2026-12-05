@@ -352,7 +352,14 @@ function mockInvestigationBackend(options: {
           return {
             ...a,
             status: 'executed',
-            result: { external_ref: `MOCK-WN-${id}`, message: 'Mock' },
+            result:
+              a.type === 'jira_defect'
+                ? {
+                    external_ref: 'OPSDEMO-42',
+                    url: 'https://fictional-site.atlassian.net/browse/OPSDEMO-42',
+                    message: 'Created OPSDEMO-42',
+                  }
+                : { external_ref: `MOCK-WN-${id}`, message: 'Mock' },
           }
         }
         if (verb === 'reject') return { ...a, status: 'rejected', rejected_by: 'local-engineer' }
@@ -838,6 +845,13 @@ describe('Investigations tab', () => {
       '/api/actions/21/execute',
     ])
     expect(sentBodies(fetchMock, 'PATCH')).toEqual([{ payload: { text: 'Pool raised to 50.' } }])
+
+    // An approved defect sent to Jira links to the created issue (OPS-77).
+    const defect = screen.getByRole('listitem', { name: 'Jira defect #22' })
+    await userEvent.click(within(defect).getByRole('button', { name: 'Approve' }))
+    await userEvent.click(await within(defect).findByRole('button', { name: 'Send' }))
+    const link = await within(defect).findByRole('link', { name: 'OPSDEMO-42' })
+    expect(link).toHaveAttribute('href', 'https://fictional-site.atlassian.net/browse/OPSDEMO-42')
   })
 
   it('drafts an external tool action that is sent only after approval (OPS-72)', async () => {
