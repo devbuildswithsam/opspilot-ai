@@ -26,7 +26,14 @@ written to an external system without an **approved** action.
 [Evaluation](#evaluation) · [Limitations](#limitations) · [Roadmap](#roadmap) ·
 [Documentation](#documentation)
 
-Screenshots and a demo video: see [`docs/screenshots/`](docs/screenshots/).
+![RCA report with clickable evidence citations](docs/screenshots/07-rca-report.png)
+
+| Log error groups | Knowledge base answer |
+|---|---|
+| [![Logs with error groups](docs/screenshots/03-logs-error-groups.png)](docs/screenshots/03-logs-error-groups.png) | [![Cited knowledge answer](docs/screenshots/12-knowledge-answer.png)](docs/screenshots/12-knowledge-answer.png) |
+
+**[Watch the demo video](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v0.1.0/opspilot-ai-v0.1.0-demo.webm)**
+(1 min 40 s) · all 15 screenshots: [`docs/screenshots/`](docs/screenshots/).
 To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md).
 
 ## Features
