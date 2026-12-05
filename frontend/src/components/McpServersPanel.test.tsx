@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { McpServer } from '../types/mcp'
 import { McpServersPanel } from './McpServersPanel'
 
-function mockServers(servers: McpServer[] | Error) {
+function mockServers(servers: McpServer[] | Error | object) {
   const fetchMock = vi.fn(() =>
     servers instanceof Error
       ? Promise.reject(servers)
@@ -114,5 +114,13 @@ describe('McpServersPanel', () => {
     render(<McpServersPanel />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch')
+  })
+
+  it('shows an error when the answer is not a list', async () => {
+    mockServers({ items: [] })
+
+    render(<McpServersPanel />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unexpected answer')
   })
 })

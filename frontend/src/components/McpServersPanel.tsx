@@ -32,7 +32,10 @@ const ACCESS: Record<McpAccess, { label: string; className: string; help: string
 
 async function load(signal?: AbortSignal): Promise<State> {
   try {
-    return { kind: 'success', servers: await fetchMcpServers(signal) }
+    const servers = await fetchMcpServers(signal)
+    // An older backend (or a proxy page) can answer with something else.
+    if (!Array.isArray(servers)) return { kind: 'error', message: 'Unexpected answer' }
+    return { kind: 'success', servers }
   } catch (error) {
     return { kind: 'error', message: error instanceof Error ? error.message : 'Unknown error' }
   }
