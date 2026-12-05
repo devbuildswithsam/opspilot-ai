@@ -200,6 +200,25 @@ jobs:
           assert "3.8.0" in body["tool_calls"][0]["result"]  # the bad release
           PY
 
+      - name: A write tool runs only through an approved action (OPS-72)
+        run: |
+          id=$(curl --fail --silent "http://127.0.0.1:8080/api/incidents?q=INC-10022" | python3 -c "import json,sys; print(json.load(sys.stdin)['items'][0]['id'])")
+          curl --fail --silent --show-error -X POST -H 'Content-Type: application/json'             -d '{"type": "mcp_tool", "payload": {"server": "monitoring", "tool": "acknowledge_alert", "arguments": {"alert_id": "ALR-2012", "note": "Rolling back 3.8.0"}}}'             "http://127.0.0.1:8080/api/incidents/${id}/actions" | tee action.json
+          action=$(python3 -c "import json; print(json.load(open('action.json'))['id'])")
+          # A draft can't run.
+          code=$(curl --silent -o early.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/actions/${action}/execute")
+          cat early.json
+          test "$code" = 409
+          curl --fail --silent --show-error -X POST "http://127.0.0.1:8080/api/actions/${action}/approve" > /dev/null
+          curl --fail --silent --show-error -X POST "http://127.0.0.1:8080/api/actions/${action}/execute" | tee done.json
+          python3 - <<'PY'
+          import json
+          body = json.load(open("done.json"))
+          assert body["status"] == "executed", body["error"]
+          assert body["executor"] == "mcp" and body["result"]["external_ref"].startswith("EV-TOOL-")
+          assert "ALR-2012" in body["result"]["result"]
+          PY
+
       - name: The worker runs background jobs
         run: |
           docker compose exec -T backend python -m app.scripts.demo_job --seconds 0 | tee demo.txt

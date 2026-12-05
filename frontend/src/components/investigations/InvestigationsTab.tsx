@@ -78,7 +78,11 @@ export function InvestigationsTab({ incidentId }: { incidentId: number }) {
         </div>
       )}
       {investigations.isSuccess && list.length === 0 && (
-        <p className="muted">No investigations yet. Upload logs, then press Investigate.</p>
+        <>
+          <p className="muted">No investigations yet. Upload logs, then press Investigate.</p>
+          {/* Engineers can still draft actions by hand, e.g. an external tool call (OPS-72). */}
+          <ActionsPanel incidentId={incidentId} investigationId={null} />
+        </>
       )}
 
       {selected && (

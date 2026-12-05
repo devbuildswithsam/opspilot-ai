@@ -34,6 +34,29 @@ export const jiraDefectSchema = z.object({
     .max(30_000, 'At most 30,000 characters'),
 })
 
+/** A JSON object, typed as text (the arguments of an external tool, OPS-72). */
+export function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text.trim() || '{}')
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** An external MCP write tool action (OPS-72), mirroring McpToolPayload in the backend. */
+export const mcpToolSchema = z.object({
+  target: z.string().min(1, 'Choose a write tool'),
+  arguments: z
+    .string()
+    .refine((text) => parseJsonObject(text) !== null, 'Give the arguments as a JSON object'),
+  reason: z.string().trim().max(2000, 'At most 2,000 characters'),
+})
+
+export type McpToolValues = z.input<typeof mcpToolSchema>
+
 export type WorkNoteValues = z.input<typeof workNoteSchema>
 export type JiraDefectValues = z.input<typeof jiraDefectSchema>
 

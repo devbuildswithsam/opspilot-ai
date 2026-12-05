@@ -127,6 +127,11 @@ calls become frequent.
 - **Write tools:** only through a pending action that an engineer approved
   (OPS-72). The client's write method takes an `ApprovedAction`, exactly
   like today's executors, and a test checks no other code calls it.
+  *OPS-72:* a new action type `mcp_tool` (`{server, tool, arguments,
+  reason}`); drafting and executing both check the tool is in the server's
+  `write_tools`. `McpToolService.call_write(ApprovedAction)` is called only
+  by `McpWriteExecutor`, which only `ActionService.execute` builds. The
+  developer check script calls read-only tools only, so it is no side door.
 - **The OpsPilot MCP server is read-only.** It has no write tools at all,
   and no authentication in P6 (as for the REST API; that comes in P8).
   Its HTTP port binds to `127.0.0.1` by default.

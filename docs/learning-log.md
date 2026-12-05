@@ -2139,3 +2139,34 @@ got a summary mode (`points: false`) with "unusual from" times instead.
 **Never fatal.** A monitoring system being down shouldn't stop an RCA. A
 failed call is recorded, the server's other calls are skipped (no point
 waiting for three timeouts), and the report is written from the logs.
+
+## OPS-72: MCP write tools only through approved actions (2026-12-05)
+
+**Reuse the rule we already trust.** Pending actions already had the
+"nothing is sent without approval" rule, enforced by a type: an executor
+only takes an `ApprovedAction`, and that object can only be made from an
+approved action. An MCP write tool became one more action type (`mcp_tool`)
+with its own executor, instead of a new approval system.
+
+**Check twice.** The settings are checked when the action is drafted (a
+clear error for the engineer) *and* when it runs, because someone could
+remove the tool from `write_tools` between approval and execution.
+
+**One transaction.** Read calls commit their record straight away. A write
+call's record is only flushed, so the action's status and its tool call are
+committed together by `ActionService.execute`.
+
+**"No other code path" includes the side doors.** Writing the test that
+reads the code (who calls `call_tool`, `call_write`, who builds the
+executor) turned up a developer script that could call *any* tool. It now
+calls read-only tools only, and a test proves it.
+
+**Visual checks found two old CSS bugs.** The action list shared a class
+name with a flex row of buttons, so cards sat side by side and the page
+scrolled sideways once there were several. And drafted text had a light box
+that was unreadable in dark mode. Neither showed up in unit tests.
+
+**An action needs a place to appear.** The Actions panel only existed inside
+an investigation, so an action drafted by hand on an incident without one
+was invisible. The panel now shows up either way.
+

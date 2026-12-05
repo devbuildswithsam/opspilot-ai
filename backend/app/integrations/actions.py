@@ -11,8 +11,9 @@ It is enforced by types, not just by an `if`:
   any action whose status isn't "approved".
 
 So code that wants to write somewhere has to go through the approval check.
-In M1 the only executor is the mock, which writes nothing and returns a fake
-reference. Real ITSM and Jira executors arrive with the integrations (P5).
+Executors: the mock (writes nothing, returns a fake reference) for ITSM and
+Jira actions, and `McpWriteExecutor` (app/services/mcp_tool_service.py) for
+external MCP write tools (OPS-72), which `ActionService.execute` picks.
 """
 
 from dataclasses import dataclass, field

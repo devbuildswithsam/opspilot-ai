@@ -287,6 +287,17 @@ const GROUP = {
   sample_evidence_ids: ['EV-LOG-3:52'],
 } as unknown as ErrorGroup
 
+function tool(name: string, access: 'read' | 'write', description = '') {
+  return {
+    name,
+    description,
+    read_only_hint: access === 'read',
+    access,
+    warning: null,
+    offered: true,
+  }
+}
+
 /**
  * A fake backend for incident 1. `investigations` is called for every GET of
  * the list (so a test can change the answer over time); actions follow the
@@ -309,6 +320,13 @@ function mockInvestigationBackend(options: {
     if (path === '/api/incidents/1/investigations') {
       if (init.method === 'POST') return jsonResponse(options.investigations()[0], 202)
       return jsonResponse(options.investigations())
+    }
+    if (path === '/api/incidents/1/actions' && init.method === 'POST') {
+      // An engineer drafts one by hand (OPS-72).
+      const body = JSON.parse(String(init.body)) as Pick<PendingAction, 'type' | 'payload'>
+      const created = makeAction({ id: 30 + actions.length, ...body, target_system: 'mcp' })
+      actions = [...actions, created]
+      return jsonResponse(created, 201)
     }
     if (path === '/api/incidents/1/actions') return jsonResponse(actions)
     if (path === '/api/investigations/1/draft-actions') {
@@ -819,6 +837,71 @@ describe('Investigations tab', () => {
       '/api/actions/21/execute',
     ])
     expect(sentBodies(fetchMock, 'PATCH')).toEqual([{ payload: { text: 'Pool raised to 50.' } }])
+  })
+
+  it('drafts an external tool action that is sent only after approval (OPS-72)', async () => {
+    const fetchMock = mockInvestigationBackend({
+      investigations: () => [], // no investigation needed to draft one by hand
+      onRequest: (path) =>
+        path === '/api/mcp/servers'
+          ? jsonResponse([
+              {
+                name: 'monitoring',
+                transport: 'http',
+                target: 'http://mcp-monitoring:8002/mcp',
+                reachable: true,
+                error: null,
+                tools: [
+                  tool('open_alerts', 'read'),
+                  tool('acknowledge_alert', 'write', 'Acknowledge an open alert.'),
+                ],
+              },
+            ])
+          : undefined,
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Draft an external tool action' }),
+    )
+    expect(screen.queryByRole('button', { name: /Draft a work note/ })).not.toBeInTheDocument()
+    const form = await screen.findByRole('form', { name: 'Draft an external tool action' })
+    const select = within(form).getByLabelText('Write tool')
+    // Only write tools are offered: read tools need no approval.
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Choose…', 'monitoring · acknowledge_alert'])
+    await userEvent.selectOptions(select, 'monitoring/acknowledge_alert')
+    expect(within(form).getByText('Acknowledge an open alert.')).toBeInTheDocument()
+    const args = within(form).getByLabelText('Arguments (JSON)')
+    await userEvent.clear(args)
+    await userEvent.type(args, 'not json')
+    await userEvent.click(within(form).getByRole('button', { name: 'Draft (needs approval)' }))
+    expect(await within(form).findByText('Give the arguments as a JSON object')).toBeInTheDocument()
+
+    await userEvent.clear(args)
+    await userEvent.type(args, '{{"alert_id": "ALR-2012"}')
+    await userEvent.type(within(form).getByLabelText('Why (optional)'), 'Rollback started')
+    await userEvent.click(within(form).getByRole('button', { name: 'Draft (needs approval)' }))
+
+    const action = await screen.findByRole('listitem', { name: 'External tool (write) #30' })
+    expect(within(action).getByText('monitoring · acknowledge_alert')).toBeInTheDocument()
+    expect(within(action).queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()
+    expect(sentBodies(fetchMock, 'POST')).toContainEqual({
+      type: 'mcp_tool',
+      payload: {
+        server: 'monitoring',
+        tool: 'acknowledge_alert',
+        arguments: { alert_id: 'ALR-2012' },
+        reason: 'Rollback started',
+      },
+    })
+
+    await userEvent.click(within(action).getByRole('button', { name: 'Approve' }))
+    await userEvent.click(await within(action).findByRole('button', { name: 'Send' }))
+    expect(await within(action).findByText('Executed')).toBeInTheDocument()
   })
 
   it('rejects a draft with a note', async () => {

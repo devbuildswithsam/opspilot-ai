@@ -230,13 +230,14 @@ export interface Investigation {
   root_causes: RootCause[]
 }
 
-export type ActionType = 'work_note' | 'jira_defect' | 'incident_update'
+export type ActionType = 'work_note' | 'jira_defect' | 'incident_update' | 'mcp_tool'
 export type ActionStatus = 'draft' | 'approved' | 'rejected' | 'executed' | 'failed'
 
 export const ACTION_TYPE_LABELS: Record<ActionType, string> = {
   work_note: 'Work note',
   jira_defect: 'Jira defect',
   incident_update: 'Incident update',
+  mcp_tool: 'External tool (write)',
 }
 
 export interface WorkNotePayload {
@@ -248,6 +249,14 @@ export interface JiraDefectPayload {
   description: string
   priority?: string | null
   labels?: string[]
+}
+
+/** OPS-72: a call to an external MCP write tool, run only once approved. */
+export interface McpToolPayload {
+  server: string
+  tool: string
+  arguments: Record<string, unknown>
+  reason?: string | null
 }
 
 export interface PendingAction {

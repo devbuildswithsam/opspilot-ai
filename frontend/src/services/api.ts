@@ -14,6 +14,7 @@ import type {
   IncidentUpdate,
 } from '../types/incident'
 import type {
+  ActionType,
   Investigation,
   PendingAction,
   PromptFeedbackSummary,
@@ -334,6 +335,15 @@ export function draftActions(investigationId: number): Promise<PendingAction[]> 
     `/api/investigations/${investigationId}/draft-actions`,
     {},
   )
+}
+
+/** An engineer drafts an action by hand (OPS-72: an external tool call). It still needs approval. */
+export function createAction(
+  incidentId: number,
+  type: ActionType,
+  payload: Record<string, unknown>,
+): Promise<PendingAction> {
+  return sendJson<PendingAction>('POST', `/api/incidents/${incidentId}/actions`, { type, payload })
 }
 
 export function editAction(
