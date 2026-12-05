@@ -1,5 +1,6 @@
 import { useSearchKnowledge } from '../../hooks/useKnowledge'
 import type { SearchHit } from '../../types/knowledge'
+import { formatScore } from '../../utils/score'
 import { QueryForm } from './QueryForm'
 import { plainSnippet, whereOf } from './passages'
 
@@ -41,7 +42,7 @@ export function KnowledgeSearch(props: { onOpen: (hit: SearchHit) => void }) {
                     {whereOf(hit) && ` · ${whereOf(hit)}`}
                   </button>{' '}
                   <span className="muted">
-                    {hit.evidence_id} · score {hit.score.toFixed(2)} · keywords{' '}
+                    {hit.evidence_id} · score {formatScore(hit.score)} · keywords{' '}
                     {Math.round(hit.keyword_coverage * 100)}%
                   </span>{' '}
                   {!hit.relevant && <span className="badge">weak match</span>}

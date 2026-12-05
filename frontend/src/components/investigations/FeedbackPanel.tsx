@@ -98,31 +98,35 @@ export function FeedbackSummary() {
   return (
     <details className="feedback-summary">
       <summary>Feedback by prompt version</summary>
-      <table>
-        <caption className="muted">How engineers rated the reports of each prompt version</caption>
-        <thead>
-          <tr>
-            <th scope="col">Prompt</th>
-            <th scope="col">Useful</th>
-            <th scope="col">Partly</th>
-            <th scope="col">Not useful</th>
-            <th scope="col">Total</th>
-            <th scope="col">Useful share</th>
-          </tr>
-        </thead>
-        <tbody>
-          {summary.data.map((row) => (
-            <tr key={row.prompt_version}>
-              <th scope="row">{row.prompt_version}</th>
-              <td>{row.useful}</td>
-              <td>{row.partly}</td>
-              <td>{row.not_useful}</td>
-              <td>{row.total}</td>
-              <td>{Math.round(row.useful_share * 100)}%</td>
+      <div className="scroll-x">
+        <table>
+          <caption className="muted">
+            How engineers rated the reports of each prompt version
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Prompt</th>
+              <th scope="col">Useful</th>
+              <th scope="col">Partly</th>
+              <th scope="col">Not useful</th>
+              <th scope="col">Total</th>
+              <th scope="col">Useful share</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {summary.data.map((row) => (
+              <tr key={row.prompt_version}>
+                <th scope="row">{row.prompt_version}</th>
+                <td>{row.useful}</td>
+                <td>{row.partly}</td>
+                <td>{row.not_useful}</td>
+                <td>{row.total}</td>
+                <td>{Math.round(row.useful_share * 100)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </details>
   )
 }

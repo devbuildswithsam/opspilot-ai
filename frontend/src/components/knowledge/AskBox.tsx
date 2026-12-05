@@ -1,5 +1,6 @@
 import { useAskKnowledge } from '../../hooks/useKnowledge'
 import type { AskResponse, SearchHit } from '../../types/knowledge'
+import { formatScore } from '../../utils/score'
 import { QueryForm } from './QueryForm'
 import { plainSnippet, splitAnswer, whereOf } from './passages'
 
@@ -116,7 +117,7 @@ function Answer({ answer, onOpen }: { answer: AskResponse; onOpen: (hit: SearchH
                   {whereOf(hit) && ` · ${whereOf(hit)}`}
                 </button>{' '}
                 <span className="muted">
-                  {hit.evidence_id} · score {hit.score.toFixed(2)}
+                  {hit.evidence_id} · score {formatScore(hit.score)}
                 </span>
               </li>
             ))}

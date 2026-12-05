@@ -1718,3 +1718,31 @@ redaction, with `drop_partial_placeholder()` cleaning up a cut placeholder.
 **Small rules, plain functions.** The rules live in
 `app/preprocessing/titles.py`: pure functions with no database, so each file
 type and every fallback has a fast unit test.
+
+## OPS-60: Phone-width pages and an honest score (2026-12-05)
+
+**Measure before you fix.** The Logs tab scrolled sideways by 126px even
+though both tables already sat in a `.table-wrap` box with `overflow-x: auto`.
+Listing every element that reached past the screen in a real browser showed
+the culprit: a visually hidden "Actions" label. It is `position: absolute`,
+and an absolute element is placed (and clipped) by its nearest *positioned*
+ancestor. The scroll box wasn't positioned, so the label escaped it and
+widened the page. One line, `position: relative` on the scroll box, fixed it.
+Guessing ("the table is too wide") would have led to the wrong fix.
+
+**Let the tabs wrap.** The tab bar now wraps onto a second line when it can't
+fit, and the tabs get a little less padding on narrow screens (so the four
+tabs fit on one line at 420px). Wrapping keeps every tab visible, unlike a
+hidden horizontal scroll, and the arrow-key navigation is unchanged because it
+works on the list of tabs, not on their position.
+
+**Show the number people expect.** The ranking score is similarity plus a 0.05
+bonus for a validated resolution, so it can reach 1.03, which looks like a
+bug. The page now shows the similarity (never above 1) and names the bonus
+separately: "similarity 0.98 · +0.05 validated resolution". The order still
+comes from the backend's score; only the text changed. The helpers live in
+`frontend/src/utils/score.ts` with their own unit tests.
+
+**jsdom can't see layout.** Component tests check the text; only a real
+browser (Edge via playwright-core, outside the repo) can say whether a page
+scrolls sideways. Both are needed.

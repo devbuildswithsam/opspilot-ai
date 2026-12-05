@@ -539,6 +539,11 @@ curl.exe -X POST http://127.0.0.1:8000/api/knowledge/ask -H "Content-Type: appli
   `SIMILAR_INCIDENTS_MIN_SCORE` (default 0.05) are left out. There is no keyword
   check here: two incidents with the same cause are often described in different
   words. With a real embedding model, raise the minimum score (start near 0.5).
+- **What the UI shows:** the list keeps the `score` order, but the text shows the
+  similarity (0–1) and names the bonus apart, e.g. "similarity 0.98 · +0.05
+  validated resolution", so no score above 1 is ever shown (OPS-60). An
+  investigation's stored retrieval keeps only `score`, so there it is clamped to
+  1.00 and marked "includes a bonus for a validated resolution".
 - **Kept up to date:** creating an incident, changing its title, description,
   system, category or window, a parsed log upload, confirming (or un-confirming) a
   root cause and saving the validated resolution each queue a small
