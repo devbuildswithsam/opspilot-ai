@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { IntegrationsPanel } from '../components/IntegrationsPanel'
 import { McpServersPanel } from '../components/McpServersPanel'
 import { fetchHealth, type HealthResponse } from '../services/api'
 
@@ -85,6 +86,8 @@ export function StatusPage() {
 
       {/* External MCP servers (OPS-70): only worth asking when the API answers. */}
       {state.kind === 'success' && <McpServersPanel />}
+      {/* Jira, Grafana and the CRM (P7, ADR 0016). */}
+      {state.kind === 'success' && <IntegrationsPanel />}
     </section>
   )
 }

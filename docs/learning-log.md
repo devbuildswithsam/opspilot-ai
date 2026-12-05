@@ -2215,3 +2215,29 @@ possible, and Jira writes go to one test project. CRM data passes an
 allowlist of fields before it is even stored (no names, emails or phones by
 default), then the redactor, like everything else.
 
+
+## OPS-75: The integration framework (2026-12-05)
+
+**An interface before any product.** `IntegrationAdapter` is a Python
+`Protocol`: a name, a mode, a list of operations, `check()` and `read()`.
+Any class with those members fits; it doesn't have to inherit from anything.
+The service that calls adapters never knows whether a mock or Jira answers.
+
+**A transport you can swap.** Adapters don't open sockets themselves. They get
+a *transport*, a function that takes a request and returns a response. The
+real one uses `urllib`; tests pass a fake one that records the request and
+returns canned JSON. That's dependency injection without a framework.
+
+**Two kinds of failure.** "Couldn't reach it" (`IntegrationUnavailable`) and
+"it answered no" (`IntegrationError` with the HTTP status) are different
+problems for an engineer, so they're different exceptions and different
+messages in the call log.
+
+**One log for every external call.** A new column, `transport`, separates
+MCP calls from REST reads, but both share the table, the redaction, the audit
+and the `EV-TOOL` evidence ID. Reusing the table means the investigation, the
+citation check and the UI work without changes.
+
+**Status without secrets.** System status says which settings are missing by
+*name* (`JIRA_API_TOKEN`), never what they contain. Tokens are `SecretStr`,
+which prints as `**********`.

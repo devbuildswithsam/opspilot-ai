@@ -29,6 +29,11 @@ MOCK_EMBEDDING_MODEL = "mock-hash"
 MOCK_EMBEDDING_VERSION = "1"
 
 
+# The built-in integrations (ADR 0016). Their names are reserved: an MCP
+# server can't use them, because both kinds of call share one call log.
+INTEGRATION_NAMES = ("jira", "grafana", "crm")
+
+
 class RedactionRuleSetting(BaseModel):
     """A custom redaction rule. Checked at startup, so a typo fails fast."""
 
@@ -353,11 +358,43 @@ class Settings(BaseSettings):
     investigation_external_tools: bool = True
     investigation_tools_share: float = Field(default=0.25, ge=0, le=0.6)
 
+    # --- Integrations: Jira, Grafana, CRM (P7, ADR 0016) ----------------------
+    # One mode per system: "off" (the default: nothing is called, as in
+    # v0.3.0), "mock" (fictional data, no account; Docker Compose uses it) or
+    # "real" (needs the system's URL and credentials below; if any is missing,
+    # System status says "not configured" and the system is treated as off).
+    jira_adapter: Literal["off", "mock", "real"] = "off"
+    grafana_adapter: Literal["off", "mock", "real"] = "off"
+    crm_adapter: Literal["off", "mock", "real"] = "off"
+    # Every request to a real system must answer within this time (seconds).
+    integration_timeout_seconds: float = Field(default=10, gt=0, le=120)
+    # Jira Cloud (OPS-76, OPS-77). Use a test project, never a real backlog.
+    jira_url: str | None = None  # e.g. https://your-site.atlassian.net
+    jira_email: str | None = None
+    jira_api_token: SecretStr | None = None
+    # Only these projects are ever searched (JSON list, e.g. ["OPSDEMO"]).
+    jira_projects: list[str] = Field(default_factory=list)
+    # Approved defects are created here; it must be one of JIRA_PROJECTS.
+    jira_defect_project: str | None = None
+    # Grafana (OPS-78 to OPS-80). A Viewer service account token is enough.
+    grafana_url: str | None = None  # e.g. http://grafana:3000
+    grafana_token: SecretStr | None = None
+    # CRM (OPS-81, OPS-82): HubSpot private app token (read scopes only).
+    hubspot_token: SecretStr | None = None
+
     @model_validator(mode="after")
     def _unique_mcp_server_names(self) -> Self:
         names = [server.name for server in self.mcp_servers]
         if len(names) != len(set(names)):
             raise ValueError("MCP_SERVERS: every server needs its own name.")
+        reserved = sorted(set(names) & set(INTEGRATION_NAMES))
+        if reserved:
+            raise ValueError(
+                f"MCP_SERVERS: {', '.join(reserved)} is the name of a built-in "
+                "integration (ADR 0016); choose another name."
+            )
+        if self.jira_defect_project and self.jira_defect_project not in self.jira_projects:
+            raise ValueError("JIRA_DEFECT_PROJECT must be one of JIRA_PROJECTS.")
         return self
 
     @model_validator(mode="after")
