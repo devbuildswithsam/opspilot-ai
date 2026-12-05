@@ -198,8 +198,8 @@ def _function_of(tree: ast.AST, target: ast.AST) -> str:
 
 
 def test_only_the_executor_sends_a_write_request():
-    """Every request that isn't a GET, in app/: only Jira's search (a read that
-    uses POST) and the Jira executor's create."""
+    """Every request that isn't a GET, in app/: Jira's search and Grafana's
+    data source query (reads that use POST) and the Jira executor's create."""
     writes = set()
     for path in APP.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -221,6 +221,8 @@ def test_only_the_executor_sends_a_write_request():
     assert writes == {
         ("integrations/adapters/jira/real.py", "JiraCloudAdapter._search", "POST", "/search/jql"),
         ("integrations/adapters/jira/write.py", "JiraDefectExecutor.execute", "POST", "/issue"),
+        # Grafana's data source queries are reads sent as POST (OPS-79).
+        ("integrations/adapters/grafana/real.py", "GrafanaAdapter._query", "POST", "?"),
     }
 
 

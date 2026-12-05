@@ -2315,3 +2315,30 @@ in *some* provisioning files (data sources), not in others (alert rules). The
 first try escaped the alert templates as `$$labels`, and Grafana refused them
 with "bad character '$'". The logs said exactly what was wrong; a test now
 guards it.
+
+## OPS-79: Reading Grafana through its dashboards (2026-12-06)
+
+**Let the dashboard be the configuration.** Every team's Grafana is
+different: Prometheus here, Postgres there, different metric names. Instead
+of a query language in OpsPilot's settings, the adapter reads the panels of
+a dashboard the team already trusts. It fills in the service and runs those
+queries for the incident's window. One setting, `GRAFANA_DASHBOARD_UID`,
+works with any data source.
+
+**Quoting depends on the language.** The same `$service` becomes
+`'payment-gateway'` in SQL (with any quote doubled, so a name can't break
+out of the string) and `payment-gateway` in PromQL. A test feeds it
+`x') OR ('1'='1` and checks it stays a harmless string.
+
+**Summaries, not points.** The model doesn't need 60 numbers per series. It
+needs "latency went from 310 ms to 11 s, peaking at 10:35". Each series
+becomes seven numbers, so three Grafana reads fit the evidence budget with
+room to spare.
+
+**Alerts are annotations too.** Grafana records each alert state change as
+an annotation with the alert's labels. Reading those gives the alert history
+in the incident's window, with no extra API.
+
+**One fictional world.** The mock adapter, the mock MCP server and the
+Grafana demo all draw on the same fictional data. Whichever answers, the
+story of the 28 November incident is the same.

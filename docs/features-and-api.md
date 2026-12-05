@@ -482,6 +482,41 @@ servers.
 |---|---|---|
 | POST | `/api/incidents/{id}/integrations/{name}` | Run the reads `name` plans for the incident (Jira: one related-issue search). Returns the recorded calls. 404 unknown incident or system, 409 off or not configured |
 
+### Grafana: metrics, annotations and alerts (OPS-79)
+
+- **Mock** (`GRAFANA_ADAPTER=mock`, Docker's default): it answers from the
+  same fictional monitoring world as the mock monitoring MCP server and the
+  Grafana demo (services, anomalies, deployments, alerts).
+- **Real** (`GRAFANA_ADAPTER=real`): Grafana's HTTP API with `GRAFANA_URL`
+  and a *Viewer* service-account token, `GRAFANA_TOKEN` (a Bearer header).
+  For the local demo, Docker Compose sets the URL and the dashboard;
+  `docker compose --profile grafana run --rm grafana-seed --token` prints a
+  token.
+- **Operations**, each for one service and a window around a moment
+  (`service`, `around`):
+  - `query_metrics` (`minutes_before` 60, max 1440; `minutes_after` 30, max
+    360). Reads the panels of `GRAFANA_DASHBOARD_UID` and puts the service
+    into the dashboard variable `GRAFANA_SERVICE_VARIABLE` (`$service`,
+    `${service}`, `[[service]]`). It is quoted for SQL data sources
+    (`'payment-gateway'`, with quotes doubled) and left as is for others,
+    e.g. Prometheus. The panel queries run through `POST /api/ds/query` (a
+    read). Each series comes back as a summary: points, first, last, min,
+    max, mean and `max_at`. At most 8 panels and 5 series.
+  - `annotations` (`hours_before` 24, max 72; `hours_after` 2, max 24): the
+    window's annotations whose tags or text name the service, such as
+    deployments. At most 10.
+  - `alerts` (same window): alert state changes (Grafana keeps them as alert
+    annotations) whose labels name the service. At most 15.
+- **Service names:** `GRAFANA_SERVICE_ALIASES` (JSON, e.g.
+  `{"Retail POS application": "pos-app"}`); otherwise the affected system as
+  a slug (`Payment gateway` → `payment-gateway`).
+- **In investigations:** the three reads of the affected system around the
+  incident's start, cited as `EV-TOOL-<id>` ("grafana · query_metrics"). Without
+  a dashboard, metrics are skipped. All three fit the tool evidence budget.
+- **On the incident page:** a *Monitoring (Grafana)* panel (shown when Grafana
+  is on and reachable). **Check Grafana** runs the same reads and shows a
+  metrics table, the annotations and the alert changes, as plain text.
+
 ### Jira: an approved defect creates the issue (OPS-77)
 
 - With `JIRA_ADAPTER=real` and the Jira settings complete, **Send** on an

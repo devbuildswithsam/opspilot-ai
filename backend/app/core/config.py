@@ -387,6 +387,14 @@ class Settings(BaseSettings):
     # Grafana (OPS-78 to OPS-80). A Viewer service account token is enough.
     grafana_url: str | None = None  # e.g. http://grafana:3000
     grafana_token: SecretStr | None = None
+    # OPS-79: the dashboard whose panels give the metrics, the dashboard variable
+    # that holds the service, and names that differ in Grafana ({"Retail POS
+    # application": "pos-app"}; otherwise the affected system as a slug).
+    grafana_dashboard_uid: str | None = Field(default=None, max_length=100)
+    grafana_service_variable: str = Field(
+        default="service", pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,49}$"
+    )
+    grafana_service_aliases: dict[str, str] = Field(default_factory=dict)
     # CRM (OPS-81, OPS-82): HubSpot private app token (read scopes only).
     hubspot_token: SecretStr | None = None
 
