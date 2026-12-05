@@ -1635,3 +1635,33 @@ passed while the page was broken: jsdom has no layout. A headless browser
 script measured `scrollWidth` and each element's box against its card, and
 screenshots at 1366px and 420px confirmed the fix.
 
+## OPS-57: Redact first, then shorten (2026-12-05)
+
+**The order of two harmless steps can make a leak.** Shortening a text and
+redacting it are both safe on their own. Shortening first is not: cut
+`li.gupta9@example.com` to `li.gupta9@exam` and the e-mail pattern (which
+needs a domain ending) no longer recognises it, so the half goes out as it
+is. The same happens to tokens (`tok_fake_9f8e`: too short for the token
+rule), JWTs (one part instead of three) and card numbers written in groups
+(`4111 1111 1111`: too few digits). The timeline cut its titles to 200
+characters before the evidence summary redacted them.
+
+**Look for the same mistake everywhere, not just where it was found.** The
+incident profile and the knowledge search text had the same order (clip,
+then redact). Error templates were cut at 1000 characters in the middle of a
+word; now they are cut between words. Places that redact first (the
+summary's samples, similar incidents' resolutions) were already safe.
+
+**Cutting after redaction has its own edge.** The cut can land inside a
+placeholder: `<EMAIL_1>` becomes `<EMAIL_`. Not a leak, but it looks like
+data, so `drop_partial_placeholder()` removes it before the "…".
+
+**Raw where engineers look, redacted where machines read.** The timeline
+endpoint still shows the original text, like the log viewer: engineers may
+see it. Only what goes to the LLM or the embedder must be redacted, so the
+summary asks the timeline for whole titles and redacts and shortens them
+itself.
+
+**Write the "before" test too.** Each test first shows the old order leaking
+(the half is still there after redaction), then the new code not leaking.
+That proves the test can fail, so a green run means something.

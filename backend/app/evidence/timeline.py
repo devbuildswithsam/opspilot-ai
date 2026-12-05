@@ -13,10 +13,19 @@ Built from facts we already have (no AI involved):
 
 Events are sorted by time. Each one lists the IDs that prove it, so nothing
 in the timeline has to be taken on trust.
+
+Titles are built from log text, which may hold secrets and personal data.
+The timeline API shows them as they are, like the log viewer (engineers may
+see the originals), shortened to MAX_TITLE_LENGTH. The evidence summary asks
+for the full titles (`title_limit=None`) because it must **redact first, then
+shorten** (OPS-57): a secret cut in half before redaction may no longer match
+its pattern, and its visible half would reach the pack and the LLM.
 """
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+
+from app.preprocessing.redaction import drop_partial_placeholder
 
 # Which log messages announce a change: app/preprocessing/changes.py (OPS-55).
 MAX_CHANGE_MARKERS = 20
@@ -116,9 +125,15 @@ def incident_anchor(incident: IncidentTimes) -> datetime | None:
     return incident.started_at or incident.detected_at
 
 
-def _short(text: str) -> str:
+def short_title(text: str, limit: int | None = MAX_TITLE_LENGTH) -> str:
+    """Whitespace squeezed; cut to `limit` characters with "…" (None: never cut).
+
+    Never ends in half a placeholder ("<EMAIL_"), in case the text was
+    redacted before."""
     text = " ".join(text.split())
-    return text if len(text) <= MAX_TITLE_LENGTH else text[: MAX_TITLE_LENGTH - 1] + "…"
+    if limit is None or len(text) <= limit:
+        return text
+    return drop_partial_placeholder(text[: limit - 1]).rstrip() + "…"
 
 
 def _where(group: GroupFacts) -> str:
@@ -131,9 +146,17 @@ def build_timeline(
     groups: list[GroupFacts],
     changes: list[ChangeMarker],
     markers: list[ManualMarker] | None = None,
+    title_limit: int | None = MAX_TITLE_LENGTH,
 ) -> list[TimelineEvent]:
-    """All events, sorted by time (then by KIND_ORDER)."""
+    """All events, sorted by time (then by KIND_ORDER).
+
+    Titles are shortened to `title_limit`. Pass None to keep them whole, when
+    the caller redacts them and shortens them itself (the evidence summary)."""
     events: list[TimelineEvent] = []
+
+    def _short(text: str) -> str:
+        return short_title(text, title_limit)
+
     for kind, time, title in (
         ("incident_started", incident.started_at, "Incident started"),
         ("incident_detected", incident.detected_at, "Incident detected"),

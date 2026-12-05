@@ -154,6 +154,13 @@ response also lists every `evidence_ids` used in the text. The timeline and the 
 are built on request, never stored. The lookup endpoint returns the original `raw` line
 for engineers; it is not meant for the LLM.
 
+Every text in the summary is **redacted first, then shortened** (OPS-57): a secret cut in
+half before redaction may no longer match its pattern, and its visible half would reach
+the LLM. A shortened text never ends in half a placeholder (`<EMAIL_`). The timeline
+endpoint is the engineers' view: like the log viewer, it shows titles unredacted, cut to
+200 characters. The summary takes the whole titles from the timeline and redacts them
+itself. The same order applies to incident profiles and the knowledge search text.
+
 ## Timeline markers
 
 Many root causes are changes that never appear in the logs: a deployment from CI, a

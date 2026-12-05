@@ -26,7 +26,7 @@ from app.evidence.timeline import (
     change_distance,
     incident_anchor,
 )
-from app.preprocessing.redaction import Redactor
+from app.preprocessing.redaction import Redactor, drop_partial_placeholder
 
 MAX_DESCRIPTION = 600
 MAX_SAMPLE_MESSAGE = 300
@@ -92,8 +92,11 @@ def _iso(value: datetime | None) -> str | None:
 
 
 def _cut(text: str, limit: int) -> str:
+    """Shorten already-redacted text, never leaving half a placeholder ("<EMAIL_")."""
     text = " ".join(text.split())
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    if len(text) <= limit:
+        return text
+    return drop_partial_placeholder(text[: limit - 1]).rstrip() + "…"
 
 
 class _Builder:
@@ -133,6 +136,9 @@ class _Builder:
         return text, data
 
     def event(self, event: TimelineEvent) -> tuple[str, dict[str, Any]]:
+        # The timeline must hand over whole titles (build_timeline(...,
+        # title_limit=None)): a title shortened before this redaction could
+        # end in half a secret that no pattern recognises (OPS-57).
         title = self.clean(event.title, 220)
         ids = f" [{', '.join(event.evidence_ids)}]" if event.evidence_ids else ""
         line = f"- {_time(event.time)}  {title}{ids}\n"

@@ -51,4 +51,10 @@ def message_template(message: str) -> str:
     for pattern, replacement in _STEPS:
         template = pattern.sub(replacement, template)
     template = _WORD_WITH_DIGIT.sub(_mask_word, template)
-    return _SPACES.sub(" ", template).strip()[:MAX_TEMPLATE_LENGTH]
+    template = _SPACES.sub(" ", template).strip()
+    if len(template) <= MAX_TEMPLATE_LENGTH:
+        return template
+    # Cut between words, not inside one (OPS-57): a value cut in half (an
+    # unmasked token, say) could no longer be recognised by redaction later.
+    head = template[: MAX_TEMPLATE_LENGTH + 1]
+    return head.rsplit(" ", 1)[0] if " " in head else head[:MAX_TEMPLATE_LENGTH]

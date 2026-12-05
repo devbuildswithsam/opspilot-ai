@@ -252,7 +252,7 @@ failed, so they can be retried. Tests run jobs inline (`JOB_EXECUTION=inline`).
 
 | Rule | How |
 |---|---|
-| Never send unredacted text to an LLM or embedding provider | `app/preprocessing/redaction.py` runs on the evidence summary, document pages (before they are stored), incident profiles and knowledge questions. Redaction can't be switched off. The raw log line stays in the database for engineers only |
+| Never send unredacted text to an LLM or embedding provider | `app/preprocessing/redaction.py` runs on the evidence summary, document pages (before they are stored), incident profiles and knowledge questions. Redaction can't be switched off, and always runs before text is shortened (OPS-57). The raw log line stays in the database for engineers only |
 | Logs and documents are untrusted data, not instructions | Evidence goes inside `<evidence>`, references inside `<knowledge>` / `<reference>`, knowledge passages inside `<source>` blocks; tags inside the data that could close a block are removed; the prompts tell the model to treat them as data |
 | Claims must be backed by evidence | The citation check accepts only IDs that were in the pack the model was shown; unsupported claims are flagged, and the report stores `citation_score` |
 | The AI only suggests | Root causes from a report are always `suspected`; the service refuses any other status from the AI; status changes need an engineer (and a note for confirm/reject) |
