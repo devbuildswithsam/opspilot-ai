@@ -2400,3 +2400,26 @@ differ, so the setting allows only the small common subset: letters, digits,
 `- _ [ ] { } , |`. A pattern that would behave differently is refused at
 start-up.
 
+
+## OPS-82: A real CRM, still without the person (2026-12-06)
+
+**Ask for less.** HubSpot's API returns only the properties you ask for, so
+the adapter's first protection is its request: deal stage, amount, closed-lost
+reason, industry, region. It never asks for a name, email or phone. The
+answer then goes through the same allowlist and redaction as the mock's, so
+a property HubSpot sends anyway (a test's fake does) still never comes out.
+
+**Count people, don't read them.** Contacts in HubSpot are people. Knowing
+that a customer has two contacts can matter for impact. Knowing who they are
+doesn't, so the adapter reads only the association count.
+
+**Two tokens, two jobs.** OpsPilot's token has read scopes only, so even a
+bug can't change the CRM. Filling the account with fictional records needs
+write scopes, so the seed takes a separate token that lives in the owner's
+shell for one command. The seed is a dry run unless `--apply` is given.
+
+**Exact means exact.** HubSpot's search can return near matches (a
+reference that starts the same). The adapter keeps only results whose
+property equals the reference exactly; a test feeds it a near match and
+expects "not found".
+

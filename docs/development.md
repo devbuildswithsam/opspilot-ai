@@ -188,3 +188,53 @@ docker compose --profile grafana up -d     # starts grafana and runs grafana-see
     and start uvicorn with `--host 0.0.0.0` so the container can reach it.
 - Stop it with `docker compose --profile grafana stop grafana`. Its settings
   live in the `grafana-data` volume, and the demo database in `pgdata`.
+
+## HubSpot free CRM (optional, OPS-82)
+
+OpsPilot can read customer and order context from your own free HubSpot
+account instead of the mock CRM. You do every step in your account; OpsPilot
+never creates anything there by itself.
+
+1. **An app for OpsPilot (read only).** In HubSpot, create a *private app*
+   (Development → Legacy apps, or Settings → Integrations → Private apps).
+   Give it these scopes only: `crm.objects.companies.read`,
+   `crm.objects.deals.read`, `crm.objects.contacts.read`. Copy its access
+   token.
+2. **`.env`:**
+
+   ```dotenv
+   CRM_ADAPTER=real
+   HUBSPOT_TOKEN=<the read-only token>
+   ```
+
+   Restart (`docker compose up -d`). *System status → Integrations* should
+   show `crm` as *real · ok*: "Connected to HubSpot".
+3. **Fictional records (optional).** For something to look up, run the seed
+   with a **second** private app that also has
+   `crm.objects.companies.write` and `crm.objects.deals.write`. Put its token
+   in your shell only, not in `.env`:
+
+   ```powershell
+   cd backend
+   $env:HUBSPOT_SEED_TOKEN = "<the seeding token>"
+   uv run python -m mock_servers.hubspot_seed.seed           # dry run: shows the plan
+   uv run python -m mock_servers.hubspot_seed.seed --apply   # creates the records
+   Remove-Item Env:HUBSPOT_SEED_TOKEN
+   ```
+
+   It creates the companies `CUST-1001` to `CUST-1006` (no people, no contact
+   details), the deals `ORD-5530001` to `ORD-5530008` plus three test orders,
+   and links each deal to its company. Running it again creates no
+   duplicates. You can delete the seeding app afterwards.
+4. **Check it:** create an incident whose description mentions
+   `ORD-5530001`, then click **Look up orders and customers** on its page.
+   The order shows as *closedlost* with "payment gateway timeout after 30 s",
+   with its customer `CUST-1004`. Run an investigation: it cites the lookups as
+   `EV-TOOL-…`.
+
+Your own records work too. An order is a deal whose `dealname` equals the
+reference, and a customer is a company whose `name` does. Set
+`HUBSPOT_ORDER_PROPERTY` / `HUBSPOT_CUSTOMER_PROPERTY` to use other
+properties, and `CRM_ORDER_PATTERN` / `CRM_CUSTOMER_PATTERN` to match your
+reference format.
+

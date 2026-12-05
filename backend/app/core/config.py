@@ -440,8 +440,15 @@ class Settings(BaseSettings):
     crm_customer_pattern: str = Field(default="CUST-[0-9]{3,10}", max_length=80)
     # At most this many lookups per incident.
     crm_max_references: int = Field(default=3, ge=1, le=10)
-    # HubSpot private app token (read scopes only).
+    # HubSpot free CRM (OPS-82): a private app token with read scopes only
+    # (crm.objects.companies.read, crm.objects.deals.read,
+    # crm.objects.contacts.read). Orders are deals whose HUBSPOT_ORDER_PROPERTY
+    # equals the reference; customers are companies whose
+    # HUBSPOT_CUSTOMER_PROPERTY does.
     hubspot_token: SecretStr | None = None
+    hubspot_url: str = "https://api.hubapi.com"
+    hubspot_order_property: str = Field(default="dealname", pattern=r"^[a-z][a-z0-9_]{0,99}$")
+    hubspot_customer_property: str = Field(default="name", pattern=r"^[a-z][a-z0-9_]{0,99}$")
 
     @model_validator(mode="after")
     def _unique_mcp_server_names(self) -> Self:

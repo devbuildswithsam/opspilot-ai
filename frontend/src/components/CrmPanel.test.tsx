@@ -63,6 +63,7 @@ const CALLS: McpToolCall[] = [
   call(62, 'lookup_customer', {
     customer: { id: 'CUST-1004', segment: 'business', tier: 'platinum' },
     order_count: 1,
+    contact_count: 2,
     recent_orders: [{ id: 'ORD-5530004', status: 'payment_failed', channel: 'pos' }],
   }),
   call(63, 'lookup_order', null, {
@@ -102,7 +103,7 @@ describe('CRM context on the incident page', () => {
     const payments = within(panel).getByRole('list', { name: 'Payments of ORD-5530001' })
     expect(payments).toHaveTextContent('card · 1200 INR · failed · payment gateway timeout')
     expect(within(panel).getByRole('heading', { name: 'Customer CUST-1004' })).toBeVisible()
-    expect(panel).toHaveTextContent('business · platinum · 1 order(s)')
+    expect(panel).toHaveTextContent('business · platinum · 1 order(s) · 2 contact(s)')
     expect(panel).toHaveTextContent('Recorded as EV-TOOL-62')
     expect(within(panel).getByRole('alert')).toHaveTextContent('lookup_order failed: No order')
   })
