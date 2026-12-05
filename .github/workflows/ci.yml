@@ -146,6 +146,13 @@ jobs:
           echo
           grep -q '"total":15' incidents.json
 
+      - name: The OpsPilot MCP server answers an MCP client (OPS-68)
+        run: |
+          # From another container, by service name, as an AI client would.
+          docker compose exec -T backend python -m app.scripts.mcp_check --url http://mcp:8001/mcp             --call search_incidents '{"limit": 50}' | tee mcp.txt
+          grep -q '"total": 15' mcp.txt
+          grep -q 'read   get_incident' mcp.txt
+
       - name: The worker runs background jobs
         run: |
           docker compose exec -T backend python -m app.scripts.demo_job --seconds 0 | tee demo.txt

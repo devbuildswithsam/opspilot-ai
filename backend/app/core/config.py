@@ -273,6 +273,17 @@ class Settings(BaseSettings):
     investigation_ask_engineer: bool = True
     investigation_question_timeout_minutes: int = Field(default=60, ge=1, le=10_080)
 
+    # --- OpsPilot's own MCP server (OPS-68, ADR 0015) ------------------------
+    # Read-only tools for other AI clients: `python -m app.mcp.server` (stdio)
+    # or `--http`. No authentication yet (P8): keep the host on 127.0.0.1.
+    mcp_server_host: str = "127.0.0.1"
+    mcp_server_port: int = Field(default=8001, ge=1, le=65_535)
+    # Extra Host headers the HTTP server accepts, comma-separated (DNS-rebinding
+    # protection). Docker Compose adds the service name, e.g. "mcp:*".
+    mcp_server_allowed_hosts: str = ""
+    # The audit log's actor for calls made through the MCP server.
+    mcp_server_actor: str = Field(default="mcp-client", min_length=1, max_length=100)
+
     @model_validator(mode="after")
     def _check_embedding_settings(self) -> Self:
         if self.embedding_provider == "openai_compatible" and not (

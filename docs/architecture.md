@@ -11,7 +11,7 @@ The diagrams are [Mermaid](https://mermaid.js.org/) and render on GitHub.
 
 ## 1. Components
 
-Four containers, started by `docker compose up --build`:
+Five containers, started by `docker compose up --build`:
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,7 @@ flowchart LR
         fe["frontend<br/>nginx + React build<br/>:8080"]
         api["backend<br/>FastAPI (uvicorn)<br/>:8000"]
         worker["worker<br/>python -m app.jobs.worker"]
+        mcp["mcp<br/>OpsPilot MCP server (read-only)<br/>:8001"]
         db[("db<br/>PostgreSQL 16 + pgvector<br/>:5432")]
         uploads[["uploads volume<br/>log files, documents"]]
     end
@@ -28,7 +29,10 @@ flowchart LR
     llm["LLM provider<br/>mock (default) · Gemini / Groq · Ollama"]
     emb["Embedding provider<br/>mock (default) · Ollama · hosted"]
 
+    aiclient([AI client<br/>Claude Code / Desktop])
     user -->|"pages, /api/*"| fe
+    aiclient -->|"MCP tools/call"| mcp
+    mcp --> db
     fe -->|"/api/* proxied"| api
     api --> db
     worker --> db
@@ -45,6 +49,7 @@ flowchart LR
 | **frontend** | The React single-page app (incidents, logs, timeline, investigations, knowledge, status). In Docker, nginx serves the built files and forwards `/api` to the backend, so the browser talks to one origin ([ADR 0003](decisions/0003-nginx-serves-frontend-in-docker.md)) | `frontend/src/` |
 | **backend** | The FastAPI app: HTTP endpoints, validation, business rules. Its container applies the database migrations (Alembic) before it starts | `backend/app/main.py` |
 | **worker** | Runs slow work as **jobs**: log parsing, AI investigations, document ingestion, incident embedding and re-embedding. Same image and settings as the backend, different command ([ADR 0009](decisions/0009-postgres-backed-background-jobs.md)). Its Docker healthcheck checks a heartbeat file the worker touches each loop (`python -m app.jobs.healthcheck`) | `backend/app/jobs/` |
+| **mcp** | OpsPilot's own **MCP server** (OPS-68, [ADR 0015](decisions/0015-mcp-client-and-server.md)): read-only tools for AI clients (`search_incidents`, `get_incident`, `search_knowledge`, `evidence`) over streamable HTTP at `/mcp`. Same image as the backend; it calls `McpReadService`, which only reads, redacts every result and never calls a model. Every call is audited (`mcp.tool_called`). Over stdio: `python -m app.mcp.server` | `backend/app/mcp/`, `backend/app/services/mcp_read_service.py` |
 | **db** | PostgreSQL 16 with the pgvector extension: all data, the job queue, the audit log and the vectors | `backend/app/models/`, `backend/alembic/` |
 | **LLM provider** | Writes RCA reports and knowledge answers. `mock` by default (offline, no key); any OpenAI-compatible API (Gemini, Groq, a local Ollama) through one adapter ([ADR 0008](decisions/0008-investigation-pipeline-and-rca-schema.md)) | `backend/app/ai/providers/` |
 | **Embedding provider** | Turns redacted text into vectors. `mock` by default (a hashing embedder, keyword-level); Ollama or a hosted OpenAI-compatible API for real semantic search ([ADR 0011](decisions/0011-rag-chunking-embeddings-and-pgvector.md)) | `backend/app/ai/embeddings/` |
@@ -52,7 +57,7 @@ flowchart LR
 There is no Redis, no message broker and no separate vector database: the job
 queue is a Postgres table (`SELECT … FOR UPDATE SKIP LOCKED`) and the vectors
 live next to the data in pgvector. That keeps the app to one database and
-four containers, all self-hostable.
+five containers, all self-hostable.
 
 ## 2. Backend layers
 

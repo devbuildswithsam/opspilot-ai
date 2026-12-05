@@ -24,6 +24,7 @@ written to an external system without an **approved** action.
 
 **Contents:** [Features](#features) · [How it works](#how-it-works) ·
 [Quick start](#quick-start) · [Use a real LLM](#use-a-real-llm-optional) ·
+[MCP](#use-opspilot-from-an-ai-client-mcp) ·
 [Configuration](#configuration) · [Sample data and scripts](#sample-data-and-scripts) ·
 [Evaluation](#evaluation) · [Limitations](#limitations) · [Roadmap](#roadmap) ·
 [Documentation](#documentation)
@@ -80,6 +81,9 @@ To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md)
   used in investigations.
 - **Evaluation:** 16 synthetic scenarios with a planted root cause and an
   answer key, and a runner that scores investigations and retrieval.
+- **MCP server (read-only):** AI clients such as Claude Code can search
+  OpsPilot's incidents, reports and knowledge base through MCP; results are
+  redacted and every call is audited (see [MCP](#use-opspilot-from-an-ai-client-mcp)).
 - **Provider-flexible and offline by default:** a built-in mock LLM and mock
   embedder; any OpenAI-compatible API (Gemini, Groq) or a local Ollama when you
   want real answers.
@@ -222,6 +226,35 @@ docker compose exec backend python -m app.scripts.try_llm   # one call, recorded
 `EMBEDDING_DIMENSION=768` and, in Docker,
 `EMBEDDING_BASE_URL=http://host.docker.internal:11434/v1`, then a rebuild of
 the index (`docker compose exec backend python -m app.scripts.reembed --start`).
+
+## Use OpsPilot from an AI client (MCP)
+
+OpsPilot runs its own **MCP server** (Model Context Protocol), so AI clients
+such as Claude Code, Claude Desktop or the MCP Inspector can read its
+incidents. It is **read-only**:
+
+- `search_incidents`
+- `get_incident`: details, error groups, timeline, the latest AI report,
+  root causes and their review status, and the validated resolution
+- `search_knowledge`
+- `evidence`: the text behind an `EV-…` ID
+
+Results are **redacted** (`<EMAIL_1>` …), and every call is in the audit
+log (`mcp.tool_called`, actor `mcp-client`).
+
+With Docker Compose it runs at `http://localhost:8001/mcp`:
+
+```bash
+claude mcp add --transport http opspilot http://localhost:8001/mcp   # Claude Code
+docker compose exec backend python -m app.scripts.mcp_check   --url http://mcp:8001/mcp --call search_incidents '{"limit": 3}'   # quick check
+```
+
+Without Docker, a client can start it over stdio:
+`uv --directory <repo>/backend run python -m app.mcp.server`. With the
+Inspector: `npx @modelcontextprotocol/inspector`, transport *Streamable HTTP*,
+URL `http://localhost:8001/mcp`. There's no authentication yet (P8), so the
+port is only published on 127.0.0.1. See
+[ADR 0015](docs/decisions/0015-mcp-client-and-server.md).
 
 ## Configuration
 

@@ -629,3 +629,27 @@ Open <http://localhost:8080/knowledge> in Docker, <http://localhost:5173/knowled
 The incident page's Overview also shows **Similar incidents** (OPS-41): link,
 score, a *Validated resolution* badge, the confirmed root cause and the
 resolution summary.
+
+## OpsPilot's MCP server (AI clients, read-only)
+
+OPS-68, [ADR 0015](decisions/0015-mcp-client-and-server.md). AI clients such as Claude Code read OpsPilot through the Model Context Protocol.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `search_incidents` | `query`, `status` (list), `priority` (list), `limit` (≤ 50) | `total` and short incident records with their `ref` |
+| `get_incident` | `ref` (`INC-10025`, or the numeric id) | details, top 10 error groups (with sample `EV-LOG` IDs), the timeline, the latest report (summary, findings, suspected causes, missing evidence, checks), root causes with their review status, the validated resolution |
+| `search_knowledge` | `query`, `limit` (≤ 10) | relevant passages with `EV-DOC` IDs, or `insufficient_evidence` |
+| `evidence` | `evidence_id` | the log line, error group, marker or document passage behind it |
+
+- **Read-only:**
+  - every tool is annotated read-only, and there are no write tools;
+  - `McpReadService` only reads. It doesn't even use `InvestigationService.get`, because that answers expired questions (OPS-64), which is a write.
+- **Redacted:** each answer goes through the redactor as a whole, so `<EMAIL_1>` means the same person throughout one answer.
+- **No model calls:** the knowledge search only embeds the query; asking for an answer isn't offered.
+- **Audited:** `mcp.tool_called` (entity `mcp_tool`, actor `MCP_SERVER_ACTOR`, default `mcp-client`) with the arguments. Failed calls (an unknown incident, a bad filter) return the error message to the client and aren't audited.
+- **Run it:**
+  - Docker: the `mcp` service, `http://localhost:8001/mcp`;
+  - locally over stdio: `uv run python -m app.mcp.server`;
+  - over HTTP: `uv run python -m app.mcp.server --http`.
+- **Check it:** `python -m app.scripts.mcp_check [--url URL] [--call TOOL '{json}']` lists the tools and calls one.
+- **Security:** no authentication yet (P8). The port is published on 127.0.0.1 only, and the server checks the `Host` header against localhost plus `MCP_SERVER_ALLOWED_HOSTS` (DNS-rebinding protection).
