@@ -27,6 +27,7 @@ class ActionType(StrEnum):
     WORK_NOTE = "work_note"  # a note on the incident in the ITSM tool
     JIRA_DEFECT = "jira_defect"  # a defect for the development team
     INCIDENT_UPDATE = "incident_update"  # status/priority change in the ITSM tool
+    MCP_TOOL = "mcp_tool"  # an external MCP *write* tool, e.g. acknowledge an alert (OPS-72)
 
 
 class ActionStatus(StrEnum):
@@ -61,7 +62,7 @@ class PendingAction(Base):
         ForeignKey("investigations.id", ondelete="SET NULL"), index=True
     )
     type: Mapped[ActionType] = mapped_column(_enum(ActionType, "type"))
-    target_system: Mapped[str] = mapped_column(String(50))  # "itsm", "jira"
+    target_system: Mapped[str] = mapped_column(String(50))  # "itsm", "jira", "mcp"
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
     status: Mapped[ActionStatus] = mapped_column(_enum(ActionStatus, "status"))
     created_by: Mapped[str] = mapped_column(String(100))

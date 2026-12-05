@@ -328,7 +328,8 @@ Engineers move causes through these statuses:
 ## Pending actions (nothing is sent without approval)
 
 OpsPilot never writes to another system by itself. A work note for the ITSM
-tool, a Jira defect or an incident update is first a **pending action**:
+tool, a Jira defect, an incident update or a call to an external MCP **write
+tool** (OPS-72) is first a **pending action**:
 
 ```
 draft ──► approved ──► executed
@@ -339,7 +340,7 @@ draft ──► approved ──► executed
 | Endpoint | What it does |
 |---|---|
 | `POST /api/investigations/{id}/draft-actions` | The AI drafts a **work note** and a **Jira defect** from the report (201). 409 if there's no report |
-| `POST /api/incidents/{id}/actions` | An engineer drafts one by hand: `{"type": "work_note" \| "jira_defect" \| "incident_update", "payload": {...}}` |
+| `POST /api/incidents/{id}/actions` | An engineer drafts one by hand: `{"type": "work_note" \| "jira_defect" \| "incident_update" \| "mcp_tool", "payload": {...}}` |
 | `GET /api/incidents/{id}/actions` · `GET /api/actions/{id}` | List / read |
 | `PATCH /api/actions/{id}` | Edit a **draft**'s payload (checked against its type) |
 | `POST /api/actions/{id}/approve` | draft → approved |
@@ -352,6 +353,37 @@ draft ──► approved ──► executed
   - A test checks that no other code calls an executor.
 - **The executor in M1 is a mock.** It sends nothing and returns a reference like `MOCK-WN-12`. Real ITSM and Jira executors come with the integrations.
 - **Audit:** every step is in the audit log (`pending_action.drafted`, `.edited`, `.approved`, `.rejected`, `.executed`, `.failed`).
+
+### External MCP write tools (OPS-72)
+
+A write tool on an external MCP server (for example `acknowledge_alert` on the
+mock monitoring server) runs **only** as an approved pending action of type
+`mcp_tool`:
+
+```json
+{"type": "mcp_tool", "payload": {"server": "monitoring", "tool": "acknowledge_alert",
+  "arguments": {"alert_id": "ALR-2012", "note": "Rolling back 3.8.0"}, "reason": "optional"}}
+```
+
+- **Drafting checks the settings:** the server must be in `MCP_SERVERS` and
+  the tool in its `write_tools` (422 otherwise; a read tool is refused too,
+  because it needs no approval: call it directly).
+- **Executing checks them again** (settings can change after approval). The
+  executor (`McpWriteExecutor`, name `mcp`) takes the `ApprovedAction` and
+  calls `McpToolService.call_write`. A refusal, an unreachable server or a
+  tool error marks the action **failed** with the reason.
+- **Recorded like every MCP call:** a row in `mcp_tool_calls` with
+  `access: "write"` and the `action_id`, redacted arguments, the answer
+  (redacted, shortened), and an audit event. The action's
+  `result.external_ref` is the call's `EV-TOOL-<id>`.
+- **No other path:** `POST /api/mcp/calls` still refuses write tools (403),
+  the developer check script (`app.scripts.mcp_check`) calls read-only tools
+  only, and a test reads the code to check that only the executor calls
+  `call_write`, and only `ActionService.execute` builds the executor.
+- **In the browser:** the **Actions** panel (Investigations tab, also when the
+  incident has no investigation yet) has **Draft an external tool action**:
+  pick one of the configured write tools, give its arguments as JSON and a
+  reason, then Approve and Send. The tool's answer can be opened once sent.
 
 **In the browser** (incident → **Investigations** tab):
 
@@ -665,7 +697,8 @@ under its own permission rules ([ADR 0015](decisions/0015-mcp-client-and-server.
   monitoring server (`mcp-monitoring`, OPS-69). Empty by default.
 - **Permissions:** a tool that isn't listed is **not allowed**, whatever the
   server offers. Read tools may be called. Write tools are refused unless
-  they run for an approved pending action (OPS-72). A tool listed as read
+  they run for an approved pending action (OPS-72, see "External MCP write
+  tools" under Pending actions). A tool listed as read
   whose server annotates it `readOnlyHint: false` is treated as a write tool
   (the stricter label wins); the server's hint can take access away, never
   grant it.

@@ -7,11 +7,15 @@
 Lists the tools (read-only ones marked), then optionally calls one and
 prints its JSON result. Exits with 1 if the server can't be reached or the
 call fails.
+
+It calls **read-only tools only** (the server's `readOnlyHint`). A write tool
+runs only for an approved pending action, in the app (OPS-72), never from here.
 """
 
 import argparse
 import json
 import sys
+from typing import Any  # a URL, or a server object in tests
 
 import anyio
 from mcp import Client
@@ -19,15 +23,25 @@ from mcp import Client
 from app.core.config import get_settings
 
 
-async def check(url: str, tool: str | None, arguments: dict) -> int:
+async def check(url: Any, tool: str | None, arguments: dict) -> int:
     async with Client(url) as client:
         info = client.server_info
         print(f"Connected to {info.name if info else '?'} {info.version if info else ''}".strip())
+        read_only_tools = set()
         for item in (await client.list_tools()).tools:
-            read_only = item.annotations and item.annotations.read_only_hint
+            read_only = bool(item.annotations and item.annotations.read_only_hint)
+            if read_only:
+                read_only_tools.add(item.name)
             print(f"  {'read ' if read_only else 'WRITE'}  {item.name}")
         if tool is None:
             return 0
+        if tool not in read_only_tools:
+            print(
+                f"Not calling {tool}: only read-only tools are called from here. "
+                "Write tools run through an approved action in OpsPilot.",
+                file=sys.stderr,
+            )
+            return 1
         result = await client.call_tool(tool, arguments)
         if result.is_error:
             print(f"{tool} failed: {result.content[0].text}", file=sys.stderr)

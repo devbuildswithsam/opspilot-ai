@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import NotFoundError, RequestRejected, RuleViolation
 from app.integrations.actions import ApprovedAction, NotApproved, get_executor
 from app.models.investigation import NO_ANALYSIS_MODEL
@@ -21,6 +22,7 @@ from app.repositories.pending_action_repository import PendingActionRepository
 from app.schemas.pending_action import PAYLOADS
 from app.services import action_drafts
 from app.services.audit_service import AuditService
+from app.services.mcp_tool_service import McpWriteExecutor
 from app.services.root_cause_service import AI_ACTOR
 
 ENTITY = "pending_action"
@@ -28,6 +30,7 @@ TARGETS = {
     ActionType.WORK_NOTE: "itsm",
     ActionType.JIRA_DEFECT: "jira",
     ActionType.INCIDENT_UPDATE: "itsm",
+    ActionType.MCP_TOOL: "mcp",
 }
 
 
@@ -43,7 +46,25 @@ def check_payload(action_type: ActionType, payload: dict[str, Any]) -> dict[str,
         first = error.errors()[0]
         where = ".".join(str(part) for part in first["loc"]) or "payload"
         raise RuleViolation(f"payload.{where}", first["msg"], payload) from error
-    return model.model_dump(mode="json")
+    checked = model.model_dump(mode="json")
+    if action_type == ActionType.MCP_TOOL:
+        _check_write_tool(checked)
+    return checked
+
+
+def _check_write_tool(payload: dict[str, Any]) -> None:
+    """An MCP tool action must name a configured server and one of its write tools."""
+    servers = {server.name: server for server in get_settings().mcp_servers}
+    server = servers.get(payload["server"])
+    if server is None:
+        raise RuleViolation("payload.server", "Not a server in MCP_SERVERS.", payload)
+    if payload["tool"] not in server.write_tools:
+        message = (
+            "A read tool: call it directly, it needs no approval."
+            if payload["tool"] in server.read_tools
+            else f"Not in {server.name}'s write_tools (MCP_SERVERS)."
+        )
+        raise RuleViolation("payload.tool", message, payload)
 
 
 class ActionService:
@@ -182,7 +203,11 @@ class ActionService:
         except NotApproved as error:
             raise RequestRejected(409, str(error)) from error
 
-        executor = get_executor(action.target_system)
+        executor = (
+            McpWriteExecutor(self.session, self.audit.actor)
+            if action.type == ActionType.MCP_TOOL
+            else get_executor(action.target_system)
+        )
         action.executor = executor.name
         action.executed_by = self.audit.actor
         action.executed_at = _now()

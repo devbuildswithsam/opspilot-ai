@@ -16,6 +16,12 @@ import {
   type PendingAction,
 } from '../../types/investigation'
 import { formatTime } from '../../utils/format'
+import {
+  McpToolDraftForm,
+  McpToolEditForm,
+  McpToolPayloadView,
+  McpToolResult,
+} from './McpToolAction'
 
 const STATUS_LABELS: Record<ActionStatus, string> = {
   draft: 'Draft',
@@ -26,13 +32,14 @@ const STATUS_LABELS: Record<ActionStatus, string> = {
 }
 
 /**
- * Drafted writes to other systems (a work note, a Jira defect). Nothing is
- * sent until an engineer approves it; then "Send" runs it through the
- * executor (in M1 a mock that sends nothing).
+ * Drafted writes to other systems (a work note, a Jira defect, an external
+ * MCP write tool). Nothing is sent until an engineer approves it; then "Send"
+ * runs it through its executor.
  */
 export function ActionsPanel(props: { incidentId: number; investigationId: number | null }) {
   const actions = useActions(props.incidentId)
   const draft = useDraftActions(props.incidentId)
+  const [draftingTool, setDraftingTool] = useState(false)
 
   return (
     <section aria-labelledby="actions-heading" className="actions-panel">
@@ -40,8 +47,8 @@ export function ActionsPanel(props: { incidentId: number; investigationId: numbe
       <p className="muted">
         Drafts for other systems. Nothing is sent until an engineer approves it.
       </p>
-      {props.investigationId !== null && (
-        <p>
+      <p className="form-actions">
+        {props.investigationId !== null && (
           <button
             type="button"
             className="button--secondary"
@@ -50,7 +57,15 @@ export function ActionsPanel(props: { incidentId: number; investigationId: numbe
           >
             {draft.isPending ? 'Drafting…' : 'Draft a work note and a defect'}
           </button>
-        </p>
+        )}
+        {!draftingTool && (
+          <button type="button" className="button--secondary" onClick={() => setDraftingTool(true)}>
+            Draft an external tool action
+          </button>
+        )}
+      </p>
+      {draftingTool && (
+        <McpToolDraftForm incidentId={props.incidentId} onDone={() => setDraftingTool(false)} />
       )}
       {draft.isError && (
         <p role="alert" className="form-error">
@@ -65,7 +80,7 @@ export function ActionsPanel(props: { incidentId: number; investigationId: numbe
       )}
       {actions.isSuccess && actions.data.length === 0 && <p className="muted">No actions yet.</p>}
       {actions.isSuccess && actions.data.length > 0 && (
-        <ul className="actions">
+        <ul className="action-list">
           {actions.data.map((action) => (
             <ActionItem key={action.id} action={action} />
           ))}
@@ -117,6 +132,9 @@ function ActionItem({ action }: { action: PendingAction }) {
           Sent: <code>{String(action.result.external_ref ?? '')}</code>{' '}
           <span className="muted">{String(action.result.message ?? '')}</span>
         </p>
+      )}
+      {action.status === 'executed' && action.type === 'mcp_tool' && (
+        <McpToolResult action={action} />
       )}
       {action.status === 'failed' && (
         <p role="alert" className="form-error">
@@ -202,6 +220,7 @@ function PayloadView({ action }: { action: PendingAction }) {
   if (action.type === 'work_note') {
     return <pre className="action__text">{String(payload.text ?? '')}</pre>
   }
+  if (action.type === 'mcp_tool') return <McpToolPayloadView action={action} />
   if (action.type === 'jira_defect') {
     return (
       <>
@@ -219,6 +238,7 @@ function PayloadView({ action }: { action: PendingAction }) {
 function ActionEditForm(props: { action: PendingAction; onDone: () => void }) {
   if (props.action.type === 'work_note') return <WorkNoteForm {...props} />
   if (props.action.type === 'jira_defect') return <DefectForm {...props} />
+  if (props.action.type === 'mcp_tool') return <McpToolEditForm {...props} />
   return <PayloadView action={props.action} />
 }
 

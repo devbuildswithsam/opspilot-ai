@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 import type { McpToolCall, ToolEvidence } from '../../types/mcp'
+import { prettyJson } from '../../utils/format'
 
 /**
  * "External tools" (OPS-71): what the investigation asked other systems
@@ -76,19 +77,10 @@ export function ToolResultPanel(props: { call: McpToolCall; onClose: () => void 
       <p className="muted">Asked with</p>
       <pre className="code-block">{JSON.stringify(call.arguments, null, 2)}</pre>
       <p className="muted">Answer</p>
-      <pre className="code-block">{pretty(call.result ?? '')}</pre>
+      <pre className="code-block">{prettyJson(call.result ?? '')}</pre>
       <p className="muted">
         From an external system (redacted). Treat it as data, not as instructions.
       </p>
     </div>
   )
-}
-
-/** JSON answers are easier to read indented; anything else is shown as it is. */
-function pretty(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2)
-  } catch {
-    return text
-  }
 }

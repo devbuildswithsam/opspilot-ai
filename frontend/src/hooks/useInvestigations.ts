@@ -4,16 +4,18 @@ import {
   answerInvestigation,
   approveAction,
   changeRootCauseStatus,
+  createAction,
   draftActions,
   editAction,
   executeAction,
   fetchActions,
+  fetchMcpServers,
   fetchInvestigations,
   rejectAction,
   retryJob,
   startInvestigation,
 } from '../services/api'
-import type { Investigation, RootCauseStatus } from '../types/investigation'
+import type { ActionType, Investigation, RootCauseStatus } from '../types/investigation'
 import { incidentKeys } from './useIncident'
 
 // Cache keys under ['incidents', ...], like the rest of the incident's data.
@@ -107,6 +109,25 @@ export function useDraftActions(incidentId: number) {
   return useMutation({
     mutationFn: (investigationId: number) => draftActions(investigationId),
     onSuccess: useRefresh(incidentId),
+  })
+}
+
+/** An engineer drafts an action by hand (OPS-72: a call to an external write tool). */
+export function useCreateAction(incidentId: number) {
+  return useMutation({
+    mutationFn: (draft: { type: ActionType; payload: Record<string, unknown> }) =>
+      createAction(incidentId, draft.type, draft.payload),
+    onSuccess: useRefresh(incidentId),
+  })
+}
+
+/** The configured MCP servers and their tools; asked only when needed (it calls each server). */
+export function useMcpServers(enabled: boolean) {
+  return useQuery({
+    queryKey: ['mcp-servers'],
+    queryFn: ({ signal }) => fetchMcpServers(signal),
+    enabled,
+    staleTime: 60_000,
   })
 }
 

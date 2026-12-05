@@ -272,7 +272,8 @@ uv run python -m mock_servers.monitoring.server --http   # without Docker (port 
 **OpsPilot as an MCP client.** OpsPilot itself calls tools on the servers in
 `MCP_SERVERS` (Docker Compose configures the mock monitoring server). Only
 tools listed there can be called: read tools freely, write tools only for an
-approved action. **System status** shows each server, its tools and what
+approved action (draft one in the incident's **Actions** panel: *Draft an
+external tool action*, then Approve and Send). **System status** shows each server, its tools and what
 OpsPilot allows. **Investigations** call the servers' `investigation_calls`
 (in Docker: the deployments, alerts and metrics of the affected system around
 the incident's start); the redacted answers become evidence the report cites

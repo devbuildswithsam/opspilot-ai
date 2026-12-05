@@ -41,10 +41,23 @@ class IncidentUpdatePayload(BaseModel):
         return self
 
 
+class McpToolPayload(BaseModel):
+    """A call to an external MCP write tool (OPS-72). The server must be in
+    MCP_SERVERS and the tool in its write_tools (checked by ActionService)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    server: str = Field(min_length=1, max_length=50)
+    tool: str = Field(min_length=1, max_length=100)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    reason: str | None = Field(default=None, max_length=2000)
+
+
 PAYLOADS: dict[ActionType, type[BaseModel]] = {
     ActionType.WORK_NOTE: WorkNotePayload,
     ActionType.JIRA_DEFECT: JiraDefectPayload,
     ActionType.INCIDENT_UPDATE: IncidentUpdatePayload,
+    ActionType.MCP_TOOL: McpToolPayload,
 }
 
 
