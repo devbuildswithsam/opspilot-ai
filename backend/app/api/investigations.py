@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.incidents import IncidentId
 from app.db.session import get_db
-from app.schemas.investigation import InvestigationRead
+from app.schemas.investigation import AnswerCreate, InvestigationRead
 from app.services.investigation_service import InvestigationService
 
 router = APIRouter(tags=["investigations"])
@@ -46,3 +46,22 @@ def list_investigations(incident_id: IncidentId, service: Service) -> list[Inves
 def get_investigation(investigation_id: InvestigationId, service: Service) -> InvestigationRead:
     """An investigation's progress and, once it has succeeded, its RCA report."""
     return InvestigationRead.from_model(service.get(investigation_id))
+
+
+@router.post(
+    "/investigations/{investigation_id}/answer",
+    responses={
+        **NOT_FOUND,
+        409: {"description": "The investigation isn't waiting for an answer"},
+        422: {"description": "Not one of the question's options"},
+    },
+)
+def answer_investigation(
+    investigation_id: InvestigationId, body: AnswerCreate, service: Service
+) -> InvestigationRead:
+    """Answer the question a waiting investigation asks (OPS-64).
+
+    The investigation continues from the step that asked. Poll
+    GET /api/investigations/{id} as after starting it. The answer is audited.
+    """
+    return InvestigationRead.from_model(service.answer(investigation_id, body.option))

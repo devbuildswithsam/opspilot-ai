@@ -1918,3 +1918,48 @@ repair call in the second pass, so the cost stays capped at one extra call.
 shown, so on the 16 scenarios it never triggers a second pass. The tests
 script weak answers to prove each path; a real-model run will show how often
 it helps.
+
+## OPS-64: An investigation that stops to ask, and survives a restart (2026-12-05)
+
+**Pausing is just another status.** The spec named "pause for a human and
+resume" as the main reason to consider LangGraph. With our own job runner
+(ADR 0014) it came down to:
+
+- a step raises `Pause(question, options, default, timeout)`;
+- the runner marks the step and the job **waiting** and saves the question;
+- an answer puts the job back in the **queue**, and the step runs again from
+  its start, now with `context.answer` set.
+
+Because a waiting job isn't queued, no worker touches it. Because it lives in
+Postgres, a restart changes nothing. That's the "durable checkpoint" a graph
+library would give us, and we already had it: every step's results were
+already saved in `jobs.result`.
+
+**Steps must be safe to run twice.** The asking step runs twice: once to ask,
+once to act on the answer. So it must not do anything the first time that it
+would regret doing again. Ours only reads the evidence check, then raises.
+
+**Never wait forever.** Every question has a deadline and a default
+("continue without"). The worker gives the default answer when the deadline
+passes, and so does reading an investigation, so even a setup without a worker
+can't get stuck. The timeout is audited under its own actor,
+`opspilot (timeout)` (on the job's audit trail; the investigation's steps
+say "Nobody answered in time").
+
+**An audit event must say which incident it belongs to.** My first
+`investigation.answered` event held only the answer, and the incident's
+History didn't show it: the History finds an investigation's events through
+the `incident_id` saved in the event itself. The browser check caught it;
+the event now carries `incident_id` and has a readable label.
+
+**Ask only when it helps.** No question with enough evidence (nothing to ask)
+or with no evidence at all (nothing to continue with). Only for *thin*
+evidence: exactly the case where an engineer can fix it in a minute by
+uploading the missing service's logs.
+
+**A testing trap: importing a test module.** My new test imported a constant
+from another test file. Pytest had already loaded that file under another
+name, so importing it again ran its module code twice and re-registered a
+test job type with a different list. The other file's tests then failed, but
+only in the full suite. Lesson: share helpers through normal modules, not by
+importing test files that have side effects.

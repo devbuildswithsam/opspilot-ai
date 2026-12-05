@@ -6,6 +6,7 @@ Jobs run inline (conftest). The LLM is the offline mock, or a scripted one.
 import pytest
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.jobs.registry import JobStepDef, JobType, register
 from app.models.job import StepStatus
 from app.models.llm_call import LlmCall
@@ -22,13 +23,28 @@ from tests.test_log_upload import (
 
 pytestmark = pytest.mark.usefixtures("require_database")
 
-SKIPPED_WITHOUT_EVIDENCE = ["search_knowledge", "similar_incidents", "preprocess", "analyse",
-                            "validate", "refine_retrieve", "refine_analyse"]  # fmt: skip
+SKIPPED_WITHOUT_EVIDENCE = [
+    "ask_engineer",
+    "search_knowledge",
+    "similar_incidents",
+    "preprocess",
+    "analyse",
+    "validate",
+    "refine_retrieve",
+    "refine_analyse",
+]
 PROXY_LOG = b"".join(
     b"2026-12-03 08:1%d:16,031 ERROR [exec-5] c.a.edge.UpstreamProxy - upstream order-api "
     b"prematurely closed connection while reading response header, returned 502\n" % n
     for n in range(6)
 )
+
+
+@pytest.fixture
+def no_questions(monkeypatch):
+    """Thin evidence makes the investigation ask first (OPS-64, tested in
+    test_pause_and_resume.py); these tests are about what it does next."""
+    monkeypatch.setattr(get_settings(), "investigation_ask_engineer", False)
 
 
 def statuses(body: dict) -> dict[str, str]:
@@ -50,7 +66,7 @@ def test_no_evidence_skips_the_ai_and_says_what_to_upload(api, db_session, scrip
 
     assert body["status"] == "succeeded", body["error"]
     steps = statuses(body)
-    assert [steps[name] for name in SKIPPED_WITHOUT_EVIDENCE] == ["skipped"] * 7
+    assert [steps[name] for name in SKIPPED_WITHOUT_EVIDENCE] == ["skipped"] * 8
     assert message(body, "refine_analyse").startswith("Skipped: there are no parsed logs")
     assert steps["collect"] == steps["check_evidence"] == steps["report"] == "succeeded"
     assert message(body, "analyse").startswith("Skipped: there are no parsed logs")
@@ -74,6 +90,7 @@ def test_no_evidence_skips_the_ai_and_says_what_to_upload(api, db_session, scrip
     assert "Retail POS application" in check["gaps"][0]["how_to_get"]  # the affected system
 
 
+@pytest.mark.usefixtures("no_questions")
 def test_markers_alone_are_analysed(api, scripted):  # noqa: F811
     provider = scripted()
     incident_id = create_incident(api)
@@ -92,6 +109,7 @@ def test_markers_alone_are_analysed(api, scripted):  # noqa: F811
 # --- gaps, analysis still runs ----------------------------------------------------------
 
 
+@pytest.mark.usefixtures("no_questions")
 def test_a_file_still_parsing_is_left_out_and_named(api, db_session):  # noqa: F811
     incident_id = create_incident(api)
     assert upload(api, incident_id, "payments.log", LOG).status_code == 201
@@ -118,6 +136,7 @@ def test_a_file_still_parsing_is_left_out_and_named(api, db_session):  # noqa: F
     assert "1 still parsing" in message(body, "check_evidence")
 
 
+@pytest.mark.usefixtures("no_questions")
 def test_an_upstream_without_logs_is_reported(api):  # noqa: F811
     incident_id = create_incident(api, "Order history returns 502")
     assert upload(api, incident_id, "edge-proxy.log", PROXY_LOG).status_code == 201

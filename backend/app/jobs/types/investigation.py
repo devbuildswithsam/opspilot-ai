@@ -1,9 +1,11 @@
 """Job type "investigation": the AI root cause analysis (OPS-28, ADR 0008).
 
-Payload: {"investigation_id": 5}. Ten steps:
+Payload: {"investigation_id": 5}. Eleven steps:
 
     collect            the incident and what we know about it
     check_evidence     what there is to work with, and the gaps (OPS-62)
+    ask_engineer       gaps found: stop and ask the engineer to upload more or
+                       continue without (OPS-64); runs again once answered
     search_knowledge   knowledge base passages for the incident (OPS-42)
     similar_incidents  similar past incidents and their resolutions (OPS-42)
     preprocess  the evidence pack: the redacted log evidence summary (P2) plus
@@ -31,6 +33,8 @@ a `should_run` check are skipped, with the reason shown in "How it ran":
   (rca_v1, ADR 0013), when INVESTIGATION_RETRIEVAL_SHARE is 0, and (the
   knowledge search) when the knowledge base has no ready documents.
 
+- ask_engineer: skipped unless the evidence is thin (some gaps), or with
+  INVESTIGATION_ASK_ENGINEER=false.
 - the second pass (refine_retrieve, refine_analyse): skipped when the
   first report is well supported or INVESTIGATION_SECOND_PASS is false.
   There is never a third attempt (app/ai/second_pass.py).
@@ -71,6 +75,7 @@ from app.models.investigation import (
 from app.models.log_file import LogFileStatus
 from app.preprocessing.evidence_check import (
     NONE,
+    THIN,
     EvidenceCheck,
     LogFileFact,
     check_evidence,
@@ -188,6 +193,66 @@ def _nothing_to_analyse(context: JobContext) -> bool:
 def skip_without_evidence(context: JobContext) -> str | None:
     """should_run for the steps that need something to analyse."""
     return NOTHING_TO_ANALYSE if _nothing_to_analyse(context) else None
+
+
+# --- asking the engineer (OPS-64) -------------------------------------------------------
+
+UPLOADED = "uploaded"
+CONTINUE = "continue"
+QUESTIONS_OFF = "Skipped: questions are off (INVESTIGATION_ASK_ENGINEER=false)."
+NO_GAPS = "Skipped: the evidence check found no gaps to ask about."
+MAX_GAPS_IN_QUESTION = 3
+
+
+def skip_unless_gaps(context: JobContext) -> str | None:
+    """should_run for ask_engineer: only thin evidence (some gaps) is worth a question.
+
+    With nothing at all to analyse there is nothing to continue with, and the
+    report already says what to upload; with enough evidence, nothing to ask."""
+    if not get_settings().investigation_ask_engineer:
+        return QUESTIONS_OFF
+    check = _evidence(context)
+    if check is None or check.level != THIN or not check.gaps:
+        if check is not None and check.level == NONE:
+            return NOTHING_TO_ANALYSE
+        return NO_GAPS
+    return None
+
+
+def _question(check: EvidenceCheck) -> str:
+    gaps = [gap.description for gap in check.gaps[:MAX_GAPS_IN_QUESTION]]
+    more = len(check.gaps) - len(gaps)
+    listed = " ".join(gaps) + (f" (and {more} more)" if more else "")
+    return (
+        f"The evidence has gaps: {listed} Upload what's missing on the Logs tab and "
+        'choose "I\'ve uploaded more", or continue without it.'
+    )
+
+
+def ask_engineer(context: JobContext) -> str:
+    """Stop and ask whether to wait for more evidence (OPS-64). Runs again once answered."""
+    from app.jobs.registry import Option, Pause
+
+    check = _evidence(context)
+    assert check is not None  # should_run made sure
+    answer = context.answer
+    if answer is None:
+        raise Pause(
+            _question(check),
+            [
+                Option(UPLOADED, "I've uploaded more: check the evidence again"),
+                Option(CONTINUE, "Continue without it"),
+            ],
+            default=CONTINUE,
+            timeout_minutes=get_settings().investigation_question_timeout_minutes,
+        )
+    given = context.state["answers"][context.step.name]
+    who = "Nobody answered in time" if given.get("timed_out") else f"{given['by']} answered"
+    if answer == UPLOADED:
+        summary = check_evidence_step(context)  # the uploads are in the database now
+        return f"{who}: more evidence was uploaded. Checked again. {summary}"
+    gaps = "; ".join(gap.description for gap in check.gaps)
+    return f"{who}: continue without it. Analysing with these gaps: {gaps}"
 
 
 def _uses_knowledge(context: JobContext) -> bool:
@@ -665,6 +730,7 @@ register(
         (
             JobStepDef("collect", collect),
             JobStepDef("check_evidence", check_evidence_step),
+            JobStepDef("ask_engineer", ask_engineer, skip_unless_gaps),
             JobStepDef("search_knowledge", search_knowledge, skip_knowledge_search),
             JobStepDef("similar_incidents", similar_incidents, skip_similar_incidents),
             JobStepDef("preprocess", preprocess, skip_without_evidence),

@@ -108,6 +108,7 @@ def test_investigation_saves_a_schema_valid_report(api, db_session):  # noqa: F8
     assert [s["name"] for s in body["steps"]] == [
         "collect",
         "check_evidence",
+        "ask_engineer",
         "search_knowledge",
         "similar_incidents",
         "preprocess",
@@ -120,6 +121,7 @@ def test_investigation_saves_a_schema_valid_report(api, db_session):  # noqa: F8
     # No knowledge documents in the test database: that search is skipped (OPS-62).
     # The mock's report is well supported: no second pass (OPS-63).
     statuses = {s["name"]: s["status"] for s in body["steps"]}
+    assert statuses.pop("ask_engineer") == "skipped"  # enough evidence: nothing to ask (OPS-64)
     assert statuses.pop("search_knowledge") == "skipped"
     assert statuses.pop("refine_retrieve") == statuses.pop("refine_analyse") == "skipped"
     assert set(statuses.values()) == {"succeeded"}

@@ -36,6 +36,11 @@ class JobRepository:
         )
         return self.session.scalars(query).first()
 
+    def waiting(self) -> list[Job]:
+        """Jobs waiting for a person's answer (OPS-64), oldest first."""
+        query = select(Job).where(Job.status == JobStatus.WAITING).order_by(Job.id)
+        return list(self.session.scalars(query))
+
     def running_with_heartbeat_before(self, cutoff: datetime) -> list[Job]:
         """Running jobs that haven't shown progress since `cutoff` (or ever)."""
         query = select(Job).where(

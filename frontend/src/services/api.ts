@@ -293,6 +293,16 @@ export function startInvestigation(incidentId: number): Promise<Investigation> {
   return sendJson<Investigation>('POST', `/api/incidents/${incidentId}/investigations`, {})
 }
 
+/** Answer a waiting investigation's question; it continues from there (OPS-64). */
+export function answerInvestigation(
+  investigationId: number,
+  option: string,
+): Promise<Investigation> {
+  return sendJson<Investigation>('POST', `/api/investigations/${investigationId}/answer`, {
+    option,
+  })
+}
+
 /** Queue a failed job again; it continues at the step that failed. */
 export function retryJob(jobId: number): Promise<unknown> {
   return sendJson<unknown>('POST', `/api/jobs/${jobId}/retry`, {})

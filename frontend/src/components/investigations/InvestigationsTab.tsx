@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import {
   isRunning,
+  isWaiting,
   useInvestigations,
   useRetryInvestigation,
   useStartInvestigation,
@@ -11,11 +12,13 @@ import { formatTime } from '../../utils/format'
 import { JobSteps } from '../JobSteps'
 import { ActionsPanel } from './ActionsPanel'
 import { FeedbackSummary } from './FeedbackPanel'
+import { QuestionPanel } from './QuestionPanel'
 import { ReportView } from './ReportView'
 
 const STEP_LABELS: Record<string, string> = {
   collect: 'Collect the incident data',
   check_evidence: 'Check what evidence there is',
+  ask_engineer: 'Ask you about gaps in the evidence',
   search_knowledge: 'Search the knowledge base',
   similar_incidents: 'Find similar past incidents',
   preprocess: 'Build the redacted evidence summary',
@@ -39,18 +42,23 @@ export function InvestigationsTab({ incidentId }: { incidentId: number }) {
   const list = investigations.data ?? []
   const selected = list.find((i) => i.id === selectedId) ?? list[0]
   const running = list.some(isRunning)
+  const waiting = list.some(isWaiting)
 
   return (
     <div className="investigations">
       <div className="investigations__bar">
         <button
           type="button"
-          disabled={running || start.isPending}
+          disabled={running || waiting || start.isPending}
           onClick={() =>
             start.mutate(undefined, { onSuccess: (created) => setSelectedId(created.id) })
           }
         >
-          {running ? 'Investigation running…' : 'Investigate'}
+          {running
+            ? 'Investigation running…'
+            : waiting
+              ? 'Waiting for your answer…'
+              : 'Investigate'}
         </button>
         <span className="muted">
           The AI reads the redacted evidence, related SOPs and similar past incidents, and suggests
@@ -112,6 +120,10 @@ function InvestigationView({ investigation }: { investigation: Investigation }) 
           started {formatTime(investigation.created_at)} by {investigation.created_by}
         </span>
       </h2>
+
+      {investigation.question && investigation.status === 'waiting' && (
+        <QuestionPanel investigation={investigation} question={investigation.question} />
+      )}
 
       {!report && <Steps steps={investigation.steps} />}
 

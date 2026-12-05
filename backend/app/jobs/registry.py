@@ -12,6 +12,17 @@ calls it just before the step: it returns None to run the step, or the reason
 to skip it ("Skipped: no parsed logs to analyse"). A skipped step is shown as
 "skipped" with that reason, which is how a job adapts to its input without
 changing its list of steps.
+
+A step can **ask a person** (OPS-64): `raise Pause(question, options,
+default)`. The job then waits (status "waiting", nothing runs) until
+someone answers or the timeout picks the default. Then the step runs again
+from its start, and `context.answer` holds the chosen option's id. So a
+step that asks looks like:
+
+    answer = context.answer
+    if answer is None:
+        raise Pause("Continue without the gateway logs?", [...], default="continue")
+    ...use the answer...
 """
 
 import importlib
@@ -27,6 +38,27 @@ from app.models.job import Job, JobStep
 MAX_MESSAGE = 500
 
 
+@dataclass(frozen=True)
+class Option:
+    id: str  # what the answer sends back ("continue")
+    label: str  # what the person reads ("Continue without them")
+
+
+class Pause(Exception):  # noqa: N818  (a signal to the runner, not an error)
+    """Raised by a step to stop the job until a person answers (OPS-64)."""
+
+    def __init__(
+        self, question: str, options: list[Option], default: str, timeout_minutes: int
+    ) -> None:
+        if default not in {option.id for option in options}:
+            raise ValueError(f"The default answer {default!r} is not one of the options.")
+        super().__init__(question)
+        self.question = question
+        self.options = options
+        self.default = default  # chosen automatically when nobody answers in time
+        self.timeout_minutes = timeout_minutes
+
+
 @dataclass
 class JobContext:
     session: Session
@@ -40,6 +72,12 @@ class JobContext:
     @property
     def payload(self) -> dict[str, Any]:
         return self.job.payload
+
+    @property
+    def answer(self) -> str | None:
+        """The option a person (or the timeout) chose for this step, if any (OPS-64)."""
+        given = self.state.get("answers", {}).get(self.step.name)
+        return given["option"] if given else None
 
     def progress(self, message: str) -> None:
         """Show progress for the current step ("Parsing line 40,000"). Commits."""

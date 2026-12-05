@@ -1,9 +1,10 @@
 // Types for AI investigations (P3). They mirror backend/app/schemas/investigation.py,
 // root_cause.py, pending_action.py and backend/app/ai/rca_schema.py / citations.py.
 
-export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+/** `waiting`: a step asked the engineer something; nothing runs until the answer (OPS-64). */
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'waiting'
 /** `skipped`: not needed this time, the message says why (OPS-62). */
-export type StepStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped'
+export type StepStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'waiting'
 
 export interface JobStep {
   position: number
@@ -186,6 +187,17 @@ export interface Attempt {
   citation_check: CitationCheck | null
 }
 
+/** What a waiting investigation asks the engineer (OPS-64). */
+export interface Question {
+  step: string
+  question: string
+  options: { id: string; label: string }[]
+  /** Chosen automatically at the deadline. */
+  default: string
+  asked_at: string
+  deadline: string
+}
+
 export interface Investigation {
   id: number
   incident_id: number
@@ -203,6 +215,8 @@ export interface Investigation {
   evidence_check: EvidenceCheck | null
   /** OPS-63: both attempts when a weak first report got a second pass, else null. */
   attempts: Attempt[] | null
+  /** OPS-64: the open question while the status is `waiting`, else null. */
+  question: Question | null
   job_id: number | null
   status: JobStatus | null
   error: string | null

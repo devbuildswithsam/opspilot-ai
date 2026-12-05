@@ -3,6 +3,10 @@
 `enqueue` stores a job with one "pending" row per step and returns at once.
 The worker process runs it later. With JOB_EXECUTION=inline (tests, quick
 experiments) it runs straight away instead, inside the caller's request.
+
+`answer` resumes a job that is waiting for a person (OPS-64); and
+`expire_questions` gives the default answer to questions nobody answered in
+time, so a waiting job never hangs forever.
 """
 
 from datetime import UTC, datetime
@@ -19,6 +23,7 @@ from app.repositories.job_repository import JobRepository
 from app.services.audit_service import AuditService
 
 ENTITY = "job"
+TIMEOUT_ACTOR = "opspilot (timeout)"
 
 
 class JobService:
@@ -97,6 +102,61 @@ class JobService:
         )
         self.session.commit()
         return self._run_inline_if_configured(job)
+
+    def answer(self, job_id: int, option: str, *, timed_out: bool = False) -> Job:
+        """Answer a waiting job's question and queue it again (OPS-64).
+
+        The answer goes into the job's state under the step's name, so the
+        step sees it (`context.answer`) when it runs again. Audited.
+        """
+        job = self.get(job_id)
+        if job.status != JobStatus.WAITING or not job.question:
+            raise RequestRejected(
+                409, f"This job isn't waiting for an answer (it is {job.status})."
+            )
+        question = job.question
+        allowed = [choice["id"] for choice in question["options"]]
+        if option not in allowed:
+            raise RequestRejected(
+                422, f"Unknown answer {option!r}. Choose one of: {', '.join(allowed)}."
+            )
+        audit = AuditService(self.session, actor=TIMEOUT_ACTOR) if timed_out else self.audit
+        state = dict(job.result or {})
+        answers = dict(state.get("answers", {}))
+        answers[question["step"]] = {
+            "option": option,
+            "by": audit.actor,
+            "at": datetime.now(UTC).isoformat(),
+            "timed_out": timed_out,
+        }
+        state["answers"] = answers
+        for step in job.steps:
+            if step.status == StepStatus.WAITING:
+                step.status = StepStatus.PENDING
+                step.started_at = step.finished_at = None
+                step.message = None
+        job.result = state
+        job.question = None
+        job.status = JobStatus.QUEUED
+        audit.record(
+            action="job.timed_out" if timed_out else "job.answered",
+            entity_type=ENTITY,
+            entity_id=job.id,
+            before={"status": JobStatus.WAITING.value, "question": question["question"]},
+            after={"status": JobStatus.QUEUED.value, "step": question["step"], "answer": option},
+        )
+        self.session.commit()
+        return self._run_inline_if_configured(job)
+
+    def expire_questions(self, now: datetime | None = None) -> list[Job]:
+        """Give the default answer to every question past its deadline (OPS-64)."""
+        now = now or datetime.now(UTC)
+        expired = [
+            job
+            for job in self.jobs.waiting()
+            if job.question and datetime.fromisoformat(job.question["deadline"]) <= now
+        ]
+        return [self.answer(job.id, job.question["default"], timed_out=True) for job in expired]
 
     def _run_inline_if_configured(self, job: Job) -> Job:
         if get_settings().job_execution == "inline":

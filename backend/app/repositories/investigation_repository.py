@@ -29,13 +29,14 @@ class InvestigationRepository:
         return list(self.session.scalars(query))
 
     def active_for_incident(self, incident_id: int) -> Investigation | None:
-        """An investigation of this incident whose job is still queued or running."""
+        """An investigation of this incident whose job is queued, running or
+        waiting for the engineer's answer (OPS-64)."""
         query = (
             select(Investigation)
             .join(Job, Investigation.job_id == Job.id)
             .where(
                 Investigation.incident_id == incident_id,
-                Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+                Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING, JobStatus.WAITING]),
             )
             .limit(1)
         )

@@ -49,14 +49,17 @@ To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md)
   optionally IPs) are replaced with placeholders before any text reaches an
   LLM or embedding provider. Always on; extendable with your own rules.
 - **AI investigation:** one click runs a background job with live progress:
-  collect → check evidence → search knowledge → similar incidents →
+  collect → check evidence → (ask you) → search knowledge → similar incidents →
   preprocess → analyse → validate → (second pass) → report. It **adapts to
   the evidence**: steps that aren't needed are skipped with the reason, an
   incident with nothing to analyse gets an honest "upload these logs" report
   without a model call, and the evidence check lists gaps such as a blamed
   service without logs. A **weak report** (claims without valid citations)
   gets exactly one second pass with more targeted log lines; the better one
-  is kept and both attempts are shown. The report (summary, timeline, findings,
+  is kept and both attempts are shown. When evidence is missing (say, the
+  upstream service's logs), it **stops and asks you**: upload them, or
+  continue without. It waits safely across restarts, and continues without
+  after a timeout, so it never hangs. The report (summary, timeline, findings,
   suspected causes, missing evidence, recommended checks) cites evidence IDs,
   and every citation is checked against what the model was actually shown.
 - **Evidence you can click:** `EV-LOG-12:47` opens the log line,
@@ -347,9 +350,9 @@ Honest notes for Milestone 1:
   connectors); four formats are recognised, anything else is read line by line.
 - **Integrations are mocks.** Approved actions go to a mock executor; there is
   no real ServiceNow, Jira, Grafana or Dynatrace connection yet (P7).
-- **No questions back yet.** An investigation runs to the end without asking
-  the engineer anything (at most one analysis, one repair and one second
-  pass); pausing for the engineer's answer is next (P5).
+- **One question per investigation.** It asks only about gaps the evidence
+  check found (upload more, or continue without), once; it can't yet ask
+  open questions such as "is this deployment relevant?".
 - **Root causes come only from AI reports**; an engineer can't add one by hand
   yet (a validated resolution can be saved without one).
 - **English only**, and the sample data is small and synthetic.
