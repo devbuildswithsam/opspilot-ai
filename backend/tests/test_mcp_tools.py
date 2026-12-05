@@ -185,7 +185,9 @@ def test_every_call_is_audited(servers, db_session):
     refused = call("acknowledge_alert", {"alert_id": "ALR-2012", "note": "x"})
 
     events = db_session.scalars(
-        select(AuditEvent).where(AuditEvent.action == "mcp.external_tool_called")
+        select(AuditEvent)
+        .where(AuditEvent.action == "mcp.external_tool_called")
+        .order_by(AuditEvent.id)  # without it Postgres may return them in any order
     ).all()
     assert [(event.entity_id, event.after["status"]) for event in events] == [
         (str(ok.id), "succeeded"),
