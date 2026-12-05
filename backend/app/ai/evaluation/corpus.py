@@ -10,12 +10,17 @@ data only** and makes it the active one:
    embedder** (model version "evaluation-corpus-v1", so it never collides
    with the configuration your own settings use) and make it the active one.
    Every other configuration is retired, inside the transaction only.
-2. Seed the sample incidents (sample_data/incidents, idempotent: existing
-   ones are reused) with their confirmed root causes and validated
-   resolutions, and embed their profiles into this configuration.
-3. Load the sample documents (sample_data/documents; a document already in
-   the database is reused), and chunk and embed their redacted pages into
-   this configuration.
+2. **Set aside** the database's own copies of the sample data (OPS-66):
+   an incident with a sample INC- code and a document with a sample file's
+   hash get a placeholder code or hash, inside the transaction only. Your
+   dev database may hold them, edited by hand (another status, a different
+   validated resolution, a renamed document); reusing them made the scores
+   depend on those edits (the similar-incident MRR fell from 1.00 to 0.75).
+3. Seed the sample incidents (sample_data/incidents) fresh from the file,
+   with their confirmed root causes and validated resolutions, and embed
+   their profiles into this configuration.
+4. Upload the sample documents (sample_data/documents) fresh, and chunk and
+   embed their redacted pages into this configuration.
 
 Nothing else is indexed in it, so the incidents the runner creates for the
 scenarios (and any incident or document of your own) can never be found.
@@ -38,6 +43,7 @@ from app.core.config import Settings
 from app.core.errors import RequestRejected
 from app.jobs.runner import run_job
 from app.models.document import Document, DocumentCategory
+from app.models.incident import Incident
 from app.models.job import JobStatus
 from app.models.knowledge import EmbeddingConfig, EmbeddingConfigStatus
 from app.repositories.document_repository import DocumentRepository
@@ -105,6 +111,7 @@ def build_corpus(
     session.flush()
     corpus = Corpus(config)
 
+    _set_aside_existing_copies(session, settings)
     _incidents(session, settings, own, corpus)
     _documents(session, settings, index, upload_dir, corpus, log)
     session.commit()  # releases the savepoint; the outer transaction is still rolled back
@@ -114,6 +121,41 @@ def build_corpus(
         f"{config.provider} embedder ({config.model})."
     )
     return corpus
+
+
+SET_ASIDE = "SET-ASIDE-"
+
+
+def _sample_refs(settings: Settings) -> list[str]:
+    data = load_sample_file(settings.sample_data_dir / "incidents" / "incidents.json")
+    return [item.external_ref for item in data.incidents]
+
+
+def _sample_hashes(settings: Settings) -> list[str]:
+    manifest = settings.sample_data_dir / "documents" / "manifest.json"
+    entries = json.loads(manifest.read_text(encoding="utf-8"))["documents"]
+    return [
+        hashlib.sha256((manifest.parent / entry["file"]).read_bytes()).hexdigest()
+        for entry in entries
+    ]
+
+
+def _set_aside_existing_copies(session: Session, settings: Settings) -> None:
+    """Give the database's own copies of the sample data a placeholder code or hash.
+
+    Only inside the evaluation's transaction, which is rolled back: your
+    incidents and documents are untouched afterwards. The corpus then seeds
+    and uploads new rows straight from the sample files, so it is the same
+    on every database."""
+    for incident in session.scalars(
+        select(Incident).where(Incident.external_ref.in_(_sample_refs(settings)))
+    ):
+        incident.external_ref = f"{SET_ASIDE}{incident.id}"
+    for document in session.scalars(
+        select(Document).where(Document.sha256.in_(_sample_hashes(settings)))
+    ):
+        document.sha256 = f"{SET_ASIDE}{document.id}"
+    session.flush()
 
 
 def _incidents(session: Session, settings: Settings, own: Settings, corpus: Corpus) -> None:
@@ -144,17 +186,15 @@ def _documents(
     documents = DocumentRepository(session)
     for entry in entries:
         path = manifest.parent / entry["file"]
-        document = documents.find_by_hash(hashlib.sha256(path.read_bytes()).hexdigest())
-        if document is None:
-            try:
-                with path.open("rb") as source:
-                    document = service.upload(
-                        path.name, source, entry.get("title"), entry.get("category")
-                    )
-            except RequestRejected as error:
-                log(f"  sample document {path.name} skipped: {error.message}")
-                continue
-            _run_ingestion(session, document)
+        try:
+            with path.open("rb") as source:
+                document = service.upload(
+                    path.name, source, entry.get("title"), entry.get("category")
+                )
+        except RequestRejected as error:
+            log(f"  sample document {path.name} skipped: {error.message}")
+            continue
+        _run_ingestion(session, document)
         pages = documents.pages(document.id)
         if not pages:
             log(f"  sample document {path.name} skipped: its text could not be read")

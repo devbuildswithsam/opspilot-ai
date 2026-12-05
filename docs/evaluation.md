@@ -189,6 +189,14 @@ uv run python -m app.ai.evaluation.run --prompt-version rca_v2   # compared with
   (`app/ai/evaluation/corpus.py`). Same results on every machine; the
   incidents it creates for the scenarios are never in the index, so one
   scenario can't find another.
+- **Fresh copies of the sample data (OPS-66).** Your database may already
+  hold the sample incidents and documents, edited by hand while you tried
+  the app. The runner never reuses them: inside the transaction it gives
+  those rows a placeholder code (`SET-ASIDE-<id>`) or hash, then seeds and
+  uploads new ones straight from `sample_data/`. After the rollback your rows
+  are exactly as they were. `test_hand_edited_sample_data_doesnt_change_the_scores`
+  proves it: it edits INC-10025 and INC-10011 and retitles the SOP, and the
+  scores stay the same.
 - **Leakage guard.** The scenarios replay the sample incidents' stories
   (scenario 01 is INC-10001 told again, 05 is INC-10011, ...), and the sample
   data holds their answers. Per scenario the runner leaves out of the
@@ -490,15 +498,26 @@ Re-run it with `uv run python -m app.ai.evaluation.run` (see
 [Running the evaluation](#running-the-evaluation)). The scorecard compares
 each run with the newest earlier one automatically.
 
-**Run it on a fresh database.** The corpus step seeds the sample incidents
-*idempotently*: if they already exist, it reuses them as they are now. A
-first baseline run on the everyday dev database (`20261205-093117`,
-discarded) gave a similar-incidents MRR of 0.75 instead of 1.00, and 69% of
-reports citing knowledge instead of 31%. The reason: a manual check had
-added a validated resolution and changed the status of INC-10025 there. That
-changed INC-10025's profile, its resolution boost and what the leakage guard
-removed. Same code, different data, different numbers. For comparable runs,
-use an empty database (the run rolls back, so nothing is kept):
+**Your everyday database is fine (OPS-66).** A first baseline run on the
+dev database (`20261205-093117`, discarded) gave a similar-incidents MRR of
+0.75 instead of 1.00, and 69% of reports citing knowledge instead of 31%.
+The corpus step used to reuse the sample incidents already in the database,
+and a manual check had added a validated resolution to INC-10025 and changed
+its status. Same code, different data, different numbers. Since OPS-66 the
+runner seeds its own fresh copies (see
+[How the runner makes the comparison fair](#how-the-runner-makes-the-comparison-fair)).
+A run on that same edited dev database (`20261205-101748`) and one on an empty
+database (`20261205-101811`) now give the same scores and rankings for all
+16 scenarios.
+
+Only the mock's **token counts** can differ a little (29,565 vs 29,286 input
+tokens, about 1%). The mock counts 4 characters as a token, and evidence IDs
+contain database row numbers: `EV-DOC-12#c1` on a used database,
+`EV-DOC-1#c1` on an empty one. Database sequences don't roll back, so those
+numbers can't be pinned. Compare tokens between runs on the same database.
+
+An empty database is still possible if you want one (the run rolls back, so
+nothing is kept):
 
 ```powershell
 docker compose exec db psql -U opspilot -d postgres -c "create database opspilot_eval owner opspilot;"
