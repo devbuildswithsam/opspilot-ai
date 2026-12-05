@@ -1665,3 +1665,32 @@ itself.
 **Write the "before" test too.** Each test first shows the old order leaking
 (the half is still there after redaction), then the new code not leaking.
 That proves the test can fail, so a green run means something.
+
+## OPS-58: Every setting reaches Docker, and the worker reports healthy (2026-12-05)
+
+**Pass the file, not a list.** `docker-compose.yml` used to copy settings one
+by one into `environment:`. Every new setting had to be added there too, and
+most never were, so tuning or Ollama embeddings in `.env` did nothing in
+Docker. Now `env_file` hands the whole `.env` to the backend and worker, and
+`required: false` keeps a fresh clone (no `.env`) working on the defaults.
+
+**Overrides win.** `environment:` beats `env_file:`, so the few values that
+must point inside the Docker network (database host, upload folder, job mode)
+are still set by Compose. A `.env` for local development has `DATABASE_URL`
+pointing at `127.0.0.1`, which inside a container means "this container".
+Compose sets `DATABASE_URL: ""`, and because the settings treat an empty value
+as "not set", the backend builds the URL from `POSTGRES_HOST=db` instead.
+
+**Two readers, two rules.** The backend reads `.env` with python-dotenv,
+Docker Compose with its own parser, and they disagree about backslashes:
+unquoted, Compose turns `\\b` into `\b` while python-dotenv keeps it; in
+single quotes it is the other way round. The real check found this: a
+redaction rule that worked locally stopped the backend in Docker. Only the
+double-quoted form (escaped quotes, doubled backslashes) is read the same by
+both, so `.env.example` shows that one.
+
+**A healthcheck should be cheap and honest.** The worker touches a heartbeat
+file each time round its loop; the check only compares the file's age with a
+limit (no database, no network). The file is not touched during a job, so the
+limit (15 minutes) is longer than a long job. Now `docker compose up --wait`
+waits until the worker is really running its loop, not just started.

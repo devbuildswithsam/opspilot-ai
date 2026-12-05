@@ -165,6 +165,15 @@ class Settings(BaseSettings):
     # A running job whose heartbeat is older than this (seconds) is treated as
     # interrupted when a worker starts, and marked failed so it can be retried.
     job_stale_seconds: int = Field(default=600, ge=30)
+    # Worker heartbeat (OPS-58): when set, the worker touches this file every
+    # time round its loop, and `python -m app.jobs.healthcheck` reports it
+    # healthy while the file is fresh. Off by default; docker-compose.yml sets
+    # it for the worker container's healthcheck.
+    worker_heartbeat_file: Path | None = None
+    # The heartbeat may be at most this old (seconds). The worker only touches
+    # it between jobs, so keep this longer than your longest job: the default
+    # is longer than JOB_STALE_SECONDS' default.
+    worker_heartbeat_max_age_seconds: int = Field(default=900, ge=5)
 
     # --- Knowledge base: embeddings and chunking (ADR 0011) -----------------
     # "mock" is a built-in hashing embedder: no download, no network, the same

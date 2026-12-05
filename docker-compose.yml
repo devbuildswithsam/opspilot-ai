@@ -9,9 +9,10 @@
 #   docker compose down                stop everything (data is kept)
 #   docker compose down -v             stop and DELETE all data
 #
-# Values come from .env. Empty or missing values fall back to the
-# local-development defaults after ":-". All ports are bound to 127.0.0.1, so
-# they're only reachable from this machine.
+# Values come from .env (optional): the backend and worker get the whole file,
+# so every setting in .env.example works here too. Empty or missing values fall
+# back to the defaults (backend/app/core/config.py, or after ":-" below). All
+# ports are bound to 127.0.0.1, so they're only reachable from this machine.
 
 services:
   db:
@@ -36,34 +37,35 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
+    # Every backend setting from .env reaches the container (OPS-58): the
+    # whole file is passed in. `required: false` means it still starts with
+    # no .env at all (then the defaults in backend/app/core/config.py apply).
+    env_file: &backend-env-file
+      - path: .env
+        required: false
+    # Docker-specific values. `environment:` wins over `env_file:`, so these
+    # apply even when .env was written for local development.
     environment: &backend-environment
-      APP_ENV: ${APP_ENV:-development}
-      APP_NAME: ${APP_NAME:-OpsPilot AI}
       # Connect to the "db" service by its name on the Compose network.
-      # (DATABASE_URL from .env is NOT passed in: it usually points to
-      # 127.0.0.1 for local development, which means "this container" here.)
+      # DATABASE_URL is emptied (= not set): in .env it usually points to
+      # 127.0.0.1 for local development, which means "this container" here.
+      DATABASE_URL: ""
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
+      # Same fallbacks as the db service above, so both always agree.
       POSTGRES_USER: ${POSTGRES_USER:-opspilot}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opspilot}
       POSTGRES_DB: ${POSTGRES_DB:-opspilot}
-      AUDIT_DEFAULT_ACTOR: ${AUDIT_DEFAULT_ACTOR:-local-engineer}
+      # Paths inside the container (see the volumes below).
       SAMPLE_DATA_DIR: /sample_data
       UPLOAD_DIR: /data/uploads
-      LOG_UPLOAD_MAX_BYTES: ${LOG_UPLOAD_MAX_BYTES:-20971520}
-      DOCUMENT_UPLOAD_MAX_BYTES: ${DOCUMENT_UPLOAD_MAX_BYTES:-20971520}
-      DOCUMENT_MAX_PAGES: ${DOCUMENT_MAX_PAGES:-500}
-      REDACTION_REDACT_IPS: ${REDACTION_REDACT_IPS:-false}
-      EVIDENCE_SUMMARY_MAX_CHARS: ${EVIDENCE_SUMMARY_MAX_CHARS:-12000}
-      # LLM provider (ADR 0008). Empty values mean the built-in mock.
-      # For a local Ollama use http://host.docker.internal:11434/v1: inside a
-      # container, "localhost" is the container itself.
-      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
-      LLM_BASE_URL: ${LLM_BASE_URL:-}
-      LLM_MODEL: ${LLM_MODEL:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_JSON_MODE: ${LLM_JSON_MODE:-json_schema}
+      # The worker service runs the jobs; never inline in the API container.
       JOB_EXECUTION: worker
+      # Used by the worker's healthcheck (python -m app.jobs.healthcheck).
+      WORKER_HEARTBEAT_FILE: /tmp/opspilot-worker-heartbeat
+    # Note: URLs in .env (LLM_BASE_URL, EMBEDDING_BASE_URL) are used as they
+    # are. For a local Ollama use http://host.docker.internal:11434/v1: inside
+    # a container, "localhost" is the container itself.
     volumes:
       # Synthetic sample data, read-only, for:
       #   docker compose exec backend python -m app.scripts.seed
@@ -91,6 +93,7 @@ services:
   worker:
     build: ./backend
     restart: unless-stopped
+    env_file: *backend-env-file
     environment: *backend-environment
     # The backend container applies the migrations; start once it's healthy.
     entrypoint: ["python", "-m", "app.jobs.worker"]
@@ -99,6 +102,16 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    # The worker touches WORKER_HEARTBEAT_FILE each time round its loop; this
+    # check only looks at the file's age (no database, no network). It turns
+    # unhealthy when the heartbeat is older than
+    # WORKER_HEARTBEAT_MAX_AGE_SECONDS (default 900: longer than a long job).
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.jobs.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   frontend:
     build: ./frontend
