@@ -458,3 +458,54 @@ sample logs found no false positive. The pack grew by about 420 input tokens
 over 16 scenarios. The 3 lines still missing are the symptom lines above
 (04, 09, 12): **95%** clears the story's 90% target for both prompts.
 
+
+## P5 baseline (M1, 2026-12-05)
+
+The numbers every P5 story (OPS-62 to OPS-65) is compared with, so "no
+regression against M1" can be checked (ADR 0014). This is run
+`20261205-093621` on `main` at v0.1.0 + the OPS-56..60 fixes, on a fresh database: prompt
+`rca_v2`, offline mock LLM, mock embedder, 16 scenarios, default retrieval
+settings.
+
+| Metric | M1 baseline | P5 must |
+|---|---|---|
+| Citation validity | 100% | stay at 100% |
+| No hypothesis labelled confirmed | 100% | stay at 100% |
+| Key evidence in the evidence pack | 95% | not drop |
+| Key evidence recall | 31% | not drop (the mock cites the first IDs it sees) |
+| Insufficient-evidence handling (scenarios 15, 16) | **0%** | go up: the adaptive workflow's main job |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | not drop |
+| Retrieval: documents recall@3 / MRR | 100% / 1.00 | not drop |
+| Retrieval: document sections recall@3 / MRR | 67% / 0.83 | not drop |
+| Retrieval: similar incidents recall@3 / MRR | 100% / 1.00 | not drop |
+| Failed runs | 0 | stay at 0 |
+| Latency, mean / p95 (mock) | 411 ms / 484 ms | report the change |
+| Input / output tokens (all scenarios) | 29,286 / 4,390 | report the change (a second pass costs tokens) |
+
+Root cause hit (top-1 / top-3) is 0% / 0% because the mock doesn't analyse,
+so it can't show a regression offline. A real-model run is still to be
+measured (README, Limitations).
+
+Re-run it with `uv run python -m app.ai.evaluation.run` (see
+[Running the evaluation](#running-the-evaluation)). The scorecard compares
+each run with the newest earlier one automatically.
+
+**Run it on a fresh database.** The corpus step seeds the sample incidents
+*idempotently*: if they already exist, it reuses them as they are now. A
+first baseline run on the everyday dev database (`20261205-093117`,
+discarded) gave a similar-incidents MRR of 0.75 instead of 1.00, and 69% of
+reports citing knowledge instead of 31%. The reason: a manual check had
+added a validated resolution and changed the status of INC-10025 there. That
+changed INC-10025's profile, its resolution boost and what the leakage guard
+removed. Same code, different data, different numbers. For comparable runs,
+use an empty database (the run rolls back, so nothing is kept):
+
+```powershell
+docker compose exec db psql -U opspilot -d postgres -c "create database opspilot_eval owner opspilot;"
+cd backend
+$env:POSTGRES_DB = 'opspilot_eval'          # Git Bash: POSTGRES_DB=opspilot_eval uv run ...
+uv run alembic upgrade head
+uv run python -m app.ai.evaluation.run
+Remove-Item Env:POSTGRES_DB
+docker compose exec db psql -U opspilot -d postgres -c "drop database opspilot_eval;"
+```
