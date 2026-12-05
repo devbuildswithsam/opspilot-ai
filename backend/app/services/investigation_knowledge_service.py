@@ -157,8 +157,8 @@ class InvestigationKnowledgeService:
 
     def knowledge_query(self, incident_id: int) -> str:
         """The search text for an incident: title, system, description and its top
-        error templates (unredacted; the search redacts it). The evaluation's
-        retrieval metrics (OPS-45) use the same text."""
+        error templates, redacted before it is clipped (OPS-57; the search redacts
+        it again). The evaluation's retrieval metrics (OPS-45) use the same text."""
         incident = self._incident(incident_id)
         groups = ErrorGroupRepository(self.session).list_for_incident(incident.id, 5)
         return retrieval_query(
@@ -166,6 +166,7 @@ class InvestigationKnowledgeService:
             incident.affected_system,
             incident.description or "",
             [group.template for group in groups],
+            Redactor.from_settings(self.settings),
         )
 
     def _search_knowledge(self, incident_id: int, guard: Guard | None) -> RetrievalResult:

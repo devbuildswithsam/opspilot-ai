@@ -53,7 +53,16 @@ def test_same_error_same_template():
 
 
 def test_long_messages_are_cut():
-    assert len(message_template("word " * 1000)) == MAX_TEMPLATE_LENGTH
+    assert len(message_template("word " * 1000)) == MAX_TEMPLATE_LENGTH - 1  # "word word ... word"
+
+
+def test_long_messages_are_cut_between_words():
+    # OPS-57: a value at the cut is left out whole, never cut in half.
+    message = "x " * 490 + "auth Bearer abcdefGHIJKLmnopqrstuvwxyzABCDEFGHIJ done"
+    template = message_template(message)
+    assert len(template) <= MAX_TEMPLATE_LENGTH
+    assert template.endswith("Bearer")
+    assert message_template("y" * 1500) == "y" * MAX_TEMPLATE_LENGTH  # no space: cut anyway
 
 
 # --- Which entries count as errors -----------------------------------------------------------

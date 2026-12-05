@@ -30,15 +30,17 @@ timeout incident. Real embedding models read such keyword text well too.
 
 Only an engineer-**confirmed** root cause is included (a suspected one may be
 wrong), and only the **validated** resolution. Every part is redacted (with
-one Redactor, so the same e-mail gets the same placeholder) and clipped, so
-the profile is always one small chunk.
+one Redactor, so the same e-mail gets the same placeholder) and then clipped,
+in that order (OPS-57: a value cut in half before redaction may no longer be
+recognised), so the profile is always one small chunk.
 """
 
 import hashlib
+from collections import Counter
 from dataclasses import dataclass, field
 
 from app.ai.embeddings.keywords import keyword_text
-from app.preprocessing.redaction import Redactor
+from app.preprocessing.redaction import Redactor, drop_partial_placeholder
 
 # Bump when the text below (or the embedded form of it) changes shape: every
 # incident is then embedded again.
@@ -79,11 +81,14 @@ class IncidentProfile:
 
 
 def clip(text: str, limit: int) -> str:
-    """Whitespace squeezed, cut at a word boundary with "…" when too long."""
+    """Whitespace squeezed, cut at a word boundary with "…" when too long.
+
+    Clip text only **after** redacting it (OPS-57). A text without spaces is
+    cut mid-word, but never inside a placeholder ("<EMAIL_")."""
     text = " ".join(text.split())
     if len(text) <= limit:
         return text
-    cut = text[: limit - 1].rsplit(" ", 1)[0] or text[: limit - 1]
+    cut = drop_partial_placeholder(text[: limit - 1].rsplit(" ", 1)[0])
     return cut.rstrip(" ,.;:") + "…"
 
 
@@ -101,34 +106,44 @@ def build_incident_profile(
     # `parts` without them (embedded).
     lines: list[str] = []
     parts: list[str] = []
+    counts: Counter[str] = Counter()
+
+    def clean(text: str, limit: int | None = None) -> str:
+        """Redact first, then clip (OPS-57)."""
+        result = redactor.redact(text)
+        counts.update(result.counts)
+        return clip(result.text, limit) if limit else result.text
 
     def add(label: str, content: str) -> None:
         lines.append(f"{label}{content}")
         parts.append(content)
 
-    add("", clip(facts.title, 200))
-    add("System: ", f"{clip(facts.affected_system, 200)} ({facts.category})")
+    add("", clean(facts.title, 200))
+    add("System: ", f"{clean(facts.affected_system, 200)} ({facts.category})")
     if facts.description.strip():
-        add("", clip(facts.description, MAX_DESCRIPTION))
+        add("", clean(facts.description, MAX_DESCRIPTION))
     if facts.top_errors:
         lines.append("Top errors:")
         for error in facts.top_errors[:MAX_TEMPLATES]:
-            service = f" ({error.service})" if error.service else ""
-            add("- ", f"{clip(error.template, MAX_TEMPLATE)}{service}")
+            service = f" ({clean(error.service)})" if error.service else ""
+            add("- ", f"{clean(error.template, MAX_TEMPLATE)}{service}")
     if facts.root_cause_title:
         cause = facts.root_cause_title.strip()
         if facts.root_cause_description and facts.root_cause_description.strip():
             cause = f"{cause.rstrip('.')}. {facts.root_cause_description.strip()}"
-        add("Confirmed root cause: ", clip(cause, MAX_ROOT_CAUSE))
+        add("Confirmed root cause: ", clean(cause, MAX_ROOT_CAUSE))
     if facts.resolution and facts.resolution.strip():
-        add("Validated resolution: ", clip(facts.resolution, MAX_RESOLUTION))
+        add("Validated resolution: ", clean(facts.resolution, MAX_RESOLUTION))
 
+    # Every part is already redacted. One more pass over the joined text
+    # catches a value split over two lines (placeholders are never redacted again).
     redacted = redactor.redact("\n".join(lines))
+    counts.update(redacted.counts)
     # The same redactor: the same value gets the same placeholder in both.
     embedded = keyword_text(redactor.redact("\n".join(parts)).text)
     return IncidentProfile(
         text=redacted.text,
         embedding_text=embedded,
         content_hash=profile_hash(redacted.text, embedded),
-        redactions=dict(redacted.counts),
+        redactions=dict(counts),
     )

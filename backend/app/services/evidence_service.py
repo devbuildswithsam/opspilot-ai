@@ -154,6 +154,8 @@ class EvidenceService:
             facts[:TIMELINE_GROUPS],
             self._changes(incident),
             self._markers(incident_id),
+            # Whole titles: build_summary redacts them first, then shortens (OPS-57).
+            title_limit=None,
         )
         sample_ids = [i for g in groups for i in g.sample_entry_ids[:SAMPLES_PER_GROUP]]
         entries = self.entries.get_many(sample_ids)

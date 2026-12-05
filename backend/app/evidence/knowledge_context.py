@@ -22,6 +22,7 @@ from itertools import zip_longest
 from typing import Any
 
 from app.evidence.incident_profile import clip
+from app.preprocessing.redaction import Redactor, drop_partial_placeholder
 
 MAX_QUERY_CHARS = 1000
 QUERY_TEMPLATES = 5  # top error groups used in the search text
@@ -92,20 +93,30 @@ def clip_passage(text: str) -> str:
     """Long passages are shortened (at a word) but keep their line breaks."""
     if len(text) <= MAX_PASSAGE_CHARS:
         return text.strip()
-    cut = text[: MAX_PASSAGE_CHARS - 1].rsplit(" ", 1)[0] or text[: MAX_PASSAGE_CHARS - 1]
+    cut = drop_partial_placeholder(text[: MAX_PASSAGE_CHARS - 1].rsplit(" ", 1)[0])
     return cut.rstrip(" ,.;:") + "…"
 
 
 def retrieval_query(
-    title: str, affected_system: str, description: str, templates: list[str]
+    title: str,
+    affected_system: str,
+    description: str,
+    templates: list[str],
+    redactor: Redactor | None = None,
 ) -> str:
     """What to search the knowledge base for: the incident and its top errors.
 
     The error templates' placeholders (<*>) carry no meaning, so they are
-    dropped. The search redacts the text again before embedding it.
+    dropped. Every part is redacted **before** anything is clipped (OPS-57: a
+    secret cut in half may no longer be recognised). The search redacts the
+    text again before embedding it, which changes nothing in redacted text.
     """
+    redactor = redactor or Redactor.from_settings()
+    title, affected_system, description = (
+        redactor.redact(part).text for part in (title, affected_system, description)
+    )
     lines = [title, affected_system, clip(description, 400)]
-    lines += [t.replace("<*>", " ") for t in templates[:QUERY_TEMPLATES]]
+    lines += [redactor.redact(t).text.replace("<*>", " ") for t in templates[:QUERY_TEMPLATES]]
     text = "\n".join(" ".join(line.split()) for line in lines if line and line.strip())
     return clip(text, MAX_QUERY_CHARS) if len(text) > MAX_QUERY_CHARS else text
 

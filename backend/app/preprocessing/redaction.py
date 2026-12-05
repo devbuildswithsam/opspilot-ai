@@ -148,6 +148,22 @@ IP_RULE = Rule("IP", IPV4)
 
 _KIND = re.compile(r"^[A-Z][A-Z0-9_]{0,29}$")
 
+# The start of a placeholder that lost its end ("<EMAIL_", "<TOK", "<"), at the
+# very end of a text that was cut short.
+_PARTIAL_PLACEHOLDER = re.compile(r"<(?:[A-Z][A-Z0-9_]*)?\Z")
+
+
+def drop_partial_placeholder(text: str) -> str:
+    """Remove half a placeholder from the end of a shortened text.
+
+    Shortening must happen **after** redaction (a secret cut in half may no
+    longer match its pattern, and the visible half would leak). Then the cut
+    can still land inside a placeholder: "to=<EMAIL_1>" cut to "to=<EMAIL_".
+    That half says nothing secret, but it looks broken and could be mistaken
+    for a real value, so it is dropped: "to=".
+    """
+    return _PARTIAL_PLACEHOLDER.sub("", text)
+
 
 def custom_rule(name: str, pattern: str) -> Rule:
     """A rule from the settings. Raises ValueError for a bad name or pattern."""
