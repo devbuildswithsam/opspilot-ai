@@ -452,7 +452,7 @@ Honest notes for v0.3.0:
 | P4 – RAG | Documents, chunking, embeddings, pgvector search, cited answers, similar incidents, re-embedding, retrieval evaluation | Done (**Milestone 1, v0.1.0**) |
 | P5 – Agent workflows | Adaptive investigations on our own job runner (ADR 0014, no LangGraph): evidence check and skip rules, one bounded second pass, pause for the engineer and resume | Done (**v0.2.0**) |
 | P6 – MCP | OpsPilot's read-only MCP server; MCP client with tool permissions (ADR 0015); a mock monitoring server; external tool results as cited evidence; write tools only via approved actions | Done (**v0.3.0**) |
-| P7 – Real integrations | ServiceNow, Jira, Grafana, Dynatrace, CRM: read first, writes only via approved actions | Next |
+| P7 – Real integrations | Jira, Grafana and CRM (mock + HubSpot free) adapters behind one interface (ADR 0016): read first, writes only via approved actions, Grafana alert webhook | In progress |
 | P8 – Hardening | Authentication and roles, security tests, larger evaluation, observability, performance | Planned |
 | P9 – Public release | Documentation, examples, demo video, release | Planned |
 
@@ -467,7 +467,7 @@ The full plan is in the [specification](docs/spec/opspilot-spec-v2.md#14-phased-
 | [Features and API reference](docs/features-and-api.md) | Every endpoint and rule, feature by feature |
 | [Local development](docs/development.md) | Running backend and frontend without Docker, tests, checks |
 | [Evaluation](docs/evaluation.md) | Scenarios, answer keys, metrics and results |
-| [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0014) |
+| [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0016) |
 | [Specification v2](docs/spec/opspilot-spec-v2.md) | Vision, requirements, architecture and roadmap |
 | [Learning log](docs/learning-log.md) | What was learned while building each story |
 | [Release notes](docs/releases/) | What each version contains |
