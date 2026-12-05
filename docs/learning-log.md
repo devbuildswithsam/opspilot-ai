@@ -1767,3 +1767,47 @@ files bloat every clone forever.
 **A tag marks a version.** `git tag -a v0.1.0` names the exact commit of
 Milestone 1, and `gh release create` turns the tag into a GitHub release with
 notes (`docs/releases/v0.1.0.md`) and the video attached.
+
+## OPS-61: Our own runner or LangGraph? Decide with a prototype (2026-12-05)
+
+**What a workflow engine does.** A "workflow" is steps plus the rules for
+what comes next. LangGraph describes it as a **graph**:
+
+- **nodes** are the steps (plain functions that take the state and return
+  changes);
+- **edges** say which node runs next;
+- **conditional edges** pick the next node from the state (a branch, or a
+  loop back);
+- a **checkpointer** saves the state after every node, so a run can stop and
+  continue later;
+- `interrupt()` pauses a run and waits for a human, and
+  `Command(resume=answer)` continues it.
+
+**We already had half of an engine.** Our job runner (ADR 0009) saves each
+step's output and continues from the failed step after a retry. That's the
+same idea as a checkpointer, just with a fixed list of steps. So the real
+question was narrower than "LangGraph, yes or no": what does LangGraph add
+that a few more lines in our runner don't?
+
+**A prototype beats an opinion.** We wrote the same mini-investigation both
+ways: branch on "are there logs?", pause to ask the engineer, loop once when
+the report is weak. Each command ran in a new process, so the
+"resume after a restart" test was real. Both gave the same result. The
+LangGraph version was 52 lines against 58, but it would add 26 packages and
+a second place where an investigation's state lives (its own checkpoint
+tables, next to our job rows). `uv run --with langgraph` let us try it
+without touching `pyproject.toml` or the lock file.
+
+**A gotcha worth knowing:** when LangGraph resumes after `interrupt()`, it
+runs the paused node again **from its first line**, not from the interrupt.
+Anything before the `interrupt()` call must be safe to repeat. Our runner
+has the same rule for retried steps, so we design steps to be repeatable
+either way.
+
+**Same code, different numbers.** The first baseline run gave a lower
+similar-incident score than on 4 December, even though no retrieval code had
+changed. The evaluator reuses the sample incidents already in the database,
+and a manual check had added a resolution to INC-10025 in the dev database.
+On a fresh, empty database the numbers matched 4 December exactly. Lesson:
+a benchmark is only comparable when its inputs are pinned, and data is an
+input too.
