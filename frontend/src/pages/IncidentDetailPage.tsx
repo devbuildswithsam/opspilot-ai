@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { AuditTimeline } from '../components/AuditTimeline'
+import { GrafanaPanel } from '../components/GrafanaPanel'
 import { PriorityBadge, StatusBadge } from '../components/IncidentBadges'
 import { InvestigationsTab } from '../components/investigations/InvestigationsTab'
 import { LoadError } from '../components/LoadError'
@@ -162,6 +163,7 @@ function Overview({ incident }: { incident: Incident }) {
 
         <SimilarIncidentsPanel incidentId={incident.id} />
         <RelatedIssuesPanel incidentId={incident.id} />
+        <GrafanaPanel incidentId={incident.id} />
       </div>
     </div>
   )
