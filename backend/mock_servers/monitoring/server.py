@@ -164,10 +164,12 @@ def service_metrics(
     minutes_before: Annotated[int, Field(ge=5, le=720)] = 60,
     minutes_after: Annotated[int, Field(ge=0, le=720)] = 30,
     step_minutes: Annotated[int, Field(ge=1, le=60)] = 5,
+    points: Annotated[bool, Field(description="Include every point (false: summary only)")] = True,
 ) -> dict[str, Any]:
     """CPU, memory, error rate, p95 latency and request rate of a service around
-    a moment. Each metric has its normal value, its range in the window and
-    whether it moved far from normal (`unusual`), plus the points."""
+    a moment. Each metric has its normal value, its range in the window,
+    whether it moved far from normal (`unusual`) and when it first did, plus
+    the points (unless points=false)."""
     found = find_service(service)
     moment = _utc(around).replace(second=0, microsecond=0)
     start = moment - timedelta(minutes=minutes_before)
@@ -182,14 +184,22 @@ def service_metrics(
     for metric in METRICS:
         values = [metric_value(found, metric, when) for when in times]
         usual = found.normal[metric]
-        furthest = max(values, key=lambda value: abs(value - usual))
+        limit = max(usual * 0.5, 1.0)
+        first = next(
+            (when for when, value in zip(times, values, strict=True) if abs(value - usual) > limit),
+            None,
+        )
         metrics[metric] = {
             "normal": usual,
             "min": min(values),
             "max": max(values),
-            "unusual": abs(furthest - usual) > max(usual * 0.5, 1.0),
-            "points": [[_time(when), value] for when, value in zip(times, values, strict=True)],
+            "unusual": first is not None,
+            "unusual_from": _time(first),
         }
+        if points:
+            metrics[metric]["points"] = [
+                [_time(when), value] for when, value in zip(times, values, strict=True)
+            ]
     return {
         "service": found.name,
         "window": {"from": _time(start), "to": _time(end), "step_minutes": step.seconds // 60},

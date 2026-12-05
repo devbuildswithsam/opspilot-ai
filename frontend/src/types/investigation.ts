@@ -1,6 +1,8 @@
 // Types for AI investigations (P3). They mirror backend/app/schemas/investigation.py,
 // root_cause.py, pending_action.py and backend/app/ai/rca_schema.py / citations.py.
 
+import type { McpToolCall, ToolEvidence } from './mcp'
+
 /** `waiting`: a step asked the engineer something; nothing runs until the answer (OPS-64). */
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'waiting'
 /** `skipped`: not needed this time, the message says why (OPS-62). */
@@ -217,6 +219,9 @@ export interface Investigation {
   attempts: Attempt[] | null
   /** OPS-64: the open question while the status is `waiting`, else null. */
   question: Question | null
+  /** OPS-71: the external tool calls it made, and which results the model saw. */
+  tool_calls: McpToolCall[]
+  tool_evidence: ToolEvidence | null
   job_id: number | null
   status: JobStatus | null
   error: string | null

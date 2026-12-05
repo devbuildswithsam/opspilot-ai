@@ -8,11 +8,13 @@ import type {
   RetrievedItem,
   RootCause,
 } from '../../types/investigation'
+import type { McpToolCall } from '../../types/mcp'
 import { NO_ANALYSIS_MODEL, ROOT_CAUSE_STATUS_LABELS } from '../../types/investigation'
 import { formatTime } from '../../utils/format'
 import { CitationLinks } from './CitationLinks'
 import { EvidenceCheckPanel } from './EvidenceCheckPanel'
 import { SecondPassPanel } from './SecondPassPanel'
+import { ToolResultPanel, ToolResultsUsed } from './ToolResults'
 import { FeedbackPanel } from './FeedbackPanel'
 import { KnowledgeUsed, ReferencePanel } from './KnowledgeUsed'
 import { referencesOf } from './references'
@@ -35,6 +37,8 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
   const unsupported = report.citation_check?.unsupported_claims ?? 0
   const references = referencesOf(investigation.retrieval)
   const [openReference, setOpenReference] = useState<RetrievedItem | null>(null)
+  const toolCalls = new Map(investigation.tool_calls.map((call) => [call.evidence_id, call]))
+  const [openToolCall, setOpenToolCall] = useState<McpToolCall | null>(null)
   // Nothing to analyse: the report was written without a model (OPS-62).
   const noAnalysis = report.model === NO_ANALYSIS_MODEL
 
@@ -46,6 +50,8 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
         check={check(section, index)}
         references={references}
         onOpenReference={setOpenReference}
+        toolCalls={toolCalls}
+        onOpenToolCall={setOpenToolCall}
       />
     </Cited>
   )
@@ -173,6 +179,18 @@ export function ReportView(props: { investigation: Investigation; report: RcaRep
 
       {investigation.retrieval && (
         <KnowledgeUsed retrieval={investigation.retrieval} onOpenReference={setOpenReference} />
+      )}
+
+      {investigation.tool_calls.length > 0 && (
+        <ToolResultsUsed
+          calls={investigation.tool_calls}
+          toolEvidence={investigation.tool_evidence}
+          onOpen={setOpenToolCall}
+        />
+      )}
+
+      {openToolCall && (
+        <ToolResultPanel call={openToolCall} onClose={() => setOpenToolCall(null)} />
       )}
 
       {openReference && (

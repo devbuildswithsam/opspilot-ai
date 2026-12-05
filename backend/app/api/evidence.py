@@ -15,6 +15,7 @@ from app.schemas.evidence import (
     LogEntryEvidence,
     TimelineEventRead,
 )
+from app.schemas.mcp import McpToolCallRead
 from app.schemas.timeline_marker import MarkerRead
 from app.services.evidence_service import EvidenceService
 
@@ -30,7 +31,9 @@ EvidenceId = Annotated[
     str,
     Path(
         max_length=80,
-        description="For example EV-LOG-12:47, EV-GRP-7-3f2a9c01b4de, EV-MRK-5 or EV-INC-10011",
+        description=(
+            "For example EV-LOG-12:47, EV-GRP-7-3f2a9c01b4de, EV-MRK-5, EV-INC-10011 or EV-TOOL-3"
+        ),
     ),
 ]
 INCIDENT_NOT_FOUND: dict[int | str, dict[str, str]] = {404: {"description": "Incident not found"}}
@@ -72,6 +75,9 @@ def get_evidence(evidence_id: EvidenceId, service: Service) -> EvidenceRead:
         log_entry=log_entry,
         error_group=error_group,
         marker=MarkerRead.model_validate(found.marker) if found.marker is not None else None,
+        tool_call=(
+            McpToolCallRead.model_validate(found.tool_call) if found.tool_call is not None else None
+        ),
     )
 
 

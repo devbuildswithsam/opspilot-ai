@@ -273,7 +273,10 @@ uv run python -m mock_servers.monitoring.server --http   # without Docker (port 
 `MCP_SERVERS` (Docker Compose configures the mock monitoring server). Only
 tools listed there can be called: read tools freely, write tools only for an
 approved action. **System status** shows each server, its tools and what
-OpsPilot allows. Every call (refused ones too) is recorded and audited; try
+OpsPilot allows. **Investigations** call the servers' `investigation_calls`
+(in Docker: the deployments, alerts and metrics of the affected system around
+the incident's start); the redacted answers become evidence the report cites
+as `EV-TOOL-…`, and you can open them from the report. Every call (refused ones too) is recorded and audited; try
 one at <http://localhost:8000/docs> under *mcp*, or see
 [features and API](docs/features-and-api.md#external-tools-opspilot-as-an-mcp-client-ops-70).
 

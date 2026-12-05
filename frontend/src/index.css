@@ -1025,6 +1025,13 @@ code {
   border-radius: 6px;
 }
 
+/* Dark mode: the light box made light text unreadable (found in OPS-71). */
+@media (prefers-color-scheme: dark) {
+  .code-block {
+    background: var(--bg);
+  }
+}
+
 .warning {
   color: #93370d;
 }

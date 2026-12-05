@@ -104,6 +104,9 @@ class ScenarioResult:
     knowledge: list[dict[str, Any]] = field(default_factory=list)
     knowledge_excluded: list[dict[str, str]] = field(default_factory=list)
     knowledge_cited: int = 0
+    # OPS-71: external tool results in the pack, and valid EV-TOOL citations.
+    tools_in_pack: int = 0
+    tools_cited: int = 0
     # OPS-45: the retrieval measurement (see retrieval.py), None without a corpus.
     retrieval: dict[str, Any] | None = None
 
@@ -274,6 +277,8 @@ def scorecard(results: Sequence[ScenarioResult]) -> dict[str, Any]:
         "insufficient_handling": _share(bool(r.insufficient_handled) for r in unclear),
         "knowledge_in_pack": _mean(len(r.knowledge) for r in ok) if ok else None,
         "knowledge_cited_rate": _share(r.knowledge_cited > 0 for r in ok),
+        "tools_in_pack": _mean(r.tools_in_pack for r in ok) if ok else None,
+        "tools_cited_rate": _share(r.tools_cited > 0 for r in ok),
         "second_pass_rate": _share(r.second_pass for r in ok),
         **(retrieval_scorecard(results) if any(r.retrieval for r in results) else {}),
         "latency_ms_mean": round(mean(r.latency_ms for r in ok)) if ok else None,
@@ -309,6 +314,9 @@ METRICS: dict[str, tuple[str, str]] = {
     "insufficient_handling": ("Insufficient-evidence handling", "share"),
     "knowledge_in_pack": ("Retrieved passages + incidents in the pack, mean", "number"),
     "knowledge_cited_rate": ("Reports citing knowledge (EV-DOC / EV-INC)", "share"),
+    # OPS-71: 0 when no MCP server is configured (the default).
+    "tools_in_pack": ("External tool results in the pack, mean", "number"),
+    "tools_cited_rate": ("Reports citing external tools (EV-TOOL)", "share"),
     # OPS-63. Not good or bad in itself: it shows how often the cap was used.
     "second_pass_rate": ("Weak first reports that got a second pass", "share"),
     "failed_runs": ("Failed runs", "count"),

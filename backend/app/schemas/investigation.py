@@ -10,6 +10,7 @@ from app.ai.rca_schema import RcaReport
 from app.models.investigation import Investigation
 from app.models.job import JobStatus
 from app.schemas.job import JobStepRead
+from app.schemas.mcp import McpToolCallRead
 from app.schemas.root_cause import RootCauseRead
 
 
@@ -128,6 +129,15 @@ class AnswerCreate(BaseModel):
     option: str = Field(min_length=1, max_length=50)
 
 
+class ToolEvidenceRead(BaseModel):
+    """OPS-71: which tool results went into the evidence pack."""
+
+    budget_chars: int
+    used_chars: int
+    in_pack: list[str]  # EV-TOOL IDs the model was shown
+    left_out: list[str]  # answered, but didn't fit
+
+
 class InvestigationRead(BaseModel):
     """An investigation, its progress (from its job) and, once done, its report."""
 
@@ -149,6 +159,9 @@ class InvestigationRead(BaseModel):
     attempts: list[AttemptRead] | None = None
     # OPS-64: the open question while the status is "waiting", else None.
     question: QuestionRead | None = None
+    # OPS-71: the external tool calls it made, and which results the model saw.
+    tool_calls: list[McpToolCallRead] = []
+    tool_evidence: ToolEvidenceRead | None = None
     job_id: int | None
     status: JobStatus | None
     error: str | None
@@ -189,6 +202,12 @@ class InvestigationRead(BaseModel):
             question=(
                 QuestionRead.model_validate(job.question)
                 if job and job.status == JobStatus.WAITING and job.question
+                else None
+            ),
+            tool_calls=[McpToolCallRead.model_validate(c) for c in investigation.tool_calls],
+            tool_evidence=(
+                ToolEvidenceRead.model_validate(investigation.tool_evidence)
+                if investigation.tool_evidence
                 else None
             ),
             job_id=investigation.job_id,

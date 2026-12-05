@@ -149,7 +149,7 @@ def test_failures_are_recorded_not_raised(servers, db_session):
     service = McpToolService(db_session)
 
     down = service.call_read("down", "anything")
-    assert down.status == McpCallStatus.FAILED and down.error.startswith("down")
+    assert down.status == McpCallStatus.FAILED and down.error.startswith("Unreachable: down")
 
     tool_error = service.call_read("monitoring", "recent_deployments", {"service": "toaster"})
     assert tool_error.status == McpCallStatus.FAILED

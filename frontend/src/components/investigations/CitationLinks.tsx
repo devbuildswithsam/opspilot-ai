@@ -2,10 +2,12 @@ import { Link } from 'react-router'
 
 import { useErrorGroups, useLogFiles } from '../../hooks/useLogs'
 import type { CitationItem, RetrievedItem } from '../../types/investigation'
+import type { McpToolCall } from '../../types/mcp'
 import {
   evidenceUrl,
   isDocumentEvidenceId,
   isIncidentEvidenceId,
+  isToolEvidenceId,
   parseLogEvidenceId,
   parseMarkerEvidenceId,
 } from '../../utils/evidence'
@@ -16,7 +18,8 @@ import {
  * - an error group opens its first sample line;
  * - a marker opens the Timeline tab;
  * - a knowledge base passage (EV-DOC) opens the passage the model was shown;
- * - a similar past incident (EV-INC) opens that incident's page.
+ * - a similar past incident (EV-INC) opens that incident's page;
+ * - an external tool result (EV-TOOL, OPS-71) opens what the tool answered.
  * IDs the citation check rejected are struck through, with the reason.
  */
 export function CitationLinks(props: {
@@ -26,6 +29,9 @@ export function CitationLinks(props: {
   /** The investigation's retrieved passages and incidents, by evidence ID (OPS-42). */
   references?: Map<string, RetrievedItem>
   onOpenReference?: (item: RetrievedItem) => void
+  /** The investigation's external tool calls, by evidence ID (OPS-71). */
+  toolCalls?: Map<string, McpToolCall>
+  onOpenToolCall?: (call: McpToolCall) => void
 }) {
   const files = useLogFiles(props.incidentId)
   const groups = useErrorGroups(props.incidentId)
@@ -71,6 +77,20 @@ export function CitationLinks(props: {
             >
               {reference.external_ref ?? id}
             </Link>
+          )
+        }
+        const toolCall = props.toolCalls?.get(id)
+        if (toolCall && isToolEvidenceId(id)) {
+          return (
+            <button
+              key={id}
+              type="button"
+              className="citation citation--reference"
+              title={`${id}: open what ${toolCall.server} answered`}
+              onClick={() => props.onOpenToolCall?.(toolCall)}
+            >
+              {toolCall.server} · {toolCall.tool}
+            </button>
           )
         }
         const line = parseLogEvidenceId(id)

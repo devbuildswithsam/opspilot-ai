@@ -5,6 +5,7 @@
     EV-MRK-5               timeline marker 5, added by an engineer
     EV-DOC-3#c2            knowledge base document 3, chunk 2 (counted from 0)
     EV-INC-10011           incident INC-10011, as a similar past incident (OPS-41)
+    EV-TOOL-12             external MCP tool call 12 and its (redacted) answer (OPS-71)
 
 Later stories add EV-MET-... The IDs are plain text,
 so they survive being written into a prompt and copied back by an LLM, and
@@ -74,8 +75,24 @@ class IncidentEvidence:
         return f"EV-INC-{self.number}"
 
 
+@dataclass(frozen=True)
+class ToolCallEvidence:
+    """What an external MCP tool answered (OPS-71): row `call_id` of
+    mcp_tool_calls, with its redacted result."""
+
+    call_id: int
+
+    def __str__(self) -> str:
+        return f"EV-TOOL-{self.call_id}"
+
+
 EvidenceRef = (
-    LogEvidence | GroupEvidence | MarkerEvidence | DocumentChunkEvidence | IncidentEvidence
+    LogEvidence
+    | GroupEvidence
+    | MarkerEvidence
+    | DocumentChunkEvidence
+    | IncidentEvidence
+    | ToolCallEvidence
 )
 
 _NUMBER = r"[1-9]\d{0,9}"  # no leading zeros, so each ID has exactly one spelling
@@ -84,7 +101,8 @@ _GROUP = rf"EV-GRP-(?P<incident>{_NUMBER})-(?P<fingerprint>[0-9a-f]{{{FINGERPRIN
 _MARKER = rf"EV-MRK-(?P<marker>{_NUMBER})"
 _DOC = rf"EV-DOC-(?P<document>{_NUMBER})#c(?P<chunk>0|{_NUMBER})"
 _INCIDENT = rf"EV-INC-(?P<incident_number>{_NUMBER})"
-_ANY = re.compile(rf"(?<![\w-])(?:{_LOG}|{_GROUP}|{_MARKER}|{_DOC}|{_INCIDENT})(?![\w:#-])")
+_TOOL = rf"EV-TOOL-(?P<tool_call>{_NUMBER})"
+_ANY = re.compile(rf"(?<![\w-])(?:{_LOG}|{_GROUP}|{_MARKER}|{_DOC}|{_INCIDENT}|{_TOOL})(?![\w:#-])")
 MAX_INT = 2_147_483_647  # the database's integer limit
 
 
@@ -102,6 +120,10 @@ def marker_evidence_id(marker_id: int) -> str:
 
 def document_chunk_evidence_id(document_id: int, chunk_index: int) -> str:
     return str(DocumentChunkEvidence(document_id, chunk_index))
+
+
+def tool_call_evidence_id(call_id: int) -> str:
+    return str(ToolCallEvidence(call_id))
 
 
 def incident_evidence_id(external_ref: str) -> str:
@@ -127,6 +149,9 @@ def parse_evidence_id(text: str) -> EvidenceRef:
     elif match["incident_number"] is not None:
         ref = IncidentEvidence(int(match["incident_number"]))
         numbers = (ref.number,)
+    elif match["tool_call"] is not None:
+        ref = ToolCallEvidence(int(match["tool_call"]))
+        numbers = (ref.call_id,)
     elif match["marker"] is not None:
         ref = MarkerEvidence(int(match["marker"]))
         numbers = (ref.marker_id,)

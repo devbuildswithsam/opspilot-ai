@@ -491,6 +491,7 @@ def test_the_evidence_endpoint_resolves_ev_inc_ids(api, seeded):
         "log_entry": None,
         "error_group": None,
         "marker": None,
+        "tool_call": None,
     }
     assert api.get("/api/evidence/EV-INC-99999999").status_code == 404
 

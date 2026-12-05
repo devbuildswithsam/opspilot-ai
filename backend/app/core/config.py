@@ -13,7 +13,7 @@ import hashlib
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, SecretStr, model_validator
@@ -51,6 +51,22 @@ class LlmPrice(BaseModel):
     output: float = Field(ge=0)
 
 
+# The values an investigation fills into a tool's arguments (OPS-71): an
+# argument written as "{affected_system}" gets the incident's affected system.
+INVESTIGATION_PLACEHOLDERS = ("{affected_system}", "{started_at}", "{incident_ref}")
+
+
+class InvestigationToolCall(BaseModel):
+    """One read tool an investigation calls (OPS-71), with its arguments.
+
+    String arguments may contain the placeholders above. OpsPilot's code
+    builds the call; the model never chooses tools or arguments (ADR 0015).
+    """
+
+    tool: str = Field(min_length=1)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
 class McpServerSetting(BaseModel):
     """An external MCP server OpsPilot may call (OPS-70, ADR 0015).
 
@@ -63,11 +79,19 @@ class McpServerSetting(BaseModel):
     command: list[str] | None = None  # or stdio: the command that starts it
     read_tools: list[str] = Field(default_factory=list)
     write_tools: list[str] = Field(default_factory=list)
+    # What an investigation asks this server (OPS-71). Read tools only.
+    investigation_calls: list[InvestigationToolCall] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _valid_server(self) -> Self:
         if bool(self.url) == bool(self.command):
             raise ValueError(f"MCP server {self.name!r}: give either url or command.")
+        for call in self.investigation_calls:
+            if call.tool not in self.read_tools:
+                raise ValueError(
+                    f"MCP server {self.name!r}: investigation_calls may only use read_tools "
+                    f"({call.tool!r} isn't one)."
+                )
         both = set(self.read_tools) & set(self.write_tools)
         if both:
             raise ValueError(
@@ -323,6 +347,11 @@ class Settings(BaseSettings):
     # A tool's answer is shortened to this many characters before it is
     # redacted, stored and (OPS-71) shown to the model.
     mcp_result_max_chars: int = Field(default=6000, ge=200, le=100_000)
+    # OPS-71: investigations call the servers' `investigation_calls` and give
+    # the (redacted) answers to the model as evidence, EV-TOOL-<id>. They take
+    # at most this share of EVIDENCE_SUMMARY_MAX_CHARS; the logs get the rest.
+    investigation_external_tools: bool = True
+    investigation_tools_share: float = Field(default=0.25, ge=0, le=0.6)
 
     @model_validator(mode="after")
     def _unique_mcp_server_names(self) -> Self:

@@ -111,6 +111,18 @@ def test_metrics_around_an_incident():
     assert latency["points"][0][1] < 500  # normal before the incident
     assert result["metrics"]["memory_percent"]["unusual"] is False
     assert len(latency["points"]) == 13  # 09:32 … 10:32, every 5 minutes
+    assert latency["unusual_from"] == "2026-11-28T10:02:00Z"
+    assert result["metrics"]["memory_percent"]["unusual_from"] is None
+
+
+def test_metrics_summary_only():
+    error, result = call(
+        "service_metrics",
+        {"service": "pos-app", "around": "2026-11-28T10:02:00Z", "points": False},
+    )
+    assert not error
+    assert "points" not in result["metrics"]["latency_p95_ms"]
+    assert len(str(result)) < 1200  # small enough for an investigation's evidence
 
 
 def test_a_quiet_service_has_nothing_unusual():

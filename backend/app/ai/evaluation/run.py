@@ -74,6 +74,7 @@ from app.evidence.ids import (
     IncidentEvidence,
     InvalidEvidenceId,
     LogEvidence,
+    ToolCallEvidence,
     find_evidence_ids,
     log_evidence_id,
     parse_evidence_id,
@@ -225,8 +226,21 @@ class ScenarioRun:
         result.citation_score = report.citation_score
         result.citations_total = len(cited)
         retrieval = investigation.retrieval or {}
-        self._key_evidence(result, incident_id, file_ids, cited, retrieval.get("used_chars", 0))
+        tools = investigation.tool_evidence or {}
+        self._key_evidence(
+            result,
+            incident_id,
+            file_ids,
+            cited,
+            retrieval.get("used_chars", 0) + tools.get("used_chars", 0),
+        )
         self._knowledge(result, retrieval, report.citation_check or {})
+        # OPS-71: external tool results shown to the model, and those cited.
+        valid = {
+            i for item in (report.citation_check or {}).get("items", []) for i in item["valid_ids"]
+        }
+        result.tools_in_pack = len(tools.get("in_pack", []))
+        result.tools_cited = sum(1 for i in valid if isinstance(_parse(i), ToolCallEvidence))
 
         saved = self.session.scalars(
             select(RootCause.status).where(RootCause.investigation_id == investigation.id)
@@ -316,7 +330,7 @@ class ScenarioRun:
         """Count key lines cited (directly or via their group) and present in the pack.
 
         The log part of the pack is rebuilt with the size it had: the limit minus
-        what the retrieved knowledge took (OPS-42)."""
+        what the retrieved knowledge (OPS-42) and the tool results (OPS-71) took."""
         budget = get_settings().evidence_summary_max_chars - knowledge_chars
         evidence = EvidenceService(self.session, budget)
         pack = find_evidence_ids(evidence.summary(incident_id).text)

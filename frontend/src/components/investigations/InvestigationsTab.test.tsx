@@ -11,6 +11,7 @@ import {
   requestedUrls,
   sentBodies,
 } from '../../test/render'
+import type { McpToolCall } from '../../types/mcp'
 import type {
   Attempt,
   EvidenceCheck,
@@ -160,6 +161,8 @@ function makeInvestigation(overrides: Partial<Investigation> = {}): Investigatio
     evidence_check: null,
     attempts: null,
     question: null,
+    tool_calls: [],
+    tool_evidence: null,
     job_id: 11,
     status: 'succeeded',
     error: null,
@@ -449,6 +452,80 @@ describe('Investigations tab', () => {
     expect(used).not.toHaveTextContent('1.03')
     await userEvent.click(within(used).getByRole('button', { name: /SOP-PAY-07/ }))
     expect(screen.getByRole('dialog', { name: 'Passage EV-DOC-4#c1' })).toBeInTheDocument()
+  })
+
+  it('opens the external tool result the report cites (OPS-71)', async () => {
+    const call: McpToolCall = {
+      id: 3,
+      evidence_id: 'EV-TOOL-3',
+      created_at: '2026-11-28T10:29:30Z',
+      server: 'monitoring',
+      tool: 'recent_deployments',
+      access: 'read',
+      arguments: { service: 'Payment gateway', hours: 48 },
+      status: 'succeeded',
+      error: null,
+      result: '{"deployments": [{"version": "2.4.0", "previous_version": "2.3.7"}]}',
+      truncated: false,
+      duration_ms: 42,
+      actor: 'opspilot-ai',
+      investigation_id: 1,
+      action_id: null,
+    }
+    const failed: McpToolCall = {
+      ...call,
+      id: 4,
+      evidence_id: 'EV-TOOL-4',
+      tool: 'open_alerts',
+      status: 'failed',
+      error: 'Unreachable: monitoring timed out',
+      result: null,
+    }
+    const investigation = makeInvestigation({
+      tool_calls: [call, failed],
+      tool_evidence: { budget_chars: 3000, used_chars: 400, in_pack: ['EV-TOOL-3'], left_out: [] },
+      report: {
+        ...REPORT,
+        content: {
+          ...REPORT.content,
+          findings: [
+            { statement: 'Payment gateway 2.4.0 went out at 09:57.', evidence_ids: ['EV-TOOL-3'] },
+          ],
+        },
+        citation_check: {
+          ...REPORT.citation_check!,
+          items: [
+            {
+              section: 'findings',
+              index: 0,
+              valid_ids: ['EV-TOOL-3'],
+              invalid: [],
+              supported: true,
+            },
+          ],
+        },
+      },
+    })
+    mockInvestigationBackend({ investigations: () => [investigation] })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const report = await screen.findByRole('article', { name: 'RCA report' })
+    const finding = within(report)
+      .getByText(/2\.4\.0 went out/)
+      .closest('li') as HTMLElement
+    await userEvent.click(
+      within(finding).getByRole('button', { name: 'monitoring · recent_deployments' }),
+    )
+    const panel = screen.getByRole('dialog', { name: 'Tool result EV-TOOL-3' })
+    expect(within(panel).getByText(/"previous_version": "2\.3\.7"/)).toBeInTheDocument()
+    expect(within(panel).getByText(/"service": "Payment gateway"/)).toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }))
+
+    const tools = within(report).getByRole('region', { name: 'External tools' })
+    expect(within(tools).getByText(/EV-TOOL-3 · succeeded · shown to the AI/)).toBeInTheDocument()
+    expect(within(tools).getByText('Unreachable: monitoring timed out')).toBeInTheDocument()
+    // A failed call has no answer to open.
+    expect(within(tools).queryByRole('button', { name: /open_alerts/ })).not.toBeInTheDocument()
   })
 
   it('says when the knowledge search found nothing or was skipped', async () => {

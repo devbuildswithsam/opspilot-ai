@@ -695,3 +695,52 @@ run, `20261205-124529`, on `main` at v0.2.0, on an empty database: prompt
 
 With no MCP server configured, nothing about the run may change: the new
 investigation step is skipped and nothing new reaches the model.
+
+## External tools in investigations (OPS-71)
+
+Investigations can call read tools on external MCP servers (the servers'
+`investigation_calls` in `MCP_SERVERS`) and give the redacted answers to the
+model as evidence, `EV-TOOL-<id>`. Two new metrics:
+
+- **External tool results in the pack, mean**: how many tool answers the
+  model was shown per scenario.
+- **Reports citing external tools (EV-TOOL)**: the share of reports with at
+  least one valid `EV-TOOL` citation.
+
+The runner rebuilds the log part of the pack with the size it really had:
+the limit minus what the knowledge **and** the tool results took.
+
+Two runs on an empty database (offline mock LLM, mock embedder), each with
+a freshly created database so the evidence IDs (and the mock's token
+counts) are comparable with the baseline:
+
+| Metric | P6 baseline `20261205-124529` | No MCP server `20261205-164747` | Mock monitoring server `20261205-164820` |
+|---|---|---|---|
+| Citation validity | 100% | 100% | 100% |
+| No hypothesis labelled confirmed | 100% | 100% | 100% |
+| Key evidence in the pack / recall | 95% / 31% | 95% / 31% | 95% / 31% |
+| Insufficient-evidence handling | 50% | 50% | 50% |
+| Reports citing knowledge | 31% | 31% | 31% |
+| External tool results in the pack, mean | – | 0.0 | 3.0 |
+| Reports citing external tools | – | 0% | 100% |
+| Failed runs | 0 | 0 | 0 |
+| Input / output tokens | 29,286 / 4,390 | **29,286 / 4,390** | 36,451 / 4,894 |
+| Latency, mean (mock) | 535 ms | 648 ms | 929 ms |
+
+- **No MCP server: no change.** The step is skipped, the evidence hash is
+  the same, the token counts are identical. (Latency on the mock is machine
+  noise: the Docker stack was running during these runs.)
+- **With the mock monitoring server:** three calls per scenario
+  (deployments, alerts, a metrics summary for the affected system around the
+  incident's start), all in the pack. No quality metric dropped. Key
+  evidence in the pack stayed at 95% even though the logs got less room.
+  Input tokens rose by about 24%, and latency by about 0.3 s (three HTTP
+  calls).
+- The mock LLM cites every tool result it is shown, so "100%" says the
+  pipeline works (shown, cited, accepted by the citation check), not that a
+  real model would use them well. Re-run with a real `LLM_PROVIDER` to judge
+  that.
+
+To repeat the second run, start the mock server (`docker compose up -d
+mcp-monitoring`) and set `MCP_SERVERS` to Docker Compose's value with the
+URL `http://127.0.0.1:8002/mcp` before `uv run python -m app.ai.evaluation.run`.
