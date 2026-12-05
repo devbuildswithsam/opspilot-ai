@@ -143,3 +143,38 @@ backend and worker containers get the whole file through `env_file`). In
 Docker, Compose always overrides the database host, the upload and sample-data
 folders, `JOB_EXECUTION` and the worker heartbeat file, so a `.env` written for
 local development (with `DATABASE_URL` pointing at `127.0.0.1`) still works.
+
+## Grafana demo (optional, OPS-78)
+
+A local Grafana OSS with **fictional** metrics, deployment annotations, a
+dashboard and one alert rule, for the Grafana integration (P7). It isn't part
+of the default stack.
+
+```powershell
+docker compose --profile grafana up -d     # starts grafana and runs grafana-seed once
+```
+
+- Open <http://localhost:3000> and sign in as `admin` with
+  `GRAFANA_ADMIN_PASSWORD` (default `opspilot-demo`: set your own in `.env`).
+  It listens on `127.0.0.1` only, and sign-up, usage reports, update checks
+  and plugin downloads are off.
+- **Data:** the `grafana-seed` service (`mock_servers/grafana_demo/seed.py`)
+  creates the `monitoring_demo` database in the same Postgres container, with:
+  - `service_metrics`, from the same fictional anomalies as the mock monitoring
+    server, so the sample incidents show up, e.g. 2026-11-28 10:00 for the
+    payment gateway and the POS app;
+  - `deployments`;
+  - a read-only role, `grafana_reader` (password `GRAFANA_DB_PASSWORD`),
+    which Grafana's Postgres data source uses. No Prometheus to run.
+- **Annotations:** one per fictional deployment, tagged `deployment`, shown
+  on the dashboard *OpsPilot demo: services*.
+- **Alert rule:** *High error rate*, a service above 10% over 5 minutes. The
+  seed starts a **live spike** on `payment-gateway` two minutes after it runs,
+  for two hours, so the alert really fires. Rerun the seed to start it again:
+  `docker compose --profile grafana run --rm grafana-seed`.
+- **A token for OpsPilot** (OPS-79):
+  `docker compose --profile grafana run --rm grafana-seed --token` prints a
+  new *Viewer* service-account token, once. Put it in `.env` as
+  `GRAFANA_TOKEN`.
+- Stop it with `docker compose --profile grafana stop grafana`. Its settings
+  live in the `grafana-data` volume, and the demo database in `pgdata`.

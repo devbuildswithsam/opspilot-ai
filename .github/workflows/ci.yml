@@ -231,10 +231,27 @@ jobs:
           done
           echo "Job ${job_id} did not finish:"; cat job.json; exit 1
 
+      - name: Optional Grafana demo starts with its fictional data (OPS-78)
+        run: |
+          docker compose --profile grafana up --detach --wait --wait-timeout 180 grafana
+          docker compose --profile grafana run --rm grafana-seed | tee grafana-seed.txt
+          grep -q "deployment annotations" grafana-seed.txt
+          auth="admin:opspilot-demo"
+          curl --fail --silent -u "$auth" "http://127.0.0.1:3000/api/dashboards/uid/opspilot-demo" > /dev/null
+          curl --fail --silent -u "$auth" "http://127.0.0.1:3000/api/annotations?tags=deployment&limit=100" > notes.json
+          curl --fail --silent -u "$auth" -H "Content-Type: application/json"             -d '{"queries":[{"refId":"A","datasource":{"uid":"opspilot-demo-pg"},"rawSql":"SELECT count(*) AS n FROM service_metrics","format":"table"}],"from":"now-1h","to":"now"}'             "http://127.0.0.1:3000/api/ds/query" > query.json
+          python3 - <<'PY'
+          import json
+          assert len(json.load(open("notes.json"))) == 13
+          frame = json.load(open("query.json"))["results"]["A"]["frames"][0]
+          assert frame["data"]["values"][0][0] > 10000, frame
+          print("Grafana: dashboard, 13 annotations and the Postgres data source work")
+          PY
+
       - name: Show logs (only if something failed)
         if: failure()
         run: docker compose logs
 
       - name: Stop and remove everything
         if: always()
-        run: docker compose down --volumes
+        run: docker compose --profile grafana down --volumes

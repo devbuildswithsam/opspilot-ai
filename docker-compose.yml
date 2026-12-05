@@ -187,6 +187,67 @@ services:
       retries: 3
       start_period: 10s
 
+  # Optional (OPS-78): Grafana OSS with fictional metrics, deployment
+  # annotations, a dashboard and an alert rule, for the Grafana integration
+  # (P7). Not started by default: `docker compose --profile grafana up -d`.
+  # Open http://localhost:3000 (admin / GRAFANA_ADMIN_PASSWORD).
+  grafana:
+    image: grafana/grafana-oss:12.0.0
+    profiles: ["grafana"]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      # A local demo default: set your own in .env.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-opspilot-demo}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Self-hosted and offline: no usage reports, update checks, news or
+      # plugin downloads.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # Read by the data source file (the read-only role grafana-seed creates).
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana-reader}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # Runs once with the grafana profile: fills the demo database and adds the
+  # deployment annotations (mock_servers/grafana_demo/seed.py). Safe to rerun:
+  # `docker compose --profile grafana run --rm grafana-seed`.
+  grafana-seed:
+    build: ./backend
+    profiles: ["grafana"]
+    restart: "no"
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-opspilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opspilot}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-grafana-reader}
+      GRAFANA_URL: http://grafana:3000
+      GRAFANA_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-opspilot-demo}
+    entrypoint: ["python", "-m", "mock_servers.grafana_demo.seed"]
+    depends_on:
+      db:
+        condition: service_healthy
+      grafana:
+        condition: service_healthy
+
   frontend:
     build: ./frontend
     restart: unless-stopped
@@ -206,3 +267,4 @@ services:
 volumes:
   pgdata:
   uploads:
+  grafana-data:
