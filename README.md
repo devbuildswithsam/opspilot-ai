@@ -115,7 +115,7 @@ docker compose up --build -d --wait
 ```
 
 The first build takes a few minutes. `--wait` returns once the four services
-are up (db, backend and frontend report *healthy*, the worker *running*);
+report *healthy*;
 check with `docker compose ps`. The backend applies the database migrations
 itself.
 
@@ -201,10 +201,9 @@ docker compose exec backend python -m app.scripts.try_llm   # one call, recorded
 
 **Real embeddings** (semantic instead of keyword-level search) use Ollama with
 `EMBEDDING_PROVIDER=openai_compatible`, `EMBEDDING_MODEL=nomic-embed-text`,
-`EMBEDDING_DIMENSION=768`, then a rebuild of the index
-(`python -m app.scripts.reembed --start`). In Milestone 1 the embedding
-settings only reach the backend when you run it outside Docker (see
-[Limitations](#limitations) and [docs/development.md](docs/development.md)).
+`EMBEDDING_DIMENSION=768` and, in Docker,
+`EMBEDDING_BASE_URL=http://host.docker.internal:11434/v1`, then a rebuild of
+the index (`docker compose exec backend python -m app.scripts.reembed --start`).
 
 ## Configuration
 
@@ -218,18 +217,31 @@ empty value uses the default. Nothing needs to be set for the quick start.
 | Files and limits | `UPLOAD_DIR`, `LOG_UPLOAD_MAX_BYTES`, `DOCUMENT_UPLOAD_MAX_BYTES`, `DOCUMENT_MAX_PAGES`, `SAMPLE_DATA_DIR`, `EVALUATION_DIR` | Where uploads and sample data live, size and page limits |
 | Redaction and evidence | `REDACTION_REDACT_IPS`, `REDACTION_CUSTOM_RULES`, `EVIDENCE_SUMMARY_MAX_CHARS` | Extra redaction rules; the size of the evidence sent to the LLM |
 | LLM | `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_JSON_MODE`, `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`, `LLM_TEMPERATURE`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_PRICES` | Which model answers, and how |
-| Background jobs | `JOB_EXECUTION`, `JOB_POLL_SECONDS`, `JOB_STALE_SECONDS` | Worker behaviour |
+| Background jobs | `JOB_EXECUTION`, `JOB_POLL_SECONDS`, `JOB_STALE_SECONDS`, `WORKER_HEARTBEAT_FILE`, `WORKER_HEARTBEAT_MAX_AGE_SECONDS` | Worker behaviour and its healthcheck |
 | Embeddings and chunking | `EMBEDDING_PROVIDER`, `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_MODEL_VERSION`, `EMBEDDING_API_KEY`, `EMBEDDING_DIMENSION`, `EMBEDDING_BATCH_SIZE`, `EMBEDDING_TIMEOUT_SECONDS`, `EMBEDDING_MAX_RETRIES`, `CHUNK_SIZE_CHARS`, `CHUNK_OVERLAP_CHARS` | How text becomes vectors. Changing these needs a rebuilt index |
 | Knowledge search | `RAG_TOP_K`, `RAG_MIN_SCORE`, `RAG_MIN_KEYWORD_COVERAGE` | Relevance check before a knowledge answer |
 | Similar incidents | `SIMILAR_INCIDENTS_TOP_K`, `SIMILAR_INCIDENTS_MIN_SCORE`, `SIMILAR_INCIDENTS_RESOLUTION_BOOST`, `SIMILAR_INCIDENTS_AUTO_EMBED` | Ranking and automatic re-embedding of incidents |
 | Investigations | `RCA_PROMPT_VERSION`, `INVESTIGATION_RETRIEVAL_SHARE`, `INVESTIGATION_RAG_TOP_K`, `INVESTIGATION_SIMILAR_TOP_K`, `INVESTIGATION_RAG_MIN_SCORE`, `INVESTIGATION_SIMILAR_MIN_SCORE` | Prompt version and how much retrieved material goes into the evidence pack |
 
-**In Docker Compose**, only the settings listed under `backend.environment` in
-[`docker-compose.yml`](docker-compose.yml) are passed to the containers: the
-app, database, audit actor, upload limits, `REDACTION_REDACT_IPS`,
-`EVIDENCE_SUMMARY_MAX_CHARS` and the five main `LLM_*` settings. The others
-keep their defaults there. Outside Docker every setting in `.env` applies.
-Invalid values stop the app at start-up with a clear message.
+**In Docker Compose** the backend and worker containers get the whole `.env`
+file (`env_file` in [`docker-compose.yml`](docker-compose.yml); without a
+`.env` they use the defaults). A few values are always set by Compose, because
+they must point inside the Docker network: the database connection
+(`POSTGRES_HOST=db`, and `DATABASE_URL` is ignored there), `SAMPLE_DATA_DIR`,
+`UPLOAD_DIR`, `JOB_EXECUTION=worker` and `WORKER_HEARTBEAT_FILE`. After
+changing `.env`, run `docker compose up -d` to recreate the containers. URLs
+in `.env` are used as they are: inside a container `localhost` is the
+container itself, so use `host.docker.internal` for a service on your machine
+(such as Ollama). Invalid values stop the app at start-up with a clear message.
+
+Docker Compose and the backend read `.env` with slightly different rules for
+backslashes. For a value that contains one (a regular expression in
+`REDACTION_CUSTOM_RULES`), use the double-quoted form shown in `.env.example`.
+
+The **worker healthcheck** is cheap: the worker touches a heartbeat file each
+time round its loop, and `python -m app.jobs.healthcheck` reports *healthy*
+while the file is younger than `WORKER_HEARTBEAT_MAX_AGE_SECONDS` (default
+900 s, longer than a long job, because the file is only touched between jobs).
 
 ## Sample data and scripts
 
@@ -314,10 +326,6 @@ Honest notes for Milestone 1:
   share words with the question, not ones that mean the same thing. The
   default relevance thresholds are tuned for it; with a real model, re-tune
   them (see `.env.example`).
-- **In Docker, only some settings are configurable** (see
-  [Configuration](#configuration)): embeddings, chunking, RAG and investigation
-  settings keep their defaults inside the containers. Run the backend outside
-  Docker to change them.
 - **The evaluation runner runs outside Docker** (it needs the `evaluation/`
   folder and the dev dependencies).
 - **Documents:** no OCR (scanned PDFs without a text layer fail with a clear

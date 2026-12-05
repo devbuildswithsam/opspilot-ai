@@ -138,6 +138,8 @@ plus a `compose` job that builds the whole stack from a clean checkout.
 
 Settings are read from environment variables or a `.env` file (see
 `.env.example` and the [configuration overview](../README.md#configuration)).
-When you run the backend outside Docker, **every** setting in `.env` applies;
-in Docker Compose only the ones listed in `docker-compose.yml` reach the
-containers (see [Limitations](../README.md#limitations)).
+Every setting in `.env` applies both outside Docker and in Docker Compose (the
+backend and worker containers get the whole file through `env_file`). In
+Docker, Compose always overrides the database host, the upload and sample-data
+folders, `JOB_EXECUTION` and the worker heartbeat file, so a `.env` written for
+local development (with `DATABASE_URL` pointing at `127.0.0.1`) still works.

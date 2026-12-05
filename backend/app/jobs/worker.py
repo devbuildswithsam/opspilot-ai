@@ -8,6 +8,10 @@ failed (they can be retried) and logs whether the knowledge index matches the
 embedding settings (OPS-43: a warning says how to rebuild it). Then it
 repeatedly claims the oldest queued job and runs it. You can start several
 workers: SKIP LOCKED makes sure each job is taken by exactly one.
+
+When WORKER_HEARTBEAT_FILE is set (docker-compose.yml does), the worker touches
+that file each time round its loop; `python -m app.jobs.healthcheck` checks
+that it is fresh (OPS-58).
 """
 
 import argparse
@@ -18,6 +22,7 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, suppress
 from datetime import timedelta
+from pathlib import Path
 from types import FrameType
 
 from sqlalchemy.orm import Session
@@ -41,7 +46,18 @@ class Worker:
         self.session_factory = session_factory or get_sessionmaker()
         self.poll_seconds = poll_seconds if poll_seconds is not None else settings.job_poll_seconds
         self.stale_after = timedelta(seconds=settings.job_stale_seconds)
+        self.heartbeat_file: Path | None = settings.worker_heartbeat_file
         self.stopping = False
+
+    def beat(self) -> None:
+        """Touch the heartbeat file (if configured): "this worker is alive"."""
+        if self.heartbeat_file is None:
+            return
+        try:
+            self.heartbeat_file.parent.mkdir(parents=True, exist_ok=True)
+            self.heartbeat_file.touch()
+        except OSError as exc:  # never stop running jobs because of the heartbeat
+            logger.warning("Could not touch heartbeat file %s: %s", self.heartbeat_file, exc)
 
     def recover(self) -> int:
         with self.session_factory() as session:
@@ -69,6 +85,7 @@ class Worker:
 
     def run_forever(self) -> None:
         while not self.stopping:
+            self.beat()
             if not self.run_one():
                 time.sleep(self.poll_seconds)
 
