@@ -1259,3 +1259,63 @@ code {
   margin: 0.15rem 0 0;
   font-size: 0.9em;
 }
+
+/* External MCP servers on System status (OPS-70) */
+.mcp-servers {
+  margin-top: 2rem;
+}
+
+.mcp-server h3 {
+  margin: 0 0 0.25rem;
+}
+
+.mcp-server__error,
+.mcp-tools__warning {
+  color: var(--bad-text);
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+}
+
+.mcp-tools {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.mcp-tools th,
+.mcp-tools td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.35rem 0.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.mcp-tools code,
+.mcp-tools .badge {
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+/* Phones: one block per tool instead of three cramped columns. */
+@media (max-width: 600px) {
+  .mcp-tools thead {
+    display: none;
+  }
+
+  .mcp-tools tr,
+  .mcp-tools td {
+    display: block;
+  }
+
+  .mcp-tools tr {
+    border-top: 1px solid var(--border);
+    padding: 0.5rem 0;
+  }
+
+  .mcp-tools td {
+    border: 0;
+    padding: 0.1rem 0;
+  }
+}

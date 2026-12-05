@@ -159,6 +159,17 @@ jobs:
           grep -q 'WRITE  acknowledge_alert' monitoring.txt
           grep -q '"id": "ALR-2008"' monitoring.txt
 
+      - name: OpsPilot calls an allowed read tool and refuses a write tool (OPS-70)
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/mcp/servers | tee servers.json
+          grep -q '"reachable":true' servers.json
+          grep -q '"name":"acknowledge_alert"[^}]*"access":"write"' servers.json
+          curl --fail --silent --show-error -X POST -H 'Content-Type: application/json'             -d '{"server": "monitoring", "tool": "open_alerts", "arguments": {"service": "order-api"}}'             http://127.0.0.1:8080/api/mcp/calls | tee call.json
+          grep -q '"status":"succeeded"' call.json
+          code=$(curl --silent -o refused.json -w '%{http_code}' -X POST -H 'Content-Type: application/json'             -d '{"server": "monitoring", "tool": "acknowledge_alert", "arguments": {"alert_id": "ALR-2012", "note": "x"}}'             http://127.0.0.1:8080/api/mcp/calls)
+          cat refused.json
+          test "$code" = 403
+
       - name: The worker runs background jobs
         run: |
           docker compose exec -T backend python -m app.scripts.demo_job --seconds 0 | tee demo.txt

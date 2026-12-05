@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { McpServersPanel } from '../components/McpServersPanel'
 import { fetchHealth, type HealthResponse } from '../services/api'
 
 // The page is always in exactly one of these states. Modelling it as one
@@ -81,6 +82,9 @@ export function StatusPage() {
       <button type="button" onClick={refresh} disabled={state.kind === 'loading'}>
         Refresh
       </button>
+
+      {/* External MCP servers (OPS-70): only worth asking when the API answers. */}
+      {state.kind === 'success' && <McpServersPanel />}
     </section>
   )
 }

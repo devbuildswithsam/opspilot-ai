@@ -63,6 +63,14 @@ services:
       JOB_EXECUTION: worker
       # Used by the worker's healthcheck (python -m app.jobs.healthcheck).
       WORKER_HEARTBEAT_FILE: /tmp/opspilot-worker-heartbeat
+      # External MCP servers (OPS-70): the mock monitoring server below, by its
+      # service name. Like DATABASE_URL, a value in .env usually points to
+      # 127.0.0.1 (this container here), so Docker sets its own. Edit it here
+      # to add servers; "[]" turns external tools off.
+      MCP_SERVERS: >-
+        [{"name": "monitoring", "url": "http://mcp-monitoring:8002/mcp",
+        "read_tools": ["list_services", "recent_deployments", "service_metrics", "open_alerts"],
+        "write_tools": ["acknowledge_alert"]}]
     # Note: URLs in .env (LLM_BASE_URL, EMBEDDING_BASE_URL) are used as they
     # are. For a local Ollama use http://host.docker.internal:11434/v1: inside
     # a container, "localhost" is the container itself.

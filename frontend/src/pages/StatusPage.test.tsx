@@ -7,12 +7,17 @@ import { StatusPage } from './StatusPage'
 
 // Helpers that replace the browser's fetch() with a fake for one test.
 // (vite.config.ts sets unstubGlobals, so the real fetch comes back afterwards.)
+function json(body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+// The page also asks for the MCP servers (OPS-70): none configured here.
 function mockHealth(body: HealthResponse) {
-  const fetchMock = vi.fn().mockResolvedValue(
-    new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    }),
+  const fetchMock = vi.fn((path: string) =>
+    Promise.resolve(path === '/api/mcp/servers' ? json([]) : json(body)),
   )
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
@@ -75,6 +80,7 @@ describe('StatusPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
 
     expect(await screen.findByText('unavailable')).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const healthCalls = fetchMock.mock.calls.filter(([path]) => path === '/api/health')
+    expect(healthCalls).toHaveLength(2)
   })
 })

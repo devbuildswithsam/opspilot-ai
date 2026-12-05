@@ -2071,3 +2071,37 @@ gets the same answer. Tests and evaluation runs stay repeatable.
 the client must refuse it unless it's on the write allowlist *and* an
 engineer approved it. The annotation is a hint from the server, not a
 permission. OpsPilot's own configuration decides.
+
+## OPS-70: OpsPilot as an MCP client, with permission rules (2026-12-05)
+
+**Allowlist, not denylist.** A tool OpsPilot hasn't been told about can't be
+called, even if the server offers it. New tools on a server never become
+callable by surprise.
+
+**Trust the server's hints only in one direction.** MCP tools carry hints
+such as `readOnlyHint`. They're written by whoever runs the server, so they
+can be wrong. OpsPilot uses them only to be *stricter*: a tool our settings
+call "read" but the server calls "not read-only" becomes a write tool. A
+server saying "read-only" never makes a write tool callable.
+
+**Record refusals too.** A refused call gets a row and an audit event, just
+like a successful one. If something tries to call a write tool, an engineer
+can see it later.
+
+**Redact, then shorten.** Cutting the text first could cut an email address
+in half, and the redactor wouldn't recognise half an address. So the whole
+answer is redacted first, then shortened (and a half placeholder at the end
+is dropped).
+
+**One connection per call.** The SDK is async and our code is sync. Each
+call opens a connection inside `anyio.run(...)`, lists the tools, checks the
+permission on the *same* connection, calls, and closes. Slower than a
+pooled connection, but simple and safe, and calls are rare.
+
+**Errors inside anyio come wrapped.** An exception raised inside the client's
+task group arrives wrapped in an `ExceptionGroup`. The client unwraps it to
+tell "permission refused" apart from "server down".
+
+**Visual check found a real bug.** The tool table looked fine in tests but
+broke names into single letters on the page (a global `overflow-wrap:
+anywhere`). On phones it now shows one block per tool.
