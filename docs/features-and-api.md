@@ -482,6 +482,33 @@ servers.
 |---|---|---|
 | POST | `/api/incidents/{id}/integrations/{name}` | Run the reads `name` plans for the incident (Jira: one related-issue search). Returns the recorded calls. 404 unknown incident or system, 409 off or not configured |
 
+### Jira: an approved defect creates the issue (OPS-77)
+
+- With `JIRA_ADAPTER=real` and the Jira settings complete, **Send** on an
+  approved `jira_defect` action creates an issue in `JIRA_DEFECT_PROJECT`
+  (which must be in `JIRA_PROJECTS`), of type `JIRA_DEFECT_ISSUE_TYPE`
+  (default `Bug`), with `POST /rest/api/3/issue`.
+  - The summary, description and labels are sent **exactly as approved**,
+    plus the label `opspilot`.
+  - Spaces in labels become dashes; Jira doesn't allow spaces.
+  - The description ends with one line saying which pending action, incident
+    and approver it came from.
+  - The priority goes into the description, because Jira's priority field
+    differs per site.
+- The action's result keeps the issue key and link (`external_ref`, `url`).
+  The Actions panel links to the issue.
+- If Jira says no (wrong issue type, no permission, not reachable), the
+  action becomes **failed** with Jira's message, and nothing is retried
+  automatically.
+- With Jira off, mock or not configured: the mock executor, as before
+  (`MOCK-DEF-<id>`, nothing sent). Real mode without `JIRA_DEFECT_PROJECT`
+  fails the action with a clear message instead of pretending.
+- **No other path.** The executor takes an `ApprovedAction`, `get_executor`
+  is the only place that builds it, and `ActionService.execute` is the only
+  caller. A test reads the code and checks that the only non-GET requests in
+  the backend are Jira's search (a read sent as POST) and this executor's
+  create.
+
 ## Evaluation scenarios
 
 [`evaluation/scenarios/`](../evaluation/scenarios/) holds 16 synthetic incidents with a **known, planted root cause**: disk full, OOM, pool exhaustion, expired certificate, token expiry, queue backlog, DNS, rate limit, date-format change, bad releases, and two deliberately unclear cases. Each has a symptoms-only `incident.json`, generated `logs/` and a hand-written `ground_truth.yaml` (the answer key and a scoring rubric). Details: [docs/evaluation.md](evaluation.md).

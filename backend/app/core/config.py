@@ -378,6 +378,8 @@ class Settings(BaseSettings):
     jira_projects: list[str] = Field(default_factory=list)
     # Approved defects are created here; it must be one of JIRA_PROJECTS.
     jira_defect_project: str | None = None
+    # The issue type approved defects are created as (it must exist in that project).
+    jira_defect_issue_type: str = Field(default="Bug", min_length=1, max_length=50)
     # Related-issue searches look back this many days before the incident.
     jira_lookback_days: int = Field(default=365, ge=1, le=3650)
     # At most this many issues per search.

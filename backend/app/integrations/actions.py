@@ -11,9 +11,11 @@ It is enforced by types, not just by an `if`:
   any action whose status isn't "approved".
 
 So code that wants to write somewhere has to go through the approval check.
-Executors: the mock (writes nothing, returns a fake reference) for ITSM and
-Jira actions, and `McpWriteExecutor` (app/services/mcp_tool_service.py) for
-external MCP write tools (OPS-72), which `ActionService.execute` picks.
+Executors: the mock (writes nothing, returns a fake reference) for ITSM
+actions and for Jira when it isn't configured, the Jira Cloud executor for an
+approved `jira_defect` with JIRA_ADAPTER=real (OPS-77), and
+`McpWriteExecutor` (app/services/mcp_tool_service.py) for external MCP write
+tools (OPS-72), which `ActionService.execute` picks.
 """
 
 from dataclasses import dataclass, field
@@ -96,6 +98,24 @@ class MockActionExecutor:
 _mock = MockActionExecutor()
 
 
-def get_executor(target_system: str) -> ActionExecutor:
-    """The executor for a target system. M1: the mock for every system."""
+def get_executor(target_system: str, transport: Any = None) -> ActionExecutor:
+    """The executor for a target system.
+
+    - Jira (OPS-77): with JIRA_ADAPTER=real and its settings complete, the
+      Jira Cloud executor (it creates the issue in JIRA_DEFECT_PROJECT).
+      Off, mock or not configured: the mock, as before.
+    - Everything else: the mock.
+    """
+    if target_system == "jira":
+        # Imported here: the Jira module imports this one.
+        from app.core.config import get_settings
+        from app.integrations.adapters import registry
+        from app.integrations.adapters.jira.write import JiraDefectExecutor
+        from app.integrations.http import urllib_transport
+
+        settings = get_settings()
+        if registry.mode("jira", settings) == "real" and not registry.missing_settings(
+            "jira", settings
+        ):
+            return JiraDefectExecutor(settings, transport or urllib_transport)
     return _mock

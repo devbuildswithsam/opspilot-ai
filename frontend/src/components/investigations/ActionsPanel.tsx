@@ -129,7 +129,7 @@ function ActionItem({ action }: { action: PendingAction }) {
       )}
       {action.status === 'executed' && action.result && (
         <p>
-          Sent: <code>{String(action.result.external_ref ?? '')}</code>{' '}
+          Sent: <ExternalRef result={action.result} />{' '}
           <span className="muted">{String(action.result.message ?? '')}</span>
         </p>
       )}
@@ -362,5 +362,18 @@ function EditButtons(props: { busy: boolean; error: Error | null; onCancel: () =
         </button>
       </div>
     </>
+  )
+}
+
+/** The outside system's reference, linked when it gave a web page (e.g. the
+ * Jira issue an approved defect created, OPS-77). Only http(s) links. */
+function ExternalRef({ result }: { result: Record<string, unknown> }) {
+  const ref = String(result.external_ref ?? '')
+  const url = typeof result.url === 'string' && /^https?:\/\//i.test(result.url) ? result.url : null
+  if (!url) return <code>{ref}</code>
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer">
+      <code>{ref}</code>
+    </a>
   )
 }
