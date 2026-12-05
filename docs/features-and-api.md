@@ -517,6 +517,43 @@ servers.
   is on and reachable). **Check Grafana** runs the same reads and shows a
   metrics table, the annotations and the alert changes, as plain text.
 
+### CRM: customer and order context (OPS-81)
+
+- **Mock** (`CRM_ADAPTER=mock`, Docker's default): a fictional CRM with 6
+  customers, 28 orders and their card/UPI payments, no account. It matches
+  the sample data:
+  - the 20 test orders in INC-10017's logs;
+  - `ORD-5530001`…`ORD-5530008`, card payments that timed out at the tills on
+    2026-11-28 (the payment gateway incident).
+- **References, not searches.** OpsPilot's code (never the model) finds order
+  and customer references in the incident's title, description and log
+  messages: `CRM_ORDER_PATTERN` (default `ORD-[0-9]{5,10}`) and
+  `CRM_CUSTOMER_PATTERN` (default `CUST-[0-9]{3,10}`). Both run in Postgres
+  and Python, so only simple patterns are allowed. At most
+  `CRM_MAX_REFERENCES` (3) lookups per incident, orders first.
+- **Operations:**
+  - `lookup_order` (`order_id`): the order, its customer and up to 5 payments;
+  - `lookup_customer` (`customer_id`): the customer, the order count and the
+    5 latest orders.
+  - The argument must match the pattern exactly. There is no free-text search.
+- **Data minimisation:**
+  1. Answers carry only the fields in `CRM_FIELDS` (an allowlist: ids,
+     segment, tier, region, status, totals, channel, store, payment status
+     and failure reason).
+  2. Names, emails, phones, addresses and card numbers are dropped even if
+     someone adds them to `CRM_FIELDS`.
+  3. The redactor then runs on what is left before it is stored, shown or
+     sent to a model.
+  4. Every lookup is recorded (`EV-TOOL-<id>`) and audited
+     (`integration.called`).
+- **In investigations:** the lookups are made in the `external_tools` step and
+  cited like other tool evidence. Three lookups take about 2,000 characters of
+  the 3,000-character tool budget. A test proves that none of the mock CRM's
+  personal fields reach the model.
+- **On the incident page:** a *Customers and orders (CRM)* panel (when the CRM
+  is on). **Look up orders and customers** shows each order with its
+  customer and payments, as plain text.
+
 ### Grafana alerts open incidents (OPS-80)
 
 - **Webhook:** `POST /api/integrations/grafana/webhook`, for Grafana's

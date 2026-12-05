@@ -2372,3 +2372,31 @@ instead. The `X-Disable-Provenance` header keeps it editable in Grafana's UI.
 **Check the same identity from both doors.** The end-to-end check created
 an incident through the webhook, then polled Grafana's alert list. It got
 "unchanged", which proved the two paths see the same fingerprint.
+
+
+## OPS-81: Customer data without the person (2026-12-06)
+
+**Minimise before you redact.** Redaction catches patterns (emails, phones,
+card numbers). It can't recognise that "Kabir Singh" is a name. So the first
+line of defence is to *never fetch* a field you don't need. The CRM adapter
+keeps only an allowlist of fields (`CRM_FIELDS`), drops a fixed list of
+personal fields even if someone adds them, and only then hands the answer to
+the redactor. That is defence in depth: two independent layers, so one
+mistake doesn't leak data.
+
+**Test with the dangerous data present.** The mock CRM's records include
+names, emails, phones, addresses and a test card number on purpose. The tests
+look for each of them in the answers, in the stored tool calls and in every
+message sent to the (mock) model. If one ever appeared, a test would fail.
+
+**Look up by reference, never by search.** The adapter accepts only exact
+references that match a pattern (`ORD-1234567`). The references come from the
+incident's own text and logs, found by OpsPilot's code. A model can't ask the
+CRM "list all customers in Pune", because no such operation exists.
+
+**One pattern, two engines.** The same pattern filters log messages in
+Postgres (`~`) and extracts references in Python (`re`). Their regex dialects
+differ, so the setting allows only the small common subset: letters, digits,
+`- _ [ ] { } , |`. A pattern that would behave differently is refused at
+start-up.
+

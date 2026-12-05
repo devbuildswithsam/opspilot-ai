@@ -22,14 +22,19 @@ from app.core.config import INTEGRATION_NAMES, get_settings
 from app.core.errors import NotFoundError, RequestRejected
 from app.integrations.adapters import registry
 from app.integrations.adapters.base import IncidentFacts, IntegrationAdapter, Read
+from app.integrations.adapters.crm import common as crm_common
 from app.integrations.http import IntegrationError, IntegrationUnavailable, Transport
 from app.models.incident import Incident
 from app.models.mcp_tool_call import McpCallStatus, McpToolCall
 from app.preprocessing.redaction import Redactor
 from app.repositories.incident_repository import IncidentRepository
+from app.repositories.log_entry_repository import LogEntryRepository
 from app.repositories.mcp_tool_call_repository import McpToolCallRepository
 from app.services.audit_service import AuditService
 from app.services.mcp_tool_service import UNREACHABLE, shorten
+
+# OPS-81: at most this many matching log messages are scanned for references.
+LOG_MESSAGES_SCANNED = 500
 
 STATE_HELP = {
     "off": "Off: nothing is called. Set {env}=mock or real.",
@@ -99,15 +104,30 @@ class IntegrationService:
 
     # --- reads planned from an incident ------------------------------------------------
 
-    @staticmethod
-    def incident_facts(incident: Incident) -> IncidentFacts:
+    def incident_facts(self, incident: Incident) -> IncidentFacts:
+        orders: list[str] = []
+        customers: list[str] = []
+        if self.adapter("crm") is not None:
+            orders, customers = self.crm_references(incident)
         return IncidentFacts(
             incident_id=incident.id,
             title=incident.title,
             affected_system=(incident.affected_system or "").strip(),
             started_at=incident.started_at or incident.detected_at or incident.created_at,
             incident_ref=incident.external_ref,
+            order_refs=tuple(orders),
+            customer_refs=tuple(customers),
         )
+
+    def crm_references(self, incident: Incident) -> tuple[list[str], list[str]]:
+        """Order and customer references in the incident's title, description
+        and logs (OPS-81). Found by OpsPilot's code, never by a model."""
+        patterns = [self.settings.crm_order_pattern, self.settings.crm_customer_pattern]
+        messages = LogEntryRepository(self.session).messages_matching(
+            incident.id, patterns, LOG_MESSAGES_SCANNED
+        )
+        texts = [incident.title, incident.description or "", *messages]
+        return crm_common.find_references(texts, self.settings)
 
     def planned_reads(self, name: str, facts: IncidentFacts) -> list[Read]:
         """The reads `name`'s adapter plans for this incident (none when off)."""
