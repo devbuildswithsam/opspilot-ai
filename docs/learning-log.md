@@ -2291,3 +2291,27 @@ rejects outright (spaces in labels).
 **Fail loudly, not quietly.** Real mode without a defect project could have
 fallen back to the mock, but then the engineer would think an issue exists.
 Instead the action fails with "JIRA_DEFECT_PROJECT isn't set".
+
+## OPS-78: A real Grafana on a small machine (2026-12-06)
+
+**Profiles keep optional services optional.** `profiles: ["grafana"]` means
+`docker compose up` ignores Grafana; `docker compose --profile grafana up`
+adds it. The default stack, and CI's main check, don't change.
+
+**Provisioning: configuration as files.** Grafana reads data sources,
+dashboards and alert rules from YAML and JSON files at startup. Nothing is
+clicked together by hand, so the setup is reviewable and repeatable.
+
+**No Prometheus needed.** Grafana can query Postgres directly. The metrics
+are a plain table, and a read-only database role means Grafana can't change
+anything.
+
+**Fake time, real alerts.** The sample incidents are in the past, but alert
+rules look at "now". So the seed writes a live spike a few minutes ahead,
+and the alert really fires: a good target for the webhook story.
+
+**Surprise of the day.** Grafana replaces `$NAME` with environment variables
+in *some* provisioning files (data sources), not in others (alert rules). The
+first try escaped the alert templates as `$$labels`, and Grafana refused them
+with "bad character '$'". The logs said exactly what was wrong; a test now
+guards it.
