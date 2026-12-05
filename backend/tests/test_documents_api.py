@@ -5,11 +5,13 @@ rolled back. Ingestion jobs run inline (conftest), except in the worker tests.
 """
 
 import hashlib
+import io
 from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfWriter
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
@@ -113,7 +115,8 @@ def test_upload_pdf_keeps_page_numbers(api):
     assert body["file_type"] == "pdf" and body["content_type"] == "application/pdf"
     assert body["status"] == "ready"
     assert body["page_count"] == 3
-    assert body["title"] == "rca INC 10006 loyalty consumer oom"  # from the file name
+    # No title typed and no metadata title: the first line of page 1 (OPS-59).
+    assert body["title"] == "Root cause analysis: Loyalty points not credited after purchase"
     assert "3 pages" in body["job"]["steps"][0]["message"]
     assert "6 header/footer lines" in body["job"]["steps"][0]["message"]
 
@@ -137,9 +140,13 @@ def test_one_placeholder_per_value_across_pages(api):
 
 
 def test_upload_is_audited(api, db_session):
-    document_id = upload_sample(api, GUIDE, category="guide").json()["id"]
+    document_id = upload_sample(api, GUIDE, category="guide", title="POS guide").json()["id"]
     actions = [event.action for event in AuditService(db_session).history("document", document_id)]
     assert actions == ["document.uploaded", "document.ingested"]
+    # Without a typed title, the title found in the document is audited too (OPS-59).
+    other = upload(api, "x.md", b"# Own title\n\ntext").json()["id"]
+    actions = [event.action for event in AuditService(db_session).history("document", other)]
+    assert actions == ["document.uploaded", "document.title_set", "document.ingested"]
 
 
 def test_unreadable_pdf_marks_the_document_failed_not_the_job(api, db_session):
@@ -220,10 +227,92 @@ def test_missing_file_field(api):
 
 
 def test_default_category_and_title(api):
-    body = upload(api, "My_runbook-v2.md", b"# Runbook\n\nRestart it.").json()
+    body = upload(api, "My_runbook-v2.md", b"Restart it.\n\nNo heading here.").json()
     assert body["category"] == "other"
-    assert body["title"] == "My runbook v2"
+    assert body["title"] == "My runbook v2"  # no heading: from the file name
     assert default_title("__.md") == "Untitled document"
+
+
+# --- Default titles (OPS-59) ---------------------------------------------------------
+
+ORION_SOP = (
+    b"# SOP-MQ-11: Restarting the Orion order queue\n\n"
+    b"Fictional SOP. Contact orion-oncall@abc-tech.example.\n\n"
+    b"## Steps\n\n1. Drain the queue.\n"
+)
+ORION_TITLE = "SOP-MQ-11: Restarting the Orion order queue"
+
+
+def pdf_with_metadata(lines: list[str], title: str) -> bytes:
+    writer = PdfWriter(clone_from=io.BytesIO(build_pdf([PdfPage(lines)])))
+    writer.add_metadata({"/Title": title})
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
+def test_markdown_title_from_first_heading(api, db_session):
+    body = upload(api, "sop-orion-queue.md", ORION_SOP, category="sop").json()
+    assert body["status"] == "ready"
+    assert body["title"] == ORION_TITLE
+    assert "Title taken from the document" in body["job"]["steps"][1]["message"]
+    # The list shows it, and the audit log has the change.
+    assert api.get("/api/documents").json()[0]["title"] == ORION_TITLE
+    events = AuditService(db_session).history("document", body["id"])
+    [title_event] = [event for event in events if event.action == "document.title_set"]
+    assert title_event.before == {"title": "sop orion queue"}
+    assert title_event.after == {"title": ORION_TITLE}
+
+
+def test_typed_title_wins(api):
+    body = upload(api, "sop-orion-queue.md", ORION_SOP, title="  My   own title ").json()
+    assert body["status"] == "ready"
+    assert body["title"] == "My own title"
+    assert "Title taken" not in body["job"]["steps"][1]["message"]
+
+
+def test_title_is_redacted_and_clipped(api):
+    secret = b"# Rotate tok_fake_8Hq2Lm4Vx6Rt9Kp3 for ops.lead@abc-tech.example\n\nx\n"
+    title = upload(api, "secret.md", secret).json()["title"]
+    assert "tok_fake" not in title and "abc-tech.example" not in title
+    assert "<EMAIL_1>" in title
+
+    long_heading = "Rotate " + "very " * 50 + "carefully"
+    title = upload(api, "long.md", f"# {long_heading}\n\nx\n".encode()).json()["title"]
+    assert len(title) <= 200 and title.endswith("very…")
+
+
+def test_txt_title_from_short_first_line_else_file_name(api):
+    body = upload(api, "pos-guide.txt", b"\nPOS TERMINALS IN OFFLINE MODE\n\nBody.").json()
+    assert body["title"] == "POS TERMINALS IN OFFLINE MODE"
+
+    long_line = b"This first line is a long sentence. " * 5 + b"\nShort line"
+    assert upload(api, "pos-notes.txt", long_line).json()["title"] == "pos notes"
+
+
+def test_pdf_title_from_metadata_redacted(api):
+    title = "Orion runbook by ops.lead@abc-tech.example"
+    content = pdf_with_metadata(["First line", "body"], title)
+    body = upload(api, "orion.pdf", content).json()
+    assert body["status"] == "ready"
+    assert body["title"] == "Orion runbook by <EMAIL_1>"
+
+    # A file-name metadata title is ignored: the first line of page 1 instead.
+    content = pdf_with_metadata(["Second runbook", "body"], "Microsoft Word - runbook.docx")
+    assert upload(api, "other.pdf", content).json()["title"] == "Second runbook"
+
+
+def test_unreadable_document_keeps_file_name_title(api):
+    body = upload(api, "scan-copy.pdf", build_pdf([PdfPage([])])).json()
+    assert body["status"] == "failed"
+    assert body["title"] == "scan copy"
+
+
+def test_duplicate_message_names_the_new_title(api):
+    upload(api, "sop-orion-queue.md", ORION_SOP)
+    again = upload(api, "copy.md", ORION_SOP)
+    assert again.status_code == 409
+    assert ORION_TITLE in again.json()["detail"]
 
 
 # --- Reading -----------------------------------------------------------------------

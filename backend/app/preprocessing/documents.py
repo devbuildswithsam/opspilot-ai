@@ -65,6 +65,9 @@ class ExtractedDocument:
     pages: list[Page]
     extractor: str  # "pypdf" or "text"
     removed_lines: int = 0  # repeated header/footer and page number lines removed
+    # The PDF's own title metadata, unredacted and unchecked (OPS-59): redact
+    # it before using it (app/preprocessing/titles.py).
+    metadata_title: str | None = None
 
     @property
     def char_count(self) -> int:
@@ -160,6 +163,17 @@ def _page_text(page) -> str:
         return page.extract_text() or ""
 
 
+def _metadata_title(reader) -> str | None:
+    """The /Title in the PDF's metadata, if any (a broken one is simply ignored)."""
+    try:
+        title = reader.metadata.title if reader.metadata else None
+    except Exception:  # pypdf can fail on odd metadata; the title is optional
+        return None
+    if not title:
+        return None
+    return clean_text(str(title)) or None
+
+
 def extract_pdf(path: Path, max_pages: int) -> ExtractedDocument:
     """Each PDF page's text, cleaned, with repeated headers and footers removed."""
     # Imported here so the rest of the module (and its tests) don't need pypdf.
@@ -180,6 +194,7 @@ def extract_pdf(path: Path, max_pages: int) -> ExtractedDocument:
         if count > max_pages:
             raise ExtractionError(f"The PDF has {count} pages; the limit is {max_pages}.")
         raw = [_page_text(page) for page in reader.pages]
+        metadata_title = _metadata_title(reader)
     except ExtractionError:
         raise
     except (PyPdfError, ValueError, KeyError, TypeError, OSError) as error:
@@ -188,7 +203,9 @@ def extract_pdf(path: Path, max_pages: int) -> ExtractedDocument:
 
     texts, removed = remove_page_furniture([clean_text(text, collapse_spaces=True) for text in raw])
     pages = [Page(number, clean_text(text)) for number, text in enumerate(texts, start=1)]
-    return ExtractedDocument(pages=pages, extractor="pypdf", removed_lines=removed)
+    return ExtractedDocument(
+        pages=pages, extractor="pypdf", removed_lines=removed, metadata_title=metadata_title
+    )
 
 
 def extract_document(path: Path, file_type: FileType, max_pages: int = 500) -> ExtractedDocument:

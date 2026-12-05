@@ -460,6 +460,17 @@ curl.exe -F "file=@sample_data/documents/rca-INC-10006-loyalty-consumer-oom.pdf"
 - **Accepted:** `.pdf`, `.txt`, `.md`, `.markdown`, up to `DOCUMENT_UPLOAD_MAX_BYTES`
   (default 20 MB). Wrong extension 415, too large 413, empty / not a PDF / not UTF-8
   text / unknown category 422.
+- **Title (OPS-59):** a title you type is kept. Without one, the document names
+  itself: the first `#` heading of a Markdown file (or the first `##` if it has no
+  `#`), the PDF's title metadata if it is a real title (not empty, "Untitled" or a
+  file name), else the first line of page 1, and the first line of a TXT file.
+  Those first lines count only if they are at most 120 characters. The title is
+  taken from the **redacted** text (the metadata title is redacted too), so it
+  can't hold a secret, and it is clipped to 200 characters at a word boundary
+  after redaction. If nothing fits (or the text can't be read), the file name
+  gives the title: `sop-orion-queue.md` -> "sop orion queue". The upload response
+  shows the file-name title until the ingestion job has read the document (at
+  once with `JOB_EXECUTION=inline`); the change is audited as `document.title_set`.
 - **Duplicates:** the knowledge base keeps each file once. Uploading the same
   content again (same SHA-256, whatever the name, title or category) is refused
   with 409, naming the existing document.

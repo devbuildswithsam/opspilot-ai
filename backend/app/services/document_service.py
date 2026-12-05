@@ -18,6 +18,11 @@ cleans and redacts the text, then chunks and embeds it for search (OPS-39;
 see app/jobs/types/ingest_document.py). The
 document stays "uploaded" until the worker picks it up.
 
+Titles (OPS-59): a title the user types is kept. Without one, the file name
+gives a first title ("sop-orion-queue.md" -> "sop orion queue"), and the
+ingestion job replaces it with the document's own heading, taken from the
+redacted text (app/preprocessing/titles.py), once it has read the file.
+
 Uploaded files are untrusted data. They're stored under a name we generate
 (`documents/<random>.pdf`), never under the name the user sent.
 """
@@ -160,7 +165,7 @@ class DocumentService:
             raise RequestRejected(415, f"Only {allowed} files are allowed, not {got}.")
         file_type, content_type = ALLOWED_TYPES[extension]
         chosen_category = self._category(category)
-        chosen_title = self._title(title, name)
+        given_title = self._title(title)
 
         folder = self.upload_dir / STORAGE_FOLDER
         temp, size, sha256 = self._copy_and_check(source, folder, file_type)
@@ -178,7 +183,10 @@ class DocumentService:
 
             document = self.documents.add(
                 Document(
-                    title=chosen_title,
+                    # No title typed: the file name for now; ingestion replaces
+                    # it with the document's own heading (OPS-59).
+                    title=given_title or default_title(name),
+                    title_given=bool(given_title),
                     original_name=name,
                     storage_path=storage_path,
                     file_type=file_type,
@@ -236,11 +244,12 @@ class DocumentService:
             ) from None
 
     @staticmethod
-    def _title(value: str | None, name: str) -> str:
+    def _title(value: str | None) -> str:
+        """The title the user typed, tidied ("" if none)."""
         title = " ".join((value or "").split())  # no line breaks or double spaces
         if len(title) > MAX_TITLE_LENGTH:
             raise RequestRejected(422, f"The title is longer than {MAX_TITLE_LENGTH} characters.")
-        return title or default_title(name)
+        return title
 
     def _copy_and_check(
         self, source: BinaryIO, folder: Path, file_type: DocumentType

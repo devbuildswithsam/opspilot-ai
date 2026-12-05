@@ -19,6 +19,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     Enum,
     ForeignKey,
@@ -27,6 +28,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -73,6 +75,10 @@ class Document(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
+    # True when the uploader typed the title. False: the title was made for
+    # them, and ingestion replaces the file-name title with the document's own
+    # heading (OPS-59). Rows from before OPS-59 count as given (never changed).
+    title_given: Mapped[bool] = mapped_column(Boolean, server_default=true())
     original_name: Mapped[str] = mapped_column(String(255))
     storage_path: Mapped[str] = mapped_column(String(255), unique=True)
     file_type: Mapped[DocumentType] = mapped_column(_enum(DocumentType, "document_type"))

@@ -6,7 +6,9 @@ Payload: {"document_id": 4, "upload_dir": "/data/uploads"}. Steps:
               drop repeated headers/footers; the document becomes "processing"
     redact    redact the text with one Redactor for the whole document (the
               same email is <EMAIL_1> on every page) and store it in
-              document_pages, one row per page
+              document_pages, one row per page; if the uploader typed no
+              title, take the document's own title from the redacted text
+              (OPS-59, app/preprocessing/titles.py)
     chunk     cut the redacted pages into chunks (app/preprocessing/chunking.py)
               and store them in knowledge_chunks, for the current embedding
               configuration, without vectors yet
@@ -49,6 +51,7 @@ from app.jobs.registry import JobContext, JobStepDef, JobType, register
 from app.models.document import Document, DocumentPage, DocumentStatus
 from app.preprocessing.documents import ExtractedDocument, ExtractionError, extract_document
 from app.preprocessing.redaction import Redactor
+from app.preprocessing.titles import find_title
 from app.repositories.document_repository import DocumentRepository
 from app.services.audit_service import AuditService
 from app.services.knowledge_index_service import DOCUMENT, KnowledgeIndexService
@@ -124,17 +127,59 @@ def redact(context: JobContext) -> str:
         for page in extracted.pages
     ]
     DocumentRepository(context.session).replace_pages(document, pages)
-    counts = dict(sorted(redactor.totals.items()))
+    counts = dict(sorted(redactor.totals.items()))  # of the stored text only
     document.redaction_counts = counts
     document.char_count = sum(len(page.text) for page in pages)
     context.state["redaction_counts"] = counts
+    titled = _own_title(context, document, extracted, pages, redactor)
     if not counts:
-        return f"Nothing to redact; stored {_plural(len(pages), 'page')} of text."
+        return f"Nothing to redact; stored {_plural(len(pages), 'page')} of text.{titled}"
     found = ", ".join(f"{count} {kind}" for kind, count in counts.items())
     return (
         f"Redacted {_plural(sum(counts.values()), 'value')} ({found}); "
-        f"stored {_plural(len(pages), 'page')} of redacted text."
+        f"stored {_plural(len(pages), 'page')} of redacted text.{titled}"
     )
+
+
+def _own_title(
+    context: JobContext,
+    document: Document,
+    extracted: ExtractedDocument,
+    pages: list[DocumentPage],
+    redactor: Redactor,
+) -> str:
+    """Give an untitled upload its own title (OPS-59). Returns a note for the step message.
+
+    Only when the uploader typed no title. The title comes from the redacted
+    first page, and the PDF metadata title is redacted with the same redactor
+    (same placeholders), so the title can never hold a secret. Nothing found:
+    the file-name title stays. Runs before "chunk", so everything after
+    ingestion shows the new title.
+    """
+    if document.title_given:
+        return ""
+    # Imported here: services import the job system (circular otherwise).
+    from app.services.document_service import MAX_TITLE_LENGTH, default_title
+
+    metadata = extracted.metadata_title
+    found = find_title(
+        document.file_type.value,
+        pages[0].text if pages else "",
+        redactor.redact(metadata).text if metadata else None,
+        MAX_TITLE_LENGTH,
+    )
+    title = found or default_title(document.original_name)
+    if title == document.title:
+        return ""
+    previous, document.title = document.title, title
+    AuditService(context.session).record(
+        action="document.title_set",
+        entity_type=ENTITY,
+        entity_id=document.id,
+        before={"title": previous},
+        after={"title": title},
+    )
+    return f' Title taken from the document: "{title}".'
 
 
 def chunk(context: JobContext) -> str:
