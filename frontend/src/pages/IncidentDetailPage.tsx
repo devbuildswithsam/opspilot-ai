@@ -5,6 +5,7 @@ import { AuditTimeline } from '../components/AuditTimeline'
 import { PriorityBadge, StatusBadge } from '../components/IncidentBadges'
 import { InvestigationsTab } from '../components/investigations/InvestigationsTab'
 import { LoadError } from '../components/LoadError'
+import { RelatedIssuesPanel } from '../components/RelatedIssuesPanel'
 import { ResolutionPanel } from '../components/ResolutionPanel'
 import { SimilarIncidentsPanel } from '../components/SimilarIncidentsPanel'
 import { LogsTab } from '../components/logs/LogsTab'
@@ -160,6 +161,7 @@ function Overview({ incident }: { incident: Incident }) {
         {audit.isSuccess && <AuditTimeline events={audit.data} />}
 
         <SimilarIncidentsPanel incidentId={incident.id} />
+        <RelatedIssuesPanel incidentId={incident.id} />
       </div>
     </div>
   )

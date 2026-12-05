@@ -444,6 +444,44 @@ CRM adapters arrive with their own stories.
 The **System status** page shows an *Integrations* panel under the MCP
 servers.
 
+### Jira: related past issues (OPS-76)
+
+- **Mock** (`JIRA_ADAPTER=mock`, Docker's default): eleven fictional issues in
+  a made-up project, `OPSDEMO`, about the same fictional systems as the
+  sample incidents.
+- **Real** (`JIRA_ADAPTER=real`): Jira Cloud's REST API v3 with
+  `JIRA_EMAIL` and `JIRA_API_TOKEN` (HTTP Basic auth, in a header only). Use
+  an account that can only see a **test project** and put that project in
+  `JIRA_PROJECTS`, e.g. `["OPSDEMO"]`. The status check signs in and checks
+  each project is visible.
+- **Operations:**
+  - `search_issues` takes `system`, `text`, `until`, `since` and
+    `max_results`. OpsPilot builds the JQL itself:
+    `project in (JIRA_PROJECTS) AND created in the window AND (text ~ "<system word>" OR …)`,
+    newest first. The text's words count only when no system is given, and
+    the mock also uses them to rank. There is no raw-JQL argument, so a
+    caller can't widen the search.
+  - `get_issue` takes `key`; the key must belong to one of `JIRA_PROJECTS`.
+- **Scope:** an issue outside `JIRA_PROJECTS` in an answer is refused, never
+  passed on.
+  - The window is `JIRA_LOOKBACK_DAYS` (365) before the incident's start, plus
+    one day.
+  - At most `JIRA_MAX_RESULTS` (3) issues, with 200-character excerpts, so
+    they fit the tool evidence budget.
+  - Comments come without authors.
+- **In investigations:** with Jira on, the `external_tools` step runs one
+  `search_issues` built from the incident (its affected system, title and
+  start). The answer is cited like any tool result (`EV-TOOL-<id>`, "jira ·
+  search_issues").
+- **On the incident page:** a *Related Jira issues* panel (shown when Jira is
+  on and reachable). **Search Jira** runs the same read. It is recorded as
+  `EV-TOOL-<id>` and lists the issues as plain text, with links only to
+  `http(s)` pages.
+
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/api/incidents/{id}/integrations/{name}` | Run the reads `name` plans for the incident (Jira: one related-issue search). Returns the recorded calls. 404 unknown incident or system, 409 off or not configured |
+
 ## Evaluation scenarios
 
 [`evaluation/scenarios/`](../evaluation/scenarios/) holds 16 synthetic incidents with a **known, planted root cause**: disk full, OOM, pool exhaustion, expired certificate, token expiry, queue backlog, DNS, rate limit, date-format change, bad releases, and two deliberately unclear cases. Each has a symptoms-only `incident.json`, generated `logs/` and a hand-written `ground_truth.yaml` (the answer key and a scoring rubric). Details: [docs/evaluation.md](evaluation.md).

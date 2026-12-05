@@ -66,3 +66,18 @@ export interface Integration {
   missing: string[]
   operations: { name: string; description: string }[]
 }
+
+/** One issue in a Jira read's answer (OPS-76). Untrusted text: plain text only. */
+export interface JiraIssue {
+  key: string
+  summary: string
+  type: string | null
+  status: string | null
+  resolution: string | null
+  created: string | null
+  resolved: string | null
+  labels: string[]
+  components: string[]
+  description: string
+  url: string | null
+}

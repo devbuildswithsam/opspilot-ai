@@ -11,6 +11,7 @@ Never hard-code secrets or URLs anywhere else. Add them here as settings.
 
 import hashlib
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, Self
@@ -31,6 +32,7 @@ MOCK_EMBEDDING_VERSION = "1"
 
 # The built-in integrations (ADR 0016). Their names are reserved: an MCP
 # server can't use them, because both kinds of call share one call log.
+JIRA_PROJECT_KEY = re.compile(r"^[A-Z][A-Z0-9_]{1,9}$")
 INTEGRATION_NAMES = ("jira", "grafana", "crm")
 
 
@@ -376,6 +378,10 @@ class Settings(BaseSettings):
     jira_projects: list[str] = Field(default_factory=list)
     # Approved defects are created here; it must be one of JIRA_PROJECTS.
     jira_defect_project: str | None = None
+    # Related-issue searches look back this many days before the incident.
+    jira_lookback_days: int = Field(default=365, ge=1, le=3650)
+    # At most this many issues per search.
+    jira_max_results: int = Field(default=3, ge=1, le=20)
     # Grafana (OPS-78 to OPS-80). A Viewer service account token is enough.
     grafana_url: str | None = None  # e.g. http://grafana:3000
     grafana_token: SecretStr | None = None
@@ -392,6 +398,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"MCP_SERVERS: {', '.join(reserved)} is the name of a built-in "
                 "integration (ADR 0016); choose another name."
+            )
+        bad_keys = [key for key in self.jira_projects if not JIRA_PROJECT_KEY.match(key)]
+        if bad_keys:
+            raise ValueError(
+                f"JIRA_PROJECTS: {bad_keys} aren't Jira project keys (capitals and digits, "
+                "e.g. OPSDEMO)."
             )
         if self.jira_defect_project and self.jira_defect_project not in self.jira_projects:
             raise ValueError("JIRA_DEFECT_PROJECT must be one of JIRA_PROJECTS.")

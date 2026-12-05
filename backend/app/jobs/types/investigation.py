@@ -9,7 +9,9 @@ Payload: {"investigation_id": 5}. Twelve steps:
     search_knowledge   knowledge base passages for the incident (OPS-42)
     similar_incidents  similar past incidents and their resolutions (OPS-42)
     external_tools     the read tools of the configured MCP servers, e.g. recent
-                       deployments and alerts for the affected system (OPS-71)
+                       deployments and alerts for the affected system (OPS-71),
+                       and the reads of the active integrations, e.g. related
+                       Jira issues (P7, OPS-76)
     preprocess  the evidence pack: the redacted log evidence summary (P2) plus
                 the retrieved passages and incidents (within their share of
                 the size limit), and its hash
@@ -36,9 +38,10 @@ a `should_run` check are skipped, with the reason shown in "How it ran":
   knowledge search) when the knowledge base has no ready documents.
 
 - external_tools: skipped when no MCP server has `investigation_calls`
-  (the default), or with INVESTIGATION_EXTERNAL_TOOLS=false. A server that
-  doesn't answer is never fatal: its calls are recorded as failed and the
-  report is written without them.
+  and every integration is off (the default), or with
+  INVESTIGATION_EXTERNAL_TOOLS=false. A server that doesn't answer is never
+  fatal: its calls are recorded as failed and the report is written without
+  them.
 - ask_engineer: skipped unless the evidence is thin (some gaps), or with
   INVESTIGATION_ASK_ENGINEER=false.
 - the second pass (refine_retrieve, refine_analyse): skipped when the
@@ -53,6 +56,7 @@ from the log evidence.
 import hashlib
 import json
 from collections.abc import Callable
+from typing import Any
 
 from app.ai import second_pass
 from app.ai.citations import NOT_IN_PACK, as_json, check_citations, describe
@@ -108,7 +112,8 @@ SCHEMA_NAME = "rca_report"
 NOT_SHOWN_KNOWLEDGE = "not one of the passages or incidents the model was shown"
 NOT_SHOWN_TOOL = "not one of the tool results the model was shown"
 NO_TOOLS = (
-    "Skipped: no MCP server is set up for investigations (investigation_calls in MCP_SERVERS)."
+    "Skipped: no MCP server or integration is set up for investigations "
+    "(investigation_calls in MCP_SERVERS, JIRA_ADAPTER, GRAFANA_ADAPTER, CRM_ADAPTER)."
 )
 TOOLS_OFF = "Skipped: INVESTIGATION_EXTERNAL_TOOLS is false."
 TOOL_ACTOR = "opspilot-ai"  # the audit actor of the investigation's tool calls
@@ -340,9 +345,13 @@ def skip_external_tools(context: JobContext) -> str | None:
     settings = get_settings()
     if not settings.investigation_external_tools:
         return TOOLS_OFF
-    if not any(server.investigation_calls for server in settings.mcp_servers):
-        return NO_TOOLS
-    return None
+    if any(server.investigation_calls for server in settings.mcp_servers):
+        return None
+    from app.services.integration_service import IntegrationService
+
+    if IntegrationService(context.session).active():  # P7: Jira, Grafana, CRM
+        return None
+    return NO_TOOLS
 
 
 def _placeholder_values(context: JobContext) -> dict[str, str]:
@@ -359,8 +368,11 @@ def _placeholder_values(context: JobContext) -> dict[str, str]:
 
 def external_tools(context: JobContext) -> str:
     """Call each server's `investigation_calls` (read tools only; the arguments
-    come from the incident, never from the model). Never fails the job."""
+    come from the incident, never from the model), then the reads each active
+    integration plans for the incident (P7: Jira, Grafana, CRM). Never fails
+    the job."""
     from app.models.mcp_tool_call import McpCallStatus
+    from app.services.integration_service import IntegrationService
     from app.services.mcp_tool_service import UNREACHABLE, McpToolService
 
     investigation = _investigation(context)
@@ -369,6 +381,15 @@ def external_tools(context: JobContext) -> str:
     answered: list[int] = []
     notes: list[str] = []
     total = 0
+
+    def note(name: str, call: Any) -> bool:
+        """Keep the call's ID if it answered; else note why. True: unreachable."""
+        if call.status == McpCallStatus.SUCCEEDED:
+            answered.append(call.id)
+            return False
+        notes.append(f"{name}: {call.status.value} ({(call.error or '')[:160]})")
+        return (call.error or "").startswith(UNREACHABLE)
+
     for server in get_settings().mcp_servers:
         unreachable = False
         for planned in server.investigation_calls:
@@ -387,11 +408,26 @@ def external_tools(context: JobContext) -> str:
                 fill_placeholders(planned.arguments, values),
                 investigation_id=investigation.id,
             )
-            if call.status == McpCallStatus.SUCCEEDED:
-                answered.append(call.id)
-                continue
-            notes.append(f"{name}: {call.status.value} ({(call.error or '')[:160]})")
-            unreachable = (call.error or "").startswith(UNREACHABLE)
+            unreachable = note(name, call)
+
+    integrations = IntegrationService(context.session, actor=TOOL_ACTOR)
+    incident = IncidentRepository(context.session).get(context.state["incident_id"])
+    if incident is not None:
+        facts = integrations.incident_facts(incident)
+        for adapter in integrations.active():
+            unreachable = False
+            for operation, arguments in integrations.planned_reads(adapter.name, facts):
+                total += 1
+                name = f"{adapter.name}/{operation}"
+                if unreachable:
+                    notes.append(f"{name}: not called ({adapter.name} didn't answer)")
+                    continue
+                context.progress(f"Asking {name}…")
+                call = integrations.call(
+                    adapter.name, operation, arguments, investigation_id=investigation.id
+                )
+                unreachable = note(name, call)
+
     context.state["tool_call_ids"] = answered
     message = f"{len(answered)} of {total} external tool call(s) answered."
     return message + (" " + "; ".join(notes) + "." if notes else "")

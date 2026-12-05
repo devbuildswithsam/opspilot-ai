@@ -2241,3 +2241,30 @@ citation check and the UI work without changes.
 **Status without secrets.** System status says which settings are missing by
 *name* (`JIRA_API_TOKEN`), never what they contain. Tokens are `SecretStr`,
 which prints as `**********`.
+
+## OPS-76: Reading Jira without letting anyone widen the search (2026-12-06)
+
+**Build the query, don't accept it.** Jira's query language (JQL) is
+powerful: `project = X OR project = Y` reads anything the token can see. So
+OpsPilot never takes JQL from outside. It builds the query from checked
+pieces: project keys from the settings (validated as capitals and digits),
+dates it computes, and keywords that can only contain letters, digits and
+dashes. That's the same idea as SQL parameters: data can't become syntax.
+
+**Belt and braces.** Even with a safe query, the adapter checks every issue
+in Jira's answer and refuses one from a project outside `JIRA_PROJECTS`.
+Defence in depth means one mistake (say, a token that sees more than it
+should) doesn't leak data.
+
+**Fit the evidence budget.** The first version returned five issues with long
+excerpts. That was more than the 3,000-character share for tool results, so
+the model never saw them. Three issues with 200-character excerpts fit. A
+budget is only useful if what you put in it is sized for it.
+
+**Relevance over recall.** Matching any word of the title found a loyalty bug
+for a payments incident. Now an issue must mention the affected system; the
+title's words only rank the matches.
+
+**Mock and real share the rules.** Both adapters use the same checked search
+plan and answer shape, so the demo behaves like the real thing, and the tests
+for the rules run without a Jira account.

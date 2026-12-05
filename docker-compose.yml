@@ -76,6 +76,10 @@ services:
         {"tool": "recent_deployments", "arguments": {"service": "{affected_system}", "around": "{started_at}", "hours": 72}},
         {"tool": "open_alerts", "arguments": {"service": "{affected_system}", "around": "{started_at}"}},
         {"tool": "service_metrics", "arguments": {"service": "{affected_system}", "around": "{started_at}", "minutes_before": 60, "minutes_after": 30, "points": false}}]}]
+      # Integrations (P7, ADR 0016): the mocks by default, so the demo has Jira
+      # data without an account. Set JIRA_ADAPTER=real (and the JIRA_ settings)
+      # in .env to use your own Jira Cloud test project.
+      JIRA_ADAPTER: ${JIRA_ADAPTER:-mock}
     # Note: URLs in .env (LLM_BASE_URL, EMBEDDING_BASE_URL) are used as they
     # are. For a local Ollama use http://host.docker.internal:11434/v1: inside
     # a container, "localhost" is the container itself.
