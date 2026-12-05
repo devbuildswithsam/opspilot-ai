@@ -157,6 +157,11 @@ class IncidentRead(BaseModel):
     started_at: datetime | None
     detected_at: datetime | None
     resolved_at: datetime | None
+    # OPS-80: the alert that opened the incident (all null when a person did).
+    trigger_source: str | None = None
+    trigger_key: str | None = None
+    trigger_state: str | None = None
+    trigger_seen_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

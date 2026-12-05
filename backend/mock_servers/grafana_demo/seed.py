@@ -19,13 +19,21 @@ server, OPS-69, so it matches OpsPilot's sample incidents):
 2. **Grafana** (HTTP API, admin account): one annotation per deployment,
    tagged `deployment`, the service and `opspilot-demo`.
 
+3. **Grafana alert webhook** (OPS-80), only when GRAFANA_WEBHOOK_SECRET is
+   set: a webhook contact point `opspilot` that posts the demo's alerts to
+   OPSPILOT_WEBHOOK_URL with "Authorization: Bearer <secret>", and a
+   notification policy route that sends alerts labelled `source=opspilot-demo`
+   to it. Done through the API (not a provisioning file) so the secret is
+   never written to a file in the repository.
+
 `--token` also creates a *Viewer* service account, `opspilot`, and prints a
 new token for GRAFANA_TOKEN in `.env`. It is printed once; Grafana keeps only
 its hash.
 
 Settings, from the environment: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_USER,
 POSTGRES_PASSWORD (the admin connection), GRAFANA_DB_PASSWORD (the reader's
-password), GRAFANA_URL, GRAFANA_ADMIN_USER, GRAFANA_ADMIN_PASSWORD.
+password), GRAFANA_URL, GRAFANA_ADMIN_USER, GRAFANA_ADMIN_PASSWORD, and for the webhook
+GRAFANA_WEBHOOK_SECRET and OPSPILOT_WEBHOOK_URL.
 """
 
 import argparse
@@ -60,6 +68,8 @@ LIVE_PEAK = 25.0
 LIVE_DELAY = timedelta(minutes=2)
 LIVE_MINUTES = 120
 LIVE_AHEAD = timedelta(hours=3)  # normal values written ahead of time
+CONTACT_POINT = "opspilot"
+DEFAULT_WEBHOOK_URL = "http://backend:8000/api/integrations/grafana/webhook"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS service_metrics (
@@ -200,6 +210,44 @@ def seed_database(seeded_at: datetime) -> int:
     return len(rows)
 
 
+def contact_point(url: str, secret: str, uid: str | None = None) -> dict[str, Any]:
+    """The webhook contact point that sends alerts to OpsPilot (OPS-80)."""
+    body: dict[str, Any] = {
+        "name": CONTACT_POINT,
+        "type": "webhook",
+        "settings": {
+            "url": url,
+            "httpMethod": "POST",
+            "authorization_scheme": "Bearer",
+            "authorization_credentials": secret,
+        },
+        "disableResolveMessage": False,  # "resolved" notifications too
+    }
+    if uid:
+        body["uid"] = uid
+    return body
+
+
+def with_webhook_route(policies: dict[str, Any]) -> dict[str, Any]:
+    """The notification policy tree plus (once) a route: the demo's alerts go to OpsPilot."""
+    tree = dict(policies or {})
+    tree.setdefault("receiver", "grafana-default-email")
+    routes = [r for r in tree.get("routes") or [] if r.get("receiver") != CONTACT_POINT]
+    routes.insert(
+        0,
+        {
+            "receiver": CONTACT_POINT,
+            "object_matchers": [["source", "=", DEMO_TAG]],
+            "group_by": ["alertname", "service"],
+            "group_wait": "10s",
+            "group_interval": "1m",
+            "repeat_interval": "1h",
+        },
+    )
+    tree["routes"] = routes
+    return tree
+
+
 # --- Grafana's HTTP API ----------------------------------------------------------------
 
 
@@ -209,9 +257,13 @@ class Grafana:
         basic = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
         self.headers = {"Authorization": f"Basic {basic}", "Content-Type": "application/json"}
 
-    def call(self, method: str, path: str, body: Any = None) -> Any:
+    def call(
+        self, method: str, path: str, body: Any = None, headers: dict[str, str] | None = None
+    ) -> Any:
         data = None if body is None else json.dumps(body).encode()
-        request = urllib.request.Request(self.url + path, data, self.headers, method=method)
+        request = urllib.request.Request(
+            self.url + path, data, {**self.headers, **(headers or {})}, method=method
+        )
         with urllib.request.urlopen(request, timeout=15) as answer:  # noqa: S310 (local URL)
             text = answer.read().decode()
         return json.loads(text) if text.strip() else None
@@ -235,6 +287,22 @@ class Grafana:
         for payload in annotation_payloads():
             self.call("POST", "/api/annotations", payload)
         return len(annotation_payloads())
+
+    def configure_webhook(self, url: str, secret: str) -> None:
+        """Create or update the `opspilot` contact point and its policy route.
+        X-Disable-Provenance keeps them editable in Grafana's UI."""
+        editable = {"X-Disable-Provenance": "true"}
+        base = "/api/v1/provisioning"
+        found = self.call("GET", f"{base}/contact-points?name={CONTACT_POINT}") or []
+        if found:
+            uid = found[0]["uid"]
+            self.call(
+                "PUT", f"{base}/contact-points/{uid}", contact_point(url, secret, uid), editable
+            )
+        else:
+            self.call("POST", f"{base}/contact-points", contact_point(url, secret), editable)
+        policies = self.call("GET", f"{base}/policies") or {}
+        self.call("PUT", f"{base}/policies", with_webhook_route(policies), editable)
 
     def viewer_token(self) -> str:
         """A new token of the Viewer service account `opspilot` (created if missing)."""
@@ -272,6 +340,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     grafana.wait()
     print(f"Grafana: {grafana.replace_annotations()} deployment annotations.")
+    secret = os.environ.get("GRAFANA_WEBHOOK_SECRET", "").strip()
+    if secret:
+        url = os.environ.get("OPSPILOT_WEBHOOK_URL") or DEFAULT_WEBHOOK_URL
+        grafana.configure_webhook(url, secret)
+        print(f"Grafana: the demo's alerts are sent to {url}.")
+    else:
+        print("Grafana: no GRAFANA_WEBHOOK_SECRET, so alerts aren't sent to OpsPilot.")
     if args.token:
         print("GRAFANA_TOKEN for .env (shown once):", grafana.viewer_token())
     return 0

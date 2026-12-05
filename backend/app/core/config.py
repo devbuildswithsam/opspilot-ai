@@ -395,6 +395,18 @@ class Settings(BaseSettings):
         default="service", pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,49}$"
     )
     grafana_service_aliases: dict[str, str] = Field(default_factory=dict)
+    # OPS-80: alerts open incidents. The webhook, POST
+    # /api/integrations/grafana/webhook, is off until this secret is set;
+    # Grafana's contact point sends it as "Authorization: Bearer <secret>".
+    grafana_webhook_secret: SecretStr | None = None
+    # The alert label that names the affected system, and the priority of an
+    # alert without a "priority" or known "severity" label.
+    grafana_alert_service_label: str = Field(default="service", min_length=1, max_length=100)
+    grafana_alert_default_priority: Literal["P1", "P2", "P3", "P4"] = "P2"
+    # Polling instead of (or as well as) the webhook, when Grafana can't reach
+    # OpsPilot: the worker asks Grafana for firing alerts every this many
+    # seconds. 0 = off (the default). Needs GRAFANA_ADAPTER=real.
+    grafana_poll_seconds: int = Field(default=0, ge=0, le=86_400)
     # CRM (OPS-81, OPS-82): HubSpot private app token (read scopes only).
     hubspot_token: SecretStr | None = None
 
@@ -417,6 +429,11 @@ class Settings(BaseSettings):
             )
         if self.jira_defect_project and self.jira_defect_project not in self.jira_projects:
             raise ValueError("JIRA_DEFECT_PROJECT must be one of JIRA_PROJECTS.")
+        secret = self.grafana_webhook_secret
+        if secret is not None and len(secret.get_secret_value()) < 16:
+            raise ValueError("GRAFANA_WEBHOOK_SECRET: use at least 16 characters.")
+        if 0 < self.grafana_poll_seconds < 30:
+            raise ValueError("GRAFANA_POLL_SECONDS: 0 (off) or at least 30.")
         return self
 
     @model_validator(mode="after")

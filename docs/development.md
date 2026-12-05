@@ -176,5 +176,15 @@ docker compose --profile grafana up -d     # starts grafana and runs grafana-see
   `docker compose --profile grafana run --rm grafana-seed --token` prints a
   new *Viewer* service-account token, once. Put it in `.env` as
   `GRAFANA_TOKEN`.
+- **Alerts open incidents** (OPS-80): put a `GRAFANA_WEBHOOK_SECRET` (16+
+  characters) in `.env`, restart the stack (`docker compose up -d`), and
+  rerun the seed: `docker compose --profile grafana run --rm grafana-seed`.
+  It adds a webhook contact point, `opspilot`, and a policy route for
+  `source=opspilot-demo`. A few minutes later, the live spike's *High error
+  rate* alert fires and opens a P1 incident for *Payment gateway* in OpsPilot.
+  The backend log shows `POST /api/integrations/grafana/webhook ... 200`.
+  - Backend outside Docker (e.g. on port 8010)? Run the seed with
+    `OPSPILOT_WEBHOOK_URL=http://host.docker.internal:8010/api/integrations/grafana/webhook`,
+    and start uvicorn with `--host 0.0.0.0` so the container can reach it.
 - Stop it with `docker compose --profile grafana stop grafana`. Its settings
   live in the `grafana-data` volume, and the demo database in `pgdata`.

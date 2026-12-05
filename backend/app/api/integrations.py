@@ -1,18 +1,32 @@
 """Integrations (P7, ADR 0016): Jira, Grafana and the CRM.
 
-Only reads here. Writes (a Jira defect) run only for an approved pending
-action.
+Only reads here, plus Grafana's alert webhook (OPS-80), which opens
+incidents. Writes to other systems (a Jira defect) run only for an approved
+pending action.
 """
 
-from typing import Annotated
+import hmac
+import logging
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, status
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.db.session import get_db
+from app.integrations.adapters.grafana.alerts import AlertParser
 from app.models.mcp_tool_call import McpCallStatus
-from app.schemas.mcp import IntegrationCallCreate, IntegrationStatus, McpToolCallRead
+from app.schemas.mcp import (
+    AlertWebhookResult,
+    IntegrationCallCreate,
+    IntegrationStatus,
+    McpToolCallRead,
+    TriggerOutcomeRead,
+)
+from app.services.alert_trigger_service import AlertTriggerService
 from app.services.integration_service import IntegrationService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["integrations"])
 
@@ -67,3 +81,49 @@ def incident_reads(
     return [
         McpToolCallRead.model_validate(call) for call in service.incident_reads(name, incident_id)
     ]
+
+
+# --- Grafana's alert webhook (OPS-80) -------------------------------------------------
+
+
+def check_grafana_secret(authorization: Annotated[str | None, Header()] = None) -> None:
+    """The webhook is off without GRAFANA_WEBHOOK_SECRET, and refuses a request
+    that doesn't send it as "Authorization: Bearer <secret>"."""
+    secret = get_settings().grafana_webhook_secret
+    if secret is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "The Grafana webhook is off: set GRAFANA_WEBHOOK_SECRET."
+        )
+    scheme, _, sent = (authorization or "").partition(" ")
+    expected = secret.get_secret_value().encode()
+    # compare_digest takes as long for a near miss as for a wild guess.
+    if scheme.lower() != "bearer" or not hmac.compare_digest(sent.strip().encode(), expected):
+        logger.warning("Grafana webhook: refused a request with a missing or wrong secret")
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "Wrong or missing webhook secret.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+@router.post(
+    "/integrations/grafana/webhook",
+    dependencies=[Depends(check_grafana_secret)],
+    responses={
+        401: {"description": "Wrong or missing secret"},
+        404: {"description": "The webhook is off (GRAFANA_WEBHOOK_SECRET isn't set)"},
+    },
+)
+def grafana_webhook(
+    payload: Annotated[dict[str, Any], Body()], db: Annotated[Session, Depends(get_db)]
+) -> AlertWebhookResult:
+    """Grafana's webhook contact point posts alert notifications here. A firing
+    alert opens an incident (or updates the one it opened: no duplicates); a
+    resolved alert is noted on its incident, whose status stays the engineers'
+    call. Every created or changed incident is audited (actor "grafana")."""
+    notices = AlertParser(get_settings()).from_webhook(payload)
+    outcomes = AlertTriggerService(db, actor="grafana").receive(notices)
+    return AlertWebhookResult(
+        received=len(notices),
+        outcomes=[TriggerOutcomeRead.model_validate(o, from_attributes=True) for o in outcomes],
+    )

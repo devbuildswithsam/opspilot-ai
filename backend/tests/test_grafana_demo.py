@@ -84,3 +84,21 @@ def test_the_compose_profile_is_optional_and_local():
     assert env["GF_ANALYTICS_REPORTING_ENABLED"] == "false"
     assert env["GF_USERS_ALLOW_SIGN_UP"] == "false"
     assert all("profiles" not in services[name] for name in ("db", "backend", "worker", "frontend"))
+
+
+def test_the_webhook_contact_point_and_route():
+    body = seed.contact_point("http://backend:8000/api/integrations/grafana/webhook", "s" * 20)
+    assert body["type"] == "webhook" and body["settings"]["authorization_scheme"] == "Bearer"
+    assert body["settings"]["authorization_credentials"] == "s" * 20
+    assert "uid" not in body and seed.contact_point("u", "s", "abc")["uid"] == "abc"
+
+    mine = {"receiver": "someone", "object_matchers": [["team", "=", "x"]]}
+    tree = seed.with_webhook_route({"receiver": "grafana-default-email", "routes": [mine]})
+    tree = seed.with_webhook_route(tree)  # rerunning the seed adds no second route
+    assert [r["receiver"] for r in tree["routes"]] == [seed.CONTACT_POINT, "someone"]
+    assert tree["routes"][0]["object_matchers"] == [["source", "=", seed.DEMO_TAG]]
+    assert seed.with_webhook_route({})["receiver"] == "grafana-default-email"
+
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    env = compose["services"]["grafana-seed"]["environment"]
+    assert env["GRAFANA_WEBHOOK_SECRET"] == "${GRAFANA_WEBHOOK_SECRET:-}"  # never a default

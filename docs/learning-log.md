@@ -2342,3 +2342,33 @@ in the incident's window, with no extra API.
 **One fictional world.** The mock adapter, the mock MCP server and the
 Grafana demo all draw on the same fictional data. Whichever answers, the
 story of the 28 November incident is the same.
+
+
+## OPS-80: Alerts that open incidents (2026-12-06)
+
+**A webhook is a door: lock it.** Anyone who can reach the URL could create
+incidents. The endpoint is off until a secret is set, and the secret must
+come as a Bearer header. `hmac.compare_digest` compares it in constant time,
+so the response time doesn't leak how much of a guess was right.
+
+**Dedup by identity, enforced by the database.** Grafana repeats
+notifications, and the webhook and polling can both report the same alert.
+Grafana's *fingerprint* (a hash of the alert's labels) is the identity. The
+service looks for an open incident with that fingerprint first. A *partial
+unique index* (`WHERE status NOT IN ('Resolved', 'Closed')`) makes a
+duplicate impossible even if two notifications race. The loser gets an
+IntegrityError, rolls back, and updates the winner's incident instead.
+
+**Machines report, engineers decide.** A "resolved" notification doesn't
+close the incident. It only records the alert's state. Whether the incident
+is over (and what caused it) stays the engineers' call, like the rule that
+AI root causes start as *Suspected*.
+
+**Secrets don't belong in files.** Grafana's provisioning files could hold
+the contact point, but then the secret would sit in the repository. The seed
+creates the contact point through Grafana's API from the environment
+instead. The `X-Disable-Provenance` header keeps it editable in Grafana's UI.
+
+**Check the same identity from both doors.** The end-to-end check created
+an incident through the webhook, then polled Grafana's alert list. It got
+"unchanged", which proved the two paths see the same fingerprint.

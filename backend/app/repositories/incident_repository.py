@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.incident import Incident
+from app.models.incident import Incident, IncidentStatus
 from app.schemas.incident import IncidentListParams
 
 # Allowed sort names -> columns. The API only accepts these names (see
@@ -50,6 +50,16 @@ class IncidentRepository:
 
     def all_ids(self) -> list[int]:
         return list(self.session.scalars(select(Incident.id).order_by(Incident.id)))
+
+    def find_open_trigger(self, source: str, key: str) -> Incident | None:
+        """The open (not Resolved or Closed) incident an alert opened (OPS-80)."""
+        return self.session.scalars(
+            select(Incident).where(
+                Incident.trigger_source == source,
+                Incident.trigger_key == key,
+                Incident.status.not_in([IncidentStatus.RESOLVED, IncidentStatus.CLOSED]),
+            )
+        ).first()
 
     def add(self, incident: Incident) -> Incident:
         self.session.add(incident)

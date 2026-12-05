@@ -38,6 +38,22 @@ function useTab(): [TabId, (tab: TabId) => void] {
   return [tab, setTab]
 }
 
+const SOURCES: Record<string, string> = { grafana: 'Grafana' }
+
+/** OPS-80: "Opened by a Grafana alert", with the alert's last known state. */
+function TriggerNote({ incident }: { incident: Incident }) {
+  if (!incident.trigger_source) return null
+  const source = SOURCES[incident.trigger_source] ?? incident.trigger_source
+  const resolved = incident.trigger_state === 'resolved'
+  return (
+    <p className="muted trigger-note">
+      Opened by a {source} alert ·{' '}
+      {resolved ? 'the alert has resolved (the status is yours to change)' : 'the alert is firing'}
+      {incident.trigger_seen_at && <> · last notice {formatTime(incident.trigger_seen_at)}</>}
+    </p>
+  )
+}
+
 function IncidentDetail({ id }: { id: number }) {
   const incident = useIncident(id)
   const [tab, setTab] = useTab()
@@ -60,6 +76,7 @@ function IncidentDetail({ id }: { id: number }) {
           <p className="badges">
             <PriorityBadge priority={data.priority} /> <StatusBadge status={data.status} />
           </p>
+          <TriggerNote incident={data} />
         </div>
         <Link to={`/incidents/${id}/edit`} className="button-link">
           Edit
