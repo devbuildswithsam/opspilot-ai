@@ -71,3 +71,19 @@ class IntegrationStatus(BaseModel):
 class IntegrationCallCreate(BaseModel):
     operation: str = Field(min_length=1, max_length=100)
     arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+# --- alert triggers (OPS-80) ------------------------------------------------------------
+
+
+class TriggerOutcomeRead(BaseModel):
+    key: str  # the alert's fingerprint
+    state: Literal["firing", "resolved"]
+    outcome: Literal["created", "updated", "unchanged", "ignored"]
+    incident_id: int | None
+    external_ref: str | None
+
+
+class AlertWebhookResult(BaseModel):
+    received: int  # alerts in the notification that were firing or resolved
+    outcomes: list[TriggerOutcomeRead]

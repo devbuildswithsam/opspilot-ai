@@ -517,6 +517,58 @@ servers.
   is on and reachable). **Check Grafana** runs the same reads and shows a
   metrics table, the annotations and the alert changes, as plain text.
 
+### Grafana alerts open incidents (OPS-80)
+
+- **Webhook:** `POST /api/integrations/grafana/webhook`, for Grafana's
+  *webhook* contact point.
+  - Off (404) until `GRAFANA_WEBHOOK_SECRET` is set (at least 16 characters).
+  - Grafana must send `Authorization: Bearer <secret>`. Anything else gets a
+    401, and the backend logs a warning. The comparison is constant-time.
+  - Answer: `{"received": n, "outcomes": [{"key", "state", "outcome",
+    "incident_id", "external_ref"}]}`, where `outcome` is `created`, `updated`,
+    `unchanged` or `ignored`.
+- **What happens to each alert** (its identity is Grafana's fingerprint):
+
+  | Alert | Open incident for it? | Result |
+  |---|---|---|
+  | firing | no | a **new incident**, status New (`created`) |
+  | firing | yes | no duplicate. The alert state goes back to "firing" if it was "resolved" (`updated` / `unchanged`) |
+  | resolved | yes | the alert state becomes "resolved". **The status doesn't change**: that is for an engineer (`updated`) |
+  | resolved | no | `ignored` |
+
+  "Open" means not Resolved or Closed, so an alert that fires again after its
+  incident was closed opens a new incident. A partial unique index
+  (`uq_incidents_open_trigger`) backs the "no duplicate" rule even when two
+  notifications arrive at the same moment.
+- **Mapping:**
+  - affected system: the `service` label (`GRAFANA_ALERT_SERVICE_LABEL`),
+    turned back through `GRAFANA_SERVICE_ALIASES`, else made readable
+    (`payment-gateway` → *Payment gateway*);
+  - priority: a `priority` label (P1–P4), else `severity` (critical → P1,
+    high/major/error → P2, warning/medium/minor → P3, info/low → P4), else
+    `GRAFANA_ALERT_DEFAULT_PRIORITY` (P2);
+  - title: the `summary` annotation, else "<alertname> on <service>";
+  - environment: an `environment`/`env` label, else production;
+  - started: the alert's `startsAt` (never in the future); detected: when the
+    notification arrived;
+  - description: the alert's name, summary, description, values, labels and
+    source link, **as received**. It is untrusted text: stored and shown,
+    never followed.
+  - At most 100 alerts per notification.
+- **Audit:** created and changed incidents are audited, with actor `grafana`
+  (webhook) or `grafana-poller`, and a note naming the alert. A repeat that
+  changes nothing only updates `trigger_seen_at`.
+- **Incidents** have `trigger_source`, `trigger_key`, `trigger_state` and
+  `trigger_seen_at` (all null when a person opened them). The incident page
+  says "Opened by a Grafana alert · the alert is firing · last notice …".
+- **Polling (optional, off by default):** with `GRAFANA_POLL_SECONDS` (0, or
+  at least 30) and the real Grafana adapter, the worker asks
+  `GET /api/alertmanager/grafana/api/v2/alerts` for firing alerts that often
+  and handles them the same way. A Viewer token is enough. It uses the same
+  fingerprints, so the webhook and polling never duplicate each other.
+  Polling only sees firing alerts, so it never marks one resolved.
+- **Local demo:** see *Grafana demo* in `docs/development.md`.
+
 ### Jira: an approved defect creates the issue (OPS-77)
 
 - With `JIRA_ADAPTER=real` and the Jira settings complete, **Send** on an

@@ -9,6 +9,8 @@ account token (a *Viewer* is enough), sent as a Bearer header.
   text names the service (deployments, changes).
 - `alerts`: alert state changes in the window (Grafana keeps them as alert
   annotations), kept when their labels name the service.
+- `firing_alerts` (not a read operation): the firing alerts, for the
+  polling trigger (OPS-80).
 
 The service's name in Grafana is GRAFANA_SERVICE_ALIASES[affected system] if
 set, else the affected system as a slug ("Payment gateway" ->
@@ -183,6 +185,15 @@ class GrafanaAdapter:
                     name += " " + json.dumps(labels, sort_keys=True)
                 series.append(common.summarize(str(name)[:100], times, values[index]))
         return series[: common.MAX_SERIES]
+
+    # --- firing alerts, for polling (OPS-80) ------------------------------------------
+
+    def firing_alerts(self) -> Any:
+        """Grafana's firing alerts (its built-in Alertmanager's list)."""
+        return self._get(
+            "/alertmanager/grafana/api/v2/alerts",
+            {"active": "true", "silenced": "false", "inhibited": "false"},
+        )
 
     # --- annotations and alerts --------------------------------------------------------
 

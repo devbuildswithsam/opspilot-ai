@@ -9,6 +9,9 @@ embedding settings (OPS-43: a warning says how to rebuild it). Then it
 repeatedly claims the oldest queued job and runs it. You can start several
 workers: SKIP LOCKED makes sure each job is taken by exactly one.
 
+With GRAFANA_POLL_SECONDS set, it also asks Grafana for firing alerts that
+often, and they open incidents (OPS-80; off by default).
+
 When WORKER_HEARTBEAT_FILE is set (docker-compose.yml does), the worker touches
 that file each time round its loop; `python -m app.jobs.healthcheck` checks
 that it is fresh (OPS-58).
@@ -47,6 +50,8 @@ class Worker:
         self.poll_seconds = poll_seconds if poll_seconds is not None else settings.job_poll_seconds
         self.stale_after = timedelta(seconds=settings.job_stale_seconds)
         self.heartbeat_file: Path | None = settings.worker_heartbeat_file
+        self.alert_poll_seconds = settings.grafana_poll_seconds  # OPS-80, 0 = off
+        self.next_alert_poll = 0.0  # time.monotonic() of the next poll
         self.stopping = False
 
     def beat(self) -> None:
@@ -97,10 +102,29 @@ class Worker:
             logger.info("Job %s: no answer in time, continued with the default", job.id)
         return len(expired)
 
+    def poll_alerts(self) -> int:
+        """Every GRAFANA_POLL_SECONDS: Grafana's firing alerts open incidents (OPS-80)."""
+        if not self.alert_poll_seconds or time.monotonic() < self.next_alert_poll:
+            return 0
+        self.next_alert_poll = time.monotonic() + self.alert_poll_seconds
+        from app.services.alert_trigger_service import poll_grafana
+
+        try:
+            with self.session_factory() as session:
+                outcomes = poll_grafana(session)
+        except Exception:  # never stop running jobs because of polling
+            logger.exception("Could not poll Grafana's alerts")
+            return 0
+        created = [o.external_ref for o in outcomes if o.outcome == "created"]
+        if created:
+            logger.info("Grafana alerts opened %s", ", ".join(str(ref) for ref in created))
+        return len(created)
+
     def run_forever(self) -> None:
         while not self.stopping:
             self.beat()
             self.expire_questions()
+            self.poll_alerts()
             if not self.run_one():
                 time.sleep(self.poll_seconds)
 

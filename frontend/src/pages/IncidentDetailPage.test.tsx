@@ -57,6 +57,29 @@ describe('IncidentDetailPage', () => {
     expect(row).toHaveTextContent('In Progress')
   })
 
+  it('says when a Grafana alert opened the incident (OPS-80)', async () => {
+    mockIncident(
+      makeIncident({
+        trigger_source: 'grafana',
+        trigger_key: '0ee5eb34f8b9ac90',
+        trigger_state: 'resolved',
+        trigger_seen_at: '2026-11-28T10:40:00Z',
+      }),
+    )
+    renderWithProviders(<App />, { route: '/incidents/1' })
+
+    const note = await screen.findByText(/Opened by a Grafana alert/)
+    expect(note).toHaveTextContent('the alert has resolved (the status is yours to change)')
+    expect(note).toHaveTextContent('last notice')
+  })
+
+  it('shows no alert note for an incident a person opened', async () => {
+    mockIncident()
+    renderWithProviders(<App />, { route: '/incidents/1' })
+    await screen.findByRole('heading', { name: INCIDENT.title })
+    expect(screen.queryByText(/Opened by a/)).not.toBeInTheDocument()
+  })
+
   it('changes the status with a PATCH that only contains the status', async () => {
     const fetchMock = mockIncident()
     renderWithProviders(<App />, { route: '/incidents/1' })

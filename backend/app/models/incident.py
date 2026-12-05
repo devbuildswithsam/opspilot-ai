@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Enum,
+    Index,
     Sequence,
     String,
     Text,
@@ -88,6 +89,17 @@ class Incident(Base):
             "resolved_at IS NULL OR started_at IS NULL OR resolved_at >= started_at",
             name="resolved_not_before_started",
         ),
+        # OPS-80: one open incident per alert. An alert that fires again after
+        # its incident was resolved or closed opens a new one.
+        Index(
+            "uq_incidents_open_trigger",
+            "trigger_source",
+            "trigger_key",
+            unique=True,
+            postgresql_where=text(
+                "trigger_key IS NOT NULL AND status NOT IN ('Resolved', 'Closed')"
+            ),
+        ),
     )
 
     # Internal number, used for joins and URLs inside the app.
@@ -128,6 +140,15 @@ class Incident(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     detected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # OPS-80: set when an alert opened the incident (null when a person did).
+    # trigger_source is the system ("grafana"), trigger_key the alert's
+    # fingerprint, trigger_state its last known state ("firing" or "resolved")
+    # and trigger_seen_at when the last notification about it arrived.
+    trigger_source: Mapped[str | None] = mapped_column(String(20))
+    trigger_key: Mapped[str | None] = mapped_column(String(200))
+    trigger_state: Mapped[str | None] = mapped_column(String(20))
+    trigger_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Bookkeeping, filled in automatically.
     created_at: Mapped[datetime] = mapped_column(

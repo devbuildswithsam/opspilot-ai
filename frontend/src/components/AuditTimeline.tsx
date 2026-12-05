@@ -15,6 +15,7 @@ const ACTION_LABELS: Record<string, string> = {
   'incident.created': 'Created the incident',
   'incident.updated': 'Updated the incident',
   'incident.status_changed': 'Changed the status',
+  'incident.trigger_updated': 'The alert changed state',
 }
 
 // The investigation's question about gaps in the evidence (OPS-64).
@@ -34,9 +35,13 @@ const FIELD_LABELS: Record<string, string> = {
   started_at: 'Started',
   detected_at: 'Detected',
   resolved_at: 'Resolved',
+  trigger_source: 'Opened by',
+  trigger_key: 'Alert',
+  trigger_state: 'Alert state',
+  trigger_seen_at: 'Last alert notice',
 }
 
-const TIME_FIELDS = new Set(['started_at', 'detected_at', 'resolved_at'])
+const TIME_FIELDS = new Set(['started_at', 'detected_at', 'resolved_at', 'trigger_seen_at'])
 
 function formatValue(field: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'

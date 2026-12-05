@@ -247,6 +247,10 @@ services:
       GRAFANA_URL: http://grafana:3000
       GRAFANA_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-opspilot-demo}
+      # OPS-80: with a secret in .env, the seed points Grafana's alerts at
+      # OpsPilot's webhook (the backend reads the same secret from .env).
+      GRAFANA_WEBHOOK_SECRET: ${GRAFANA_WEBHOOK_SECRET:-}
+      OPSPILOT_WEBHOOK_URL: ${OPSPILOT_WEBHOOK_URL:-http://backend:8000/api/integrations/grafana/webhook}
     entrypoint: ["python", "-m", "mock_servers.grafana_demo.seed"]
     depends_on:
       db:

@@ -28,6 +28,11 @@ export interface Incident {
   started_at: string | null
   detected_at: string | null
   resolved_at: string | null
+  /** OPS-80: the alert that opened the incident (null when a person did). */
+  trigger_source?: string | null
+  trigger_key?: string | null
+  trigger_state?: string | null
+  trigger_seen_at?: string | null
   created_at: string
   updated_at: string
 }
