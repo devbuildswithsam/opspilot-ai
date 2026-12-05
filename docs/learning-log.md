@@ -1846,3 +1846,32 @@ service rule, we ran it over all 16 scenarios and the sample logs. One naming
 bug turned up (Kubernetes addresses like `inventory-api.staging.svc.cluster.local`
 must become `inventory-api`), and one true-but-unexpected gap (scenario 09).
 Both are now covered by tests.
+
+## OPS-66: A benchmark must pin its inputs (2026-12-05)
+
+**The problem.** The evaluation builds its own knowledge index, but it used to
+*reuse* the sample incidents and documents already in the database. On the
+dev database someone (me, testing by hand) had added a validated resolution
+to INC-10025. The similar-incident MRR fell from 1.00 to 0.75 with no code
+change. A score that moves when unrelated data moves can't tell you whether
+your code got better or worse.
+
+**The fix: set aside, then seed fresh.** Inside the evaluation's transaction
+(which is always rolled back), the runner renames the database's own copies
+first: incidents get the code `SET-ASIDE-<id>`, documents a placeholder hash.
+Then it seeds new rows straight from `sample_data/`. Because of the rollback,
+your rows are back to normal afterwards. That was simpler than giving the
+evaluation its own codes (the answer keys and the leakage guard speak in the
+real INC- codes) or building profiles without database rows (the search code
+reads rows).
+
+**Prove the test can fail.** The new test edits the sample data like a busy
+dev database would, then checks the scores match an untouched run. Before
+trusting it, I ran it against the *old* code: it failed (a different
+similar-incident ranking). A test that has never failed might not be testing
+anything.
+
+**What can't be pinned.** Database sequences ignore rollbacks, so row numbers
+grow over time. They appear inside evidence IDs (`EV-DOC-12#c1`), so the mock's
+token count, which is based on characters, can differ by about 1%. Scores and
+rankings don't. That's now written down in `docs/evaluation.md`.

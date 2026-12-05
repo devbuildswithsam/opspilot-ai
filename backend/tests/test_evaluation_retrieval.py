@@ -11,6 +11,8 @@ import re
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.ai.evaluation import run as runner
 from app.ai.evaluation.corpus import CORPUS_VERSION, corpus_settings
@@ -28,7 +30,11 @@ from app.ai.evaluation.metrics import (
 from app.ai.evaluation.retrieval import in_section
 from app.ai.evaluation.scenarios import GroundTruth, load_scenarios
 from app.core.config import get_settings
+from app.models.feedback import ValidatedResolution
+from app.models.incident import Incident, IncidentStatus
 from app.models.knowledge import KnowledgeChunk
+from app.services.document_service import DocumentService
+from app.services.sample_data_service import SampleDataService, load_sample_file
 
 SETTINGS = get_settings()
 SCENARIOS = {s.name: s for s in load_scenarios(SETTINGS.evaluation_dir / "scenarios")}
@@ -289,3 +295,80 @@ def test_the_corpus_can_use_the_configured_embedder():
     # Its own version: the evaluation never writes into the configuration you use.
     assert own.embedding_model_version == f"{CORPUS_VERSION}+1.5"
     assert own.embedding_fingerprint != real.embedding_fingerprint
+
+
+# --- the corpus doesn't depend on the database's own copies (OPS-66) ------------------------
+
+PINNED = ("05-db-pool-exhaustion", "11-downstream-timeout")
+
+
+def _labels(scenario: dict, kind: str) -> list[str]:
+    ranking = (scenario["retrieval"] or {}).get(kind) or {}
+    return [item["label"] for item in ranking.get("ranked", [])]
+
+
+def _scores(run: dict) -> dict:
+    """Everything a run measures, without the timings (they always differ)."""
+    timing = {"latency_ms_mean", "latency_ms_p95"}
+    return {
+        "metrics": {k: v for k, v in run["metrics"].items() if k not in timing},
+        "rankings": [
+            {kind: _labels(s, kind) for kind in ("documents", "sections", "incidents")}
+            for s in run["scenarios"]
+        ],
+        "corpus": run["knowledge_corpus"],
+    }
+
+
+def _edit_the_sample_data_by_hand(session, upload_dir) -> None:
+    """What a dev database looks like after some manual testing (what OPS-61 hit)."""
+    SampleDataService(session).seed_incidents(
+        load_sample_file(SETTINGS.sample_data_dir / "incidents" / "incidents.json")
+    )
+    toner = "Replaced the toner cartridge and restarted the print spooler."
+    for ref in ("INC-10025", "INC-10011"):
+        incident = session.scalars(select(Incident).where(Incident.external_ref == ref)).one()
+        incident.status = IncidentStatus.RESOLVED
+        incident.title = "Printer on floor 3 is out of toner"
+        resolution = session.scalars(
+            select(ValidatedResolution).where(ValidatedResolution.incident_id == incident.id)
+        ).one_or_none()
+        if resolution is None:  # INC-10025 has none in the sample file: add one
+            session.add(
+                ValidatedResolution(
+                    incident_id=incident.id, text=toner, created_by="tester", updated_by="tester"
+                )
+            )
+        else:
+            resolution.text = toner
+    expected_sop = DOCUMENTS_DIR / "sop-payment-gateway-db-pool.md"
+    with expected_sop.open("rb") as source:
+        DocumentService(session, upload_dir, SETTINGS.document_upload_max_bytes).upload(
+            expected_sop.name, source, "Office coffee machine descaling", "other"
+        )
+    session.commit()
+
+
+def _run_in_own_transaction(engine, prepare=None) -> dict:
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        session = Session(bind=connection, join_transaction_mode="create_savepoint")
+        try:
+            if prepare:
+                prepare(session)
+            scenarios = [SCENARIOS[name] for name in PINNED]
+            return runner.run_scenarios(session, scenarios, "rca_v2", log=lambda _: None)
+        finally:
+            session.close()
+            transaction.rollback()
+
+
+@pytest.mark.usefixtures("require_database")
+def test_hand_edited_sample_data_doesnt_change_the_scores(db_engine, tmp_path):
+    clean = _run_in_own_transaction(db_engine)
+    edited = _run_in_own_transaction(
+        db_engine, lambda session: _edit_the_sample_data_by_hand(session, tmp_path)
+    )
+
+    assert _scores(edited) == _scores(clean)
+    assert clean["metrics"]["incidents_mrr"] == 1.0  # the case OPS-61 saw drop to 0.75
