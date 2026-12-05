@@ -56,6 +56,7 @@ def test_the_worker_loop_touches_the_heartbeat(tmp_path, monkeypatch):
         return False
 
     monkeypatch.setattr(worker, "run_one", run_one)
+    monkeypatch.setattr(worker, "expire_questions", lambda: 0)  # no database here (OPS-64)
     worker.run_forever()
     assert beat.exists()
     assert healthcheck.check_heartbeat(beat, max_age_seconds=60) is None

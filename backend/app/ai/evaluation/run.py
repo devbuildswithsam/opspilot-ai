@@ -437,6 +437,10 @@ def settings_override(values: dict[str, str]) -> Iterator[None]:
 # (OPS-43), and then one scenario's incident showed up as a "similar
 # incident" of the next one, taking a top_k place (found by OPS-45).
 NO_AUTO_EMBED = {"SIMILAR_INCIDENTS_AUTO_EMBED": "false"}
+# Nobody is there to answer a question during a run (OPS-64): the
+# investigations continue without asking, as if the engineer had said
+# "continue without". The evidence check's gaps still count for scoring.
+NO_QUESTIONS = {"INVESTIGATION_ASK_ENGINEER": "false"}
 
 
 def run_scenarios(
@@ -452,7 +456,7 @@ def run_scenarios(
     The knowledge corpus uses the offline mock embedder, or with
     `configured_embedder` the one from your settings (OPS-45)."""
     uses_knowledge = getattr(investigation_job.PROMPTS[prompt_version], "USES_KNOWLEDGE", False)
-    with settings_override(NO_AUTO_EMBED if uses_knowledge else {}):
+    with settings_override({**NO_QUESTIONS, **(NO_AUTO_EMBED if uses_knowledge else {})}):
         return _run_scenarios(
             session, scenarios, prompt_version, use_judge, log, configured_embedder
         )

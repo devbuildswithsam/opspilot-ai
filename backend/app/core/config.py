@@ -266,6 +266,12 @@ class Settings(BaseSettings):
     # extra model call per investigation (none for a well-supported report).
     investigation_second_pass: bool = True
     investigation_second_pass_min_citation_score: float = Field(default=0.8, ge=0, le=1)
+    # OPS-64: when the evidence check finds gaps (thin evidence), the
+    # investigation stops and asks the engineer: upload the missing evidence,
+    # or continue without it. Nobody answering within the timeout means
+    # "continue without", so an investigation never waits forever.
+    investigation_ask_engineer: bool = True
+    investigation_question_timeout_minutes: int = Field(default=60, ge=1, le=10_080)
 
     @model_validator(mode="after")
     def _check_embedding_settings(self) -> Self:

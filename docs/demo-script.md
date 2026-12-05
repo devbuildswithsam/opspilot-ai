@@ -107,13 +107,14 @@ tokens in the logs become `<EMAIL_1>`, `<CARD_1>`, …
 
 ## 5. Investigate
 
-On the **Investigations** tab press **Investigate**. The ten steps tick by
+On the **Investigations** tab press **Investigate**. The eleven steps tick by
 in a few seconds:
 
 | Step | Message (mock) |
 |---|---|
 | collect | 2 parsed log file(s) of 2, 0 timeline marker(s) |
 | check_evidence | Evidence: enough. 2 parsed log file(s), … error group(s), … No gaps found. |
+| ask_engineer | *skipped*: the evidence check found no gaps to ask about |
 | search_knowledge | Found 2 passage(s): `EV-DOC-1#c4`, `EV-DOC-1#c1` (the payment gateway pool SOP) |
 | similar_incidents | Found 1 similar incident(s): INC-10011 |
 | preprocess | Redacted evidence summary: about 5,800 characters, 8 error group(s); reference material: 3 items |
@@ -126,6 +127,14 @@ in a few seconds:
 **Investigate**. The evidence check finds nothing to analyse, so five steps
 show as *skipped* with the reason, no model is called, and the report lists
 what to upload. There is no "Draft" button: there is nothing to draft from.
+
+**Optional, a question (P5):** create an incident and upload only
+`evaluation/scenarios/16-missing-upstream-logs/logs/edge-proxy.log`, then
+press **Investigate**. The investigation stops at **Waiting for you**: "No logs
+from order-api … Upload what's missing, or continue without it." Press
+**Continue without it** (or upload an `order-api.log` and press "I've uploaded
+more"), and it carries on. The answer is in the History. Restarting the
+containers while it waits changes nothing.
 
 The mock model always cites what it was shown, so it never triggers the
 **second pass** (OPS-63). With a real model, a report with unsupported claims
@@ -230,7 +239,7 @@ $logs | Select-Object id, status, format, entry_count                # parsed, t
 $groups = Invoke-RestMethod "$api/incidents/$inc/error-groups?limit=3"
 $groups | Select-Object rank, count, is_spike, template
 
-# Investigate and wait for the ten steps
+# Investigate and wait for the eleven steps
 $inv = (Invoke-RestMethod -Method Post "$api/incidents/$inc/investigations").id
 do { Start-Sleep 1; $r = Invoke-RestMethod "$api/investigations/$inv" } while ($r.status -in 'queued', 'running')
 $r.steps | Select-Object name, status, message

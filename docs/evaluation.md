@@ -598,3 +598,33 @@ pass"** (`second_pass_rate`), and each scenario shows `second_pass` and
   the second report is kept. The paths are covered by
   `tests/test_second_pass_investigation.py` (kept, not better, turned off,
   low score only, failed call, invalid answer) with a scripted mock.
+
+## Asking the engineer (OPS-64)
+
+When the evidence check finds gaps, an investigation stops and asks the
+engineer: upload what's missing, or continue without it. The evaluation runs
+unattended, so nobody would answer: the runner turns questions off
+(`INVESTIGATION_ASK_ENGINEER=false`, like `NO_AUTO_EMBED`), and the
+`ask_engineer` step is skipped in every scenario. Thin-evidence scenarios
+(such as 16-missing-upstream-logs) are analysed with their gaps, as before.
+
+### Result (run `20261205-123609`, dev database, offline mock LLM, 16 scenarios)
+
+| Metric | OPS-63 `20261205-120022` | OPS-64 |
+|---|---|---|
+| Citation validity | 100% | 100% |
+| Insufficient-evidence handling | 50% | 50% |
+| Key evidence in the evidence pack / recall | 95% / 31% | 95% / 31% |
+| Reports citing knowledge | 31% | 31% |
+| Weak first reports that got a second pass | 0% | 0% |
+| Input / output tokens | 29,565 / 4,455 | 29,565 / 4,455 |
+| Latency, mean (mock) | 959 ms | 736 ms |
+
+- **No regression.** Same scores, same tokens: the question step is skipped
+  and changes nothing that reaches the model.
+- **Latency** is lower only because the machine was less busy (the OPS-63
+  run was slowed by load, see above).
+- **The question itself** (asked, answered, "I've uploaded more" re-checks
+  the evidence, timeout means "continue without", a waiting job survives a
+  restart) is covered by `tests/test_pause_and_resume.py`, not the
+  evaluation.

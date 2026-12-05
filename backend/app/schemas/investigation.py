@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.ai.citations import CitationCheck
 from app.ai.rca_schema import RcaReport
@@ -106,6 +106,28 @@ class AttemptRead(BaseModel):
     citation_check: CitationCheck | None = None
 
 
+class QuestionOptionRead(BaseModel):
+    id: str
+    label: str
+
+
+class QuestionRead(BaseModel):
+    """What a waiting investigation asks the engineer (OPS-64)."""
+
+    step: str
+    question: str
+    options: list[QuestionOptionRead]
+    default: str  # chosen automatically at the deadline
+    asked_at: datetime
+    deadline: datetime
+
+
+class AnswerCreate(BaseModel):
+    """The engineer's answer: one of the question's option ids."""
+
+    option: str = Field(min_length=1, max_length=50)
+
+
 class InvestigationRead(BaseModel):
     """An investigation, its progress (from its job) and, once done, its report."""
 
@@ -125,6 +147,8 @@ class InvestigationRead(BaseModel):
     evidence_check: EvidenceCheckRead | None = None
     # OPS-63: both attempts when a weak first report got a second pass, else None.
     attempts: list[AttemptRead] | None = None
+    # OPS-64: the open question while the status is "waiting", else None.
+    question: QuestionRead | None = None
     job_id: int | None
     status: JobStatus | None
     error: str | None
@@ -160,6 +184,11 @@ class InvestigationRead(BaseModel):
             attempts=(
                 [AttemptRead.model_validate(a) for a in investigation.attempts]
                 if investigation.attempts
+                else None
+            ),
+            question=(
+                QuestionRead.model_validate(job.question)
+                if job and job.status == JobStatus.WAITING and job.question
                 else None
             ),
             job_id=investigation.job_id,

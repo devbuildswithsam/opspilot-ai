@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import {
+  answerInvestigation,
   approveAction,
   changeRootCauseStatus,
   draftActions,
@@ -24,8 +25,15 @@ export const investigationKeys = {
 /** While an investigation is queued or running, check its progress this often (ms). */
 export const INVESTIGATION_POLL_MS = 1000
 
+/** While one waits for an answer, check now and then: the question can time out (OPS-64). */
+export const WAITING_POLL_MS = 15000
+
 export function isRunning(investigation: Investigation): boolean {
   return investigation.status === 'queued' || investigation.status === 'running'
+}
+
+export function isWaiting(investigation: Investigation): boolean {
+  return investigation.status === 'waiting'
 }
 
 /**
@@ -37,7 +45,11 @@ export function useInvestigations(incidentId: number) {
   return useQuery({
     queryKey: investigationKeys.list(incidentId),
     queryFn: ({ signal }) => fetchInvestigations(incidentId, signal),
-    refetchInterval: (query) => (query.state.data?.some(isRunning) ? INVESTIGATION_POLL_MS : false),
+    refetchInterval: (query) => {
+      const list = query.state.data ?? []
+      if (list.some(isRunning)) return INVESTIGATION_POLL_MS
+      return list.some(isWaiting) ? WAITING_POLL_MS : false
+    },
   })
 }
 
@@ -57,6 +69,14 @@ function useRefresh(incidentId: number) {
 export function useStartInvestigation(incidentId: number) {
   return useMutation({
     mutationFn: () => startInvestigation(incidentId),
+    onSuccess: useRefresh(incidentId),
+  })
+}
+
+export function useAnswerInvestigation(incidentId: number) {
+  return useMutation({
+    mutationFn: (answer: { investigationId: number; option: string }) =>
+      answerInvestigation(answer.investigationId, answer.option),
     onSuccess: useRefresh(incidentId),
   })
 }

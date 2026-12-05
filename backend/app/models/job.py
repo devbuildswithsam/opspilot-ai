@@ -11,6 +11,15 @@ and records each step's progress, so the UI can show it live (ADR 0009).
 
 A step can also be "skipped": its job type decided, before running it, that
 it isn't needed this time (OPS-62), and its message says why.
+
+A step can stop the job to ask a person something (OPS-64, raise
+`app.jobs.registry.Pause`): the step and the job become "waiting" and
+`jobs.question` holds the question. Nothing runs while it waits, and it is
+stored in Postgres, so a restart changes nothing. An answer (or the timeout's
+default answer) queues the job again and the step runs once more, now with
+the answer in its state:
+
+    running ──► waiting ──(answer or timeout)──► queued ──► running ...
 """
 
 from datetime import datetime
@@ -39,6 +48,7 @@ class JobStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    WAITING = "waiting"  # a step asked a person something (OPS-64)
 
 
 class StepStatus(StrEnum):
@@ -47,6 +57,7 @@ class StepStatus(StrEnum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     SKIPPED = "skipped"  # not needed this time; the message says why (OPS-62)
+    WAITING = "waiting"  # waiting for a person's answer (OPS-64)
 
 
 def _enum(enum_class: type[StrEnum], name: str) -> Enum:
@@ -87,6 +98,9 @@ class Job(Base):
     # Updated whenever the job makes progress. A running job with an old
     # heartbeat was interrupted (the worker stopped or crashed).
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # OPS-64: the open question while the job is "waiting": {"step", "question",
+    # "options": [{"id", "label"}], "default", "asked_at", "deadline"}. None otherwise.
+    question: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     steps: Mapped[list["JobStep"]] = relationship(
         back_populates="job",

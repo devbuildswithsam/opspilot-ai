@@ -114,6 +114,13 @@ describe('AuditTimeline with investigation events', () => {
             after: { incident_id: 1, prompt_version: 'rca_v1' },
           }),
           makeAuditEvent({
+            id: 9,
+            action: 'investigation.answered',
+            entity_type: 'investigation',
+            entity_id: '4',
+            after: { incident_id: 1, answer: 'continue' },
+          }),
+          makeAuditEvent({
             id: 11,
             actor: 'opspilot-ai',
             action: 'root_cause.created',
@@ -148,6 +155,8 @@ describe('AuditTimeline with investigation events', () => {
     )
 
     expect(screen.getByText('Started AI investigation #4')).toBeInTheDocument()
+    expect(screen.getByText("Answered AI investigation #4's question")).toBeInTheDocument()
+    expect(screen.getByText('Continue without the missing evidence')).toBeInTheDocument()
     expect(screen.getByText('AI suggested a cause: Connection pool too small')).toBeInTheDocument()
     expect(screen.getByText('Root cause #7: Suspected → Confirmed')).toBeInTheDocument()
     expect(screen.getByText('“Pool size confirmed.”')).toBeInTheDocument()

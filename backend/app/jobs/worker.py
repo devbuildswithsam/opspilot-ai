@@ -83,9 +83,24 @@ class Worker:
             count += 1
         return count
 
+    def expire_questions(self) -> int:
+        """Default answers for questions nobody answered in time (OPS-64)."""
+        from app.services.job_service import JobService  # services import the job system
+
+        try:
+            with self.session_factory() as session:
+                expired = JobService(session).expire_questions()
+        except Exception:  # never stop running jobs because of this check
+            logger.exception("Could not check for unanswered questions")
+            return 0
+        for job in expired:
+            logger.info("Job %s: no answer in time, continued with the default", job.id)
+        return len(expired)
+
     def run_forever(self) -> None:
         while not self.stopping:
             self.beat()
+            self.expire_questions()
             if not self.run_one():
                 time.sleep(self.poll_seconds)
 

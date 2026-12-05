@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.jobs.registry import MAX_MESSAGE, JobContext, UnknownJobType, get_job_type
+from app.jobs.registry import MAX_MESSAGE, JobContext, Pause, UnknownJobType, get_job_type
 from app.models.job import Job, JobStatus, StepStatus
 from app.repositories.job_repository import JobRepository
 
@@ -82,6 +82,8 @@ def run_job(session: Session, job: Job) -> Job:
                 session.commit()
                 continue
             message = definition.run(context)
+        except Pause as pause:  # the step asks a person (OPS-64): wait for the answer
+            return _wait(session, job, row, state, pause)
         except Exception as error:  # a failing step must not stop the worker
             logger.exception("Job %s step %s failed", job.id, row.name)
             session.rollback()  # undo the step's unfinished work
@@ -100,6 +102,33 @@ def run_job(session: Session, job: Job) -> Job:
     job.status = JobStatus.SUCCEEDED
     job.finished_at = _now()
     job.error = None
+    session.commit()
+    return job
+
+
+def _wait(session: Session, job: Job, row, state: dict, pause: Pause) -> Job:
+    """Stop the job until someone answers. Whatever the step saved so far is kept."""
+    from app.services.audit_service import AuditService  # services import the job system
+
+    now = _now()
+    question = {
+        "step": row.name,
+        "question": pause.question,
+        "options": [{"id": option.id, "label": option.label} for option in pause.options],
+        "default": pause.default,
+        "asked_at": now.isoformat(),
+        "deadline": (now + timedelta(minutes=pause.timeout_minutes)).isoformat(),
+    }
+    row.status = StepStatus.WAITING
+    row.message = f"Waiting for an answer: {pause.question}"[:MAX_MESSAGE]
+    row.finished_at = None
+    job.status = JobStatus.WAITING
+    job.question = question
+    job.result = dict(state)
+    job.heartbeat_at = now
+    AuditService(session, actor="opspilot").record(
+        action="job.waiting", entity_type="job", entity_id=job.id, after=question
+    )
     session.commit()
     return job
 

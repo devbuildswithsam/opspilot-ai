@@ -115,7 +115,7 @@ flowchart TB
     validate --> report["rca_reports row<br/>+ root_causes (status suspected)"]
 ```
 
-The **investigation** job has ten steps, each recorded in `job_steps`
+The **investigation** job has eleven steps, each recorded in `job_steps`
 with its status and a message the Investigations tab shows live. Since P5 it
 **adapts to its evidence** (OPS-62, ADR 0014): a step can be **skipped**
 before it runs, with the reason as its message.
@@ -124,6 +124,7 @@ before it runs, with the reason as its message.
 |---|---|
 | `collect` | The incident, its parsed log files and its timeline markers |
 | `check_evidence` | Rules, no LLM (`app/preprocessing/evidence_check.py`): counts parsed / still-parsing / unreadable files, error groups, markers and ready documents, rates the evidence **none**, **thin** or **enough**, and lists **gaps** (for example a service the error lines blame, such as `upstream order-api`, that has no logs). Saved as `investigations.evidence_check` and shown in the report apart from the AI's own missing evidence |
+| `ask_engineer` | Only when the evidence is **thin** (some gaps; OPS-64): the step raises `Pause`, the job stops as **waiting** with the question in `jobs.question` ("No logs from order-api …: upload them, or continue without?"). The engineer answers (`POST /api/investigations/{id}/answer`); "I've uploaded more" runs the evidence check again, "Continue without it" goes on. No answer by the deadline (`INVESTIGATION_QUESTION_TIMEOUT_MINUTES`) means the default, "continue without" |
 | `search_knowledge` | Knowledge base passages for a search text built from the incident and its top error templates (score floor, top-k) |
 | `similar_incidents` | Past incidents with a similar profile, with their confirmed root cause and validated resolution |
 | `preprocess` | The evidence pack: the redacted evidence summary plus the retrieved items (at most `INVESTIGATION_RETRIEVAL_SHARE` of the size budget), and its hash |
@@ -143,12 +144,28 @@ Skip rules (`should_run` on the step definition; the runner records
 - `search_knowledge` and `similar_incidents`: skipped for prompts without
   knowledge (`rca_v1`) or `INVESTIGATION_RETRIEVAL_SHARE=0`;
   `search_knowledge` also when the knowledge base has no ready documents.
+- `ask_engineer`: skipped unless the evidence is thin, or with
+  `INVESTIGATION_ASK_ENGINEER=false` (the evaluation runner always turns it off:
+  nobody is there to answer).
 - `refine_retrieve` and `refine_analyse`: skipped when the first report is
   well supported, or with `INVESTIGATION_SECOND_PASS=false`. So the cost is
   capped: at most one extra model call per investigation.
 
 A failed step can be retried (`POST /api/jobs/{id}/retry`); the job continues
-at the step that failed, and skipped steps stay skipped. The retrieval steps
+at the step that failed, and skipped steps stay skipped.
+
+**Pausing for a person (OPS-64).** Any step can `raise Pause(question,
+options, default, timeout_minutes)` (`app/jobs/registry.py`). The runner marks
+the step and the job **waiting**, stores the question and records
+`job.waiting` in the audit log. A waiting job is not queued, so no worker picks
+it up, and it lives in Postgres, so restarting the worker or the API changes
+nothing (`fail_stale_jobs` only touches *running* jobs). `JobService.answer`
+writes the answer into the job's state, queues it again (`job.answered`), and
+the step runs once more with `context.answer` set. `JobService.expire_questions`
+gives the default answer at the deadline (`job.timed_out`); the worker loop
+calls it, and so does reading an investigation (for setups without a worker).
+
+    running ──► waiting ──(answer or timeout)──► queued ──► running ... The retrieval steps
 are never fatal: with an unreachable embedder they say "Skipped" while
 running and the report is written from the logs alone.
 
@@ -246,7 +263,7 @@ flowchart LR
 | Job type | Started by | Steps |
 |---|---|---|
 | `parse_log_file` | a log upload | `parse` |
-| `investigation` | **Investigate** (`POST /api/incidents/{id}/investigations`) | `collect`, `check_evidence`, `search_knowledge`, `similar_incidents`, `preprocess`, `analyse`, `validate`, `refine_retrieve`, `refine_analyse`, `report` (some may be `skipped`, OPS-62/63) |
+| `investigation` | **Investigate** (`POST /api/incidents/{id}/investigations`) | `collect`, `check_evidence`, `ask_engineer`, `search_knowledge`, `similar_incidents`, `preprocess`, `analyse`, `validate`, `refine_retrieve`, `refine_analyse`, `report` (some may be `skipped`, OPS-62/63; `ask_engineer` may wait for an answer, OPS-64) |
 | `ingest_document` | a document upload, `load_documents` | `extract`, `redact`, `chunk`, `embed`, `finish` |
 | `embed_incident` | incident changes (at most one waiting per incident) | `embed` |
 | `reembed` | `reembed --start`, **Rebuild index** | `prepare`, `documents`, `incidents`, `switch` |
@@ -293,8 +310,8 @@ See [evaluation](evaluation.md).
 
 The spec's later phases build on these seams: P5 agent workflows (the
 investigation adapts to its evidence with skip rules on our own job runner,
-ADR 0014, and gives a weak report one bounded second pass; pausing for the
-engineer follows), P6 MCP
+ADR 0014, gives a weak report one bounded second pass, and pauses to ask
+the engineer when evidence is missing), P6 MCP
 tools, P7 real ITSM / Jira /
 monitoring adapters behind the same executor and adapter interfaces, P8
 authentication, roles and hardening. See the [roadmap](../README.md#roadmap).

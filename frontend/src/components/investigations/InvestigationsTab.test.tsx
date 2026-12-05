@@ -159,6 +159,7 @@ function makeInvestigation(overrides: Partial<Investigation> = {}): Investigatio
     retrieval: null,
     evidence_check: null,
     attempts: null,
+    question: null,
     job_id: 11,
     status: 'succeeded',
     error: null,
@@ -565,6 +566,60 @@ describe('Investigations tab', () => {
     await userEvent.click(within(panel).getByText('Read attempt 1 (not kept)'))
     expect(within(panel).getByText('First try: the connection pool shrank.')).toBeVisible()
     expect(within(panel).getByText('Connection pool shrank')).toBeInTheDocument()
+  })
+
+  it('asks the engineer and continues with the answer (OPS-64)', async () => {
+    const waitingStep: JobStep = {
+      position: 3,
+      name: 'ask_engineer',
+      status: 'waiting',
+      started_at: '2026-11-28T10:29:01Z',
+      finished_at: null,
+      message: 'Waiting for an answer: The evidence has gaps.',
+    }
+    const waiting = makeInvestigation({
+      status: 'waiting',
+      report: null,
+      root_causes: [],
+      steps: [...steps(2), waitingStep],
+      question: {
+        step: 'ask_engineer',
+        question: 'The evidence has gaps: No logs from order-api. Upload or continue?',
+        options: [
+          { id: 'uploaded', label: "I've uploaded more: check the evidence again" },
+          { id: 'continue', label: 'Continue without it' },
+        ],
+        default: 'continue',
+        asked_at: '2026-11-28T10:29:01Z',
+        deadline: '2026-11-28T11:29:01Z',
+      },
+    })
+    let answered: string | null = null
+    mockInvestigationBackend({
+      investigations: () => [answered ? makeInvestigation() : waiting],
+      onRequest: (path, init) => {
+        if (path === '/api/investigations/1/answer' && init.method === 'POST') {
+          answered = (JSON.parse(String(init.body)) as { option: string }).option
+          return jsonResponse(makeInvestigation())
+        }
+        return undefined
+      },
+    })
+    renderWithProviders(<App />, { route: ROUTE })
+
+    const panel = await screen.findByRole('region', { name: 'Waiting for you' })
+    expect(within(panel).getByText(/No logs from order-api/)).toBeInTheDocument()
+    expect(within(panel).getByText(/OpsPilot chooses “Continue without it”/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Waiting for your answer…' })).toBeDisabled()
+    const list = screen.getByRole('list', { name: 'Investigation steps' })
+    expect(within(list).getByText('Ask you about gaps in the evidence')).toBeInTheDocument()
+    expect(within(list).getByText('(waiting)')).toBeInTheDocument()
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Continue without it' }))
+
+    await screen.findByRole('article', { name: 'RCA report' })
+    expect(answered).toBe('continue')
+    expect(screen.queryByRole('region', { name: 'Waiting for you' })).not.toBeInTheDocument()
   })
 
   it('shows a report written without the AI when there was nothing to analyse', async () => {

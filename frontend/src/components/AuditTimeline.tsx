@@ -17,6 +17,12 @@ const ACTION_LABELS: Record<string, string> = {
   'incident.status_changed': 'Changed the status',
 }
 
+// The investigation's question about gaps in the evidence (OPS-64).
+const ANSWER_LABELS: Record<string, string> = {
+  uploaded: 'Uploaded more evidence: check it again',
+  continue: 'Continue without the missing evidence',
+}
+
 const FIELD_LABELS: Record<string, string> = {
   title: 'Title',
   description: 'Description',
@@ -125,6 +131,11 @@ function describeRelated(
       return {
         label: `Started AI investigation #${event.entity_id}`,
         summary: `prompt ${text(after.prompt_version)}`,
+      }
+    case 'investigation.answered':
+      return {
+        label: `Answered AI investigation #${event.entity_id}'s question`,
+        summary: ANSWER_LABELS[text(after.answer)] ?? text(after.answer),
       }
     case 'root_cause.created':
       return {
