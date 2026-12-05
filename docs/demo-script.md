@@ -254,6 +254,50 @@ fictional services, deployments, metrics and alerts.
    read-only tools to clients such as Claude Code or the MCP Inspector; see
    the [README](../README.md#use-opspilot-from-an-ai-client-mcp).
 
+## 13. Integrations: Jira, Grafana and the CRM (P7)
+
+Docker Compose runs all three as **mocks** with fictional data, so this works
+with no account. (To connect your own Jira test project, Grafana or free
+HubSpot, follow the set-up guides in [development.md](development.md):
+*Jira Cloud test project*, *Grafana demo* and *HubSpot free CRM*.)
+
+1. **System status → Integrations:** Jira, Grafana and CRM are *connected* in
+   mock mode, each with its read operations
+   ([screenshot 22](screenshots/22-integrations.png)).
+2. **Related Jira issues.** On **INC-10025**, press **Search Jira** in the
+   *Related Jira issues* panel: past issues about the POS application, with
+   their status, resolution and a short excerpt
+   ([screenshot 23](screenshots/23-related-jira-issues.png)).
+3. **Monitoring.** Press **Check Grafana**: the POS app's error rate and p95
+   latency around the incident's start (0.2 → 22%, peaking at 14 s), the
+   deployments before it, and alert ALR-2008 going from Normal to Alerting
+   ([screenshot 24](screenshots/24-grafana-monitoring.png)).
+   *Say:* each lookup is recorded as `EV-TOOL-…`, the same reads an
+   investigation makes, and its answer is a summary, not raw points, so it
+   fits the evidence budget.
+4. **An investigation cites them.** Press **Investigate**: the
+   `external_tools` step makes the Jira and Grafana reads, and the report
+   cites them like log lines.
+5. **Customers and orders.** Create an incident whose description says
+   "Store 112 reports order ORD-5530001 failed twice", then press **Look up
+   orders and customers**: the order is *payment_failed*, with two card
+   payments that timed out after 30 s, and its customer's segment and tier
+   ([screenshot 26](screenshots/26-crm-context.png)).
+   *Say:* the CRM gives only allowlisted fields. Names, emails and phones
+   are never fetched, and a test proves none reach the model.
+6. **An alert opens an incident** (optional, needs the Grafana demo): put a
+   `GRAFANA_WEBHOOK_SECRET` in `.env`, run `docker compose up -d` and
+   `docker compose --profile grafana up -d`. A few minutes later, the demo's
+   *High error rate* alert fires and a **P1 incident for Payment gateway**
+   appears: "Opened by a Grafana alert · the alert is firing"
+   ([screenshot 25](screenshots/25-alert-opened-incident.png)). Repeated
+   notifications update it instead of creating duplicates. When the alert
+   resolves, the incident says so, but its status stays the engineer's
+   decision.
+7. **A real write needs approval.** With your Jira test project configured,
+   an approved `jira_defect` action creates the issue there and links it from
+   the Actions panel. Without it, the mock executor answers `MOCK-DEF-…`.
+
 ## The same demo through the API
 
 The same path, in PowerShell, against the Docker stack (`/api` through the

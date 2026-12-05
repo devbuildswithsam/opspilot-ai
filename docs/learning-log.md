@@ -2423,3 +2423,23 @@ reference that starts the same). The adapter keeps only results whose
 property equals the reference exactly; a test feeds it a near match and
 expects "not found".
 
+
+## OPS-83: Proving "off means off" (2026-12-06)
+
+**The cheapest regression test is an identical number.** P7 added a lot of
+code to the investigation path: adapters, a reference scan, new columns. The
+promise was that with every integration off nothing changes. The mock LLM
+counts tokens deterministically, so "nothing changes" has a precise test:
+the run must use exactly 29,286 input and 4,390 output tokens, as before. It
+did. A single extra character in the prompt would have shown.
+
+**A fresh database for each run.** Evidence IDs contain row numbers, and row
+numbers end up in the prompt. Comparing token counts only works when both
+runs start from an empty database (OPS-66 learned that the hard way).
+
+**Say what the numbers can't show.** "100% of reports cite external results"
+sounds impressive, but the mock model cites everything it sees. The honest
+reading is that the pipeline works: results reach the model, get cited and
+pass the citation check. Whether a real model uses them well needs a
+real-model run.
+

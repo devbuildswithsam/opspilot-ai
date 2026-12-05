@@ -326,12 +326,20 @@ See [evaluation](evaluation.md).
 
 ## 10. What comes next
 
+P7 (v0.4.0) is done: real integrations behind one adapter interface (ADR
+0016). Jira (related issues as evidence; an approved defect creates the
+issue), Grafana (metrics, annotations and alerts as evidence; an alert opens
+an incident by webhook or polling) and a CRM (mock, or HubSpot free:
+minimised customer and order context). Each is `off`, `mock` or `real`, every
+read is recorded as `EV-TOOL-<id>`, and with all of them off a run is
+identical to v0.3.0.
+
 P6 (v0.3.0) is done: OpsPilot speaks MCP both ways (ADR 0015). Its own
 read-only MCP server lets AI clients search incidents, reports and the
 knowledge base; as a client it calls external MCP tools under its own
 permission rules: read tools in investigations (one more job step,
 `external_tools`, cited as `EV-TOOL-<id>`), write tools only as approved
 pending actions. P5 (v0.2.0) made the investigation adapt to its evidence
-(ADR 0014). The spec's later phases build on the same seams: P7 real ITSM /
-Jira / monitoring adapters behind the same executor and adapter interfaces
-(or as MCP servers), P8 authentication, roles and hardening. See the [roadmap](../README.md#roadmap).
+(ADR 0014). Next: P8 authentication, roles and hardening (the REST API, the
+MCP server and the Grafana webhook have no user authentication yet), then the
+P9 public release. See the [roadmap](../README.md#roadmap).

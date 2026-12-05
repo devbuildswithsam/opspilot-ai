@@ -813,3 +813,65 @@ offline mock LLM, mock embedder, 16 scenarios, default settings).
 With every integration `off` (the default: `JIRA_ADAPTER`, `GRAFANA_ADAPTER`,
 `CRM_ADAPTER`) nothing about the run may change.
 
+## P7 result versus the P7 baseline (OPS-83)
+
+The whole of P7 (OPS-75 to OPS-82) against the
+[P7 baseline](#p7-baseline-p6-final-2026-12-05). Two runs on `main` after
+OPS-82, each on a **freshly created empty database** (prompt `rca_v2`,
+offline mock LLM, mock embedder, 16 scenarios, `MCP_SERVERS=[]`):
+`20261205-203923` with every integration `off`, and `20261205-204001` with
+`JIRA_ADAPTER`, `GRAFANA_ADAPTER` and `CRM_ADAPTER` all `mock`.
+
+| Metric | P7 baseline (no integration) `20261205-173257` | P7, integrations off `20261205-203923` | P7, mock integrations `20261205-204001` | P7 must | |
+|---|---|---|---|---|---|
+| Citation validity | 100% | 100% | 100% | stay at 100% | ✅ |
+| No hypothesis labelled confirmed | 100% | 100% | 100% | stay at 100% | ✅ |
+| Key evidence in the evidence pack / recall | 95% / 31% | 95% / 31% | 95% / 31% | not drop | ✅ |
+| Insufficient-evidence handling | 50% | 50% | 50% | not drop | ✅ |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | 31% | not drop | ✅ |
+| Retrieval MRR: documents / sections / similar incidents | 1.00 / 0.83 / 1.00 | 1.00 / 0.83 / 1.00 | 1.00 / 0.83 / 1.00 | not drop | ✅ |
+| Failed runs | 0 | 0 | 0 | stay at 0 | ✅ |
+| External results in the pack, mean | 0.0 | 0.0 | 3.5 (2 to 4 per scenario) | report | |
+| Reports citing external results (EV-TOOL) | 0% | 0% | 100% | report | |
+| Input / output tokens | 29,286 / 4,390 | **29,286 / 4,390** | 40,015 / 4,894 | unchanged with every integration off | ✅ |
+| Latency, mean / p95 (mock) | 606 / 637 ms | 634 / 635 ms | 771 / 824 ms | report the change | |
+
+**No regression.** Every quality number holds in both runs.
+
+- **Integrations off: nothing changed.** The token counts are identical to
+  the baseline, so the evidence pack and the prompt are byte-for-byte the
+  same size. The new code (adapters, the alert trigger columns, the CRM
+  reference scan) stays out of the way when it is off.
+- **With the mock integrations:** each scenario gets 2 to 4 external results:
+  a related-issue search in the mock Jira, and the Grafana metrics,
+  annotations and alerts when the mock monitoring world knows the affected
+  system. No evaluation scenario names an order or a customer, so the CRM is
+  never asked here (its own tests cover it, including that nothing personal
+  reaches the model). Input tokens rise by 37%, and key evidence in the pack
+  stays at 95%: the 3,000-character tool budget leaves the logs their room.
+- **What it doesn't say:** as in P6, the mock LLM cites every external result
+  it is shown, so 100% proves the pipeline, not that a real model uses Jira
+  or Grafana results well. Re-run with a real `LLM_PROVIDER` for that. The
+  real Jira and HubSpot connections are tested with fake HTTP, plus the
+  owner's own checks; Grafana was also checked end to end against the local
+  demo (OPS-79, OPS-80).
+
+## P8 baseline (P7 final, 2026-12-06)
+
+The numbers P8 is compared with: P7's final runs above, on `main` before
+v0.4.0 (prompt `rca_v2`, offline mock LLM, mock embedder, 16 scenarios,
+fresh empty database).
+
+| Metric | Integrations off, no MCP server `20261205-203923` | Mock integrations `20261205-204001` | P8 must |
+|---|---|---|---|
+| Citation validity | 100% | 100% | stay at 100% |
+| No hypothesis labelled confirmed | 100% | 100% | stay at 100% |
+| Key evidence in the evidence pack / recall | 95% / 31% | 95% / 31% | not drop |
+| Insufficient-evidence handling | 50% | 50% | not drop |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | not drop |
+| Retrieval MRR: documents / sections / similar incidents | 1.00 / 0.83 / 1.00 | 1.00 / 0.83 / 1.00 | not drop |
+| Reports citing external results (EV-TOOL) | 0% | 100% | report |
+| Failed runs | 0 | 0 | stay at 0 |
+| Input / output tokens | 29,286 / 4,390 | 40,015 / 4,894 | report the change |
+| Latency, mean (mock) | 634 ms | 771 ms | report the change |
+
