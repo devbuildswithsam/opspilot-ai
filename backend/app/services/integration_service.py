@@ -21,10 +21,12 @@ from sqlalchemy.orm import Session
 from app.core.config import INTEGRATION_NAMES, get_settings
 from app.core.errors import NotFoundError, RequestRejected
 from app.integrations.adapters import registry
-from app.integrations.adapters.base import IntegrationAdapter
+from app.integrations.adapters.base import IncidentFacts, IntegrationAdapter, Read
 from app.integrations.http import IntegrationError, IntegrationUnavailable, Transport
+from app.models.incident import Incident
 from app.models.mcp_tool_call import McpCallStatus, McpToolCall
 from app.preprocessing.redaction import Redactor
+from app.repositories.incident_repository import IncidentRepository
 from app.repositories.mcp_tool_call_repository import McpToolCallRepository
 from app.services.audit_service import AuditService
 from app.services.mcp_tool_service import UNREACHABLE, shorten
@@ -94,6 +96,41 @@ class IntegrationService:
             status["state"] = "unreachable"
             status["detail"] = str(error)[:300]
         return status
+
+    # --- reads planned from an incident ------------------------------------------------
+
+    @staticmethod
+    def incident_facts(incident: Incident) -> IncidentFacts:
+        return IncidentFacts(
+            incident_id=incident.id,
+            title=incident.title,
+            affected_system=(incident.affected_system or "").strip(),
+            started_at=incident.started_at or incident.detected_at or incident.created_at,
+            incident_ref=incident.external_ref,
+        )
+
+    def planned_reads(self, name: str, facts: IncidentFacts) -> list[Read]:
+        """The reads `name`'s adapter plans for this incident (none when off)."""
+        adapter = self.adapter(name)
+        plan = getattr(adapter, "investigation_reads", None)
+        return list(plan(facts)) if adapter is not None and plan is not None else []
+
+    def incident_reads(
+        self, name: str, incident_id: int, *, investigation_id: int | None = None
+    ) -> list[McpToolCall]:
+        """Run the reads `name` plans for an incident (an engineer's "search
+        Jira for related issues", or an investigation step). A system that is
+        off or not configured is a 409."""
+        incident = IncidentRepository(self.session).get(incident_id)
+        if incident is None:
+            raise NotFoundError("Incident", incident_id)
+        if self.adapter(name) is None:
+            raise RequestRejected(409, f"{name} can't be called: {self._status(name)['detail']}")
+        facts = self.incident_facts(incident)
+        return [
+            self.call(name, operation, arguments, investigation_id=investigation_id)
+            for operation, arguments in self.planned_reads(name, facts)
+        ]
 
     # --- reads -------------------------------------------------------------------------
 

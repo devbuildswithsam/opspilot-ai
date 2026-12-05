@@ -13,6 +13,7 @@ change.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 
@@ -20,6 +21,21 @@ from typing import Any, Protocol
 class Operation:
     name: str
     description: str  # shown on System status
+
+
+@dataclass(frozen=True)
+class IncidentFacts:
+    """What an adapter may know about an incident to plan its reads. Built by
+    OpsPilot's code from the incident record, never by the model."""
+
+    incident_id: int
+    title: str
+    affected_system: str
+    started_at: datetime | None  # started, else detected, else created
+    incident_ref: str | None = None
+
+
+Read = tuple[str, dict[str, Any]]  # (operation, arguments)
 
 
 class IntegrationAdapter(Protocol):
@@ -34,4 +50,10 @@ class IntegrationAdapter(Protocol):
 
     def read(self, operation: str, arguments: dict[str, Any]) -> Any:
         """Answer a read. Raise IntegrationError if the system says no."""
+        ...
+
+    def investigation_reads(self, facts: IncidentFacts) -> list[Read]:
+        """The reads an investigation makes for this incident (may be empty).
+        The adapter limits them to what's relevant: system, time window,
+        configured projects."""
         ...

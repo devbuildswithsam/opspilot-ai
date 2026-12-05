@@ -48,3 +48,22 @@ def call_integration(
     if call.status == McpCallStatus.REFUSED:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Refused (call {call.id}): {call.error}")
     return McpToolCallRead.model_validate(call)
+
+
+@router.post(
+    "/incidents/{incident_id}/integrations/{name}",
+    responses={
+        404: {"description": "No such incident or integration"},
+        409: {"description": "The integration is off or not configured"},
+    },
+)
+def incident_reads(
+    incident_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    name: Annotated[str, Path(max_length=20)],
+    service: Service,
+) -> list[McpToolCallRead]:
+    """Run the reads the integration plans for this incident, e.g. "related Jira
+    issues": the same reads an investigation makes. Each is recorded and citable."""
+    return [
+        McpToolCallRead.model_validate(call) for call in service.incident_reads(name, incident_id)
+    ]
