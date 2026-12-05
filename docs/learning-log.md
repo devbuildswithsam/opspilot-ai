@@ -1985,3 +1985,29 @@ letting a green table imply more than it measured.
 **Version bump without a tag.** The code says 0.2.0 and the release notes
 are written, but tagging and publishing the GitHub release is a public step
 left to the maintainer.
+
+## OPS-67: How OpsPilot adds MCP (ADR 0015, 2026-12-05)
+
+**What MCP is, in practice.** JSON-RPC with a fixed menu: `tools/list` returns
+each tool's name, description, a JSON Schema for its arguments and hints
+such as "read-only"; `tools/call` runs one. A server can be a child process
+(stdio, how Claude Code runs local servers) or a URL (streamable HTTP, for
+containers).
+
+**Prototype before deciding, again.** The current SDK is version 2.3, newer
+than most tutorials. Ten minutes in a scratch project showed what changed:
+`FastMCP` is now `MCPServer`, and fields are snake_case (`is_error`, not
+`isError`). My first spike crashed on exactly that. It also showed the
+handy parts: plain sync functions work as tools (they run in a thread), and
+`Client(server)` connects in-process, so tests need no ports.
+
+**Use the library for the protocol, keep the rules.** The SDK does the
+handshake, versions and transports. What is *allowed* (an allowlist per
+server; a server's "read-only" hint can only make a tool *stricter*) and
+what an LLM *sees* (redacted, fenced, cited as `EV-TOOL-…`) stays in our
+code. A library can't know our safety rules.
+
+**Why the model doesn't choose tools yet.** Letting the LLM pick tools and
+arguments opens a path from untrusted logs to tool calls (prompt
+injection). In P6 OpsPilot's own code decides which read tools to call and
+with what arguments; the model only reads the results.
