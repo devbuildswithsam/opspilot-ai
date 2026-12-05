@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 
 import type { Retrieval, RetrievalStep, RetrievedItem } from '../../types/investigation'
+import { formatScore } from '../../utils/score'
 import { splitCodeBlocks } from '../knowledge/passages'
 import { referencesOf } from './references'
 
@@ -39,7 +40,7 @@ export function KnowledgeUsed(props: {
                 {item.where && ` · ${item.where}`}
               </button>{' '}
               <span className="muted">
-                {item.evidence_id} · score {item.score.toFixed(2)}
+                {item.evidence_id} · score {formatScore(item.score)}
               </span>
             </li>
           ))}
@@ -54,8 +55,10 @@ export function KnowledgeUsed(props: {
             <li key={item.evidence_id}>
               <Link to={`/incidents/${item.incident_id}`}>{item.title}</Link>{' '}
               <span className="muted">
-                score {item.score.toFixed(2)}
-                {item.has_resolution && ' · has a validated resolution'}
+                {/* The stored score includes the validated-resolution bonus and there is
+                    no separate similarity, so we clamp it to 0–1 and name the bonus. */}
+                score {formatScore(item.score)}
+                {item.has_resolution && ' · includes a bonus for a validated resolution'}
               </span>
             </li>
           ))}
@@ -99,7 +102,7 @@ export function ReferencePanel(props: { item: RetrievedItem; onClose: () => void
             {item.evidence_id}
             {item.document_id !== null && ` · document ${item.document_id}`}
             {item.chunk_index !== null && `, chunk ${item.chunk_index}`} · score{' '}
-            {item.score.toFixed(2)}
+            {formatScore(item.score)}
           </p>
         </div>
         <button type="button" ref={close} onClick={props.onClose}>

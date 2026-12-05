@@ -60,10 +60,46 @@ describe('Similar incidents on the incident page', () => {
       name: 'INC-10011: Card payments timing out at checkout',
     })
     expect(link).toHaveAttribute('href', '/incidents/11')
-    expect(panel).toHaveTextContent('score 0.91')
+    expect(panel).toHaveTextContent('similarity 0.81 · +0.10 validated resolution')
+    expect(panel).not.toHaveTextContent('0.91')
     expect(within(panel).getByText('Validated resolution')).toBeInTheDocument()
     expect(panel).toHaveTextContent('Confirmed root cause: DB connection pool exhausted')
     expect(panel).toHaveTextContent('Resolution: Raised the DB pool to 80')
+  })
+
+  it('never shows a score above 1 and keeps the backend order', async () => {
+    const boosted: SimilarIncident = {
+      ...PAST,
+      score: 1.03,
+      similarity: 0.98,
+      resolution_boost: 0.05,
+    }
+    const plain: SimilarIncident = {
+      ...PAST,
+      evidence_id: 'EV-INC-10012',
+      incident_id: 12,
+      key: 'INC-10012',
+      title: 'Checkout page slow',
+      score: 0.99,
+      similarity: 0.99,
+      resolution_boost: 0,
+      has_validated_resolution: false,
+      resolution_summary: null,
+      confirmed_root_cause: null,
+    }
+    mockIncidentBackend(() => jsonResponse(similar({ results: [boosted, plain] })))
+    renderWithProviders(<App />, { route: '/incidents/1' })
+
+    const panel = await screen.findByRole('region', { name: 'Similar incidents' })
+    const links = await within(panel).findAllByRole('link')
+    // Higher score first, as the backend sent it, even though its similarity is lower.
+    expect(links.map((l) => l.textContent)).toEqual([
+      'INC-10011: Card payments timing out at checkout',
+      'INC-10012: Checkout page slow',
+    ])
+    expect(panel).toHaveTextContent('similarity 0.98 · +0.05 validated resolution')
+    expect(panel).toHaveTextContent('similarity 0.99 · Closed')
+    expect(panel).not.toHaveTextContent('1.03')
   })
 
   it('says when there are no matches, and stays quiet when the search fails', async () => {

@@ -1,11 +1,14 @@
 import { Link } from 'react-router'
 
 import { useSimilarIncidents } from '../hooks/useKnowledge'
+import { similarityLabel } from '../utils/score'
 
 /**
  * "Similar incidents" (OPS-41, shown since OPS-44): past incidents that look
  * like this one, best first, with their validated resolution and confirmed
- * root cause. Reference only: they suggest what to check, not what happened.
+ * root cause. The list keeps the backend's order (by `score`); the text shows
+ * the similarity and names the validated-resolution bonus apart (OPS-60).
+ * Reference only: they suggest what to check, not what happened.
  * A failure (e.g. no embedding provider) is shown quietly: the rest of the
  * page still works.
  */
@@ -31,7 +34,7 @@ export function SimilarIncidentsPanel({ incidentId }: { incidentId: number }) {
                 {item.key}: {item.title}
               </Link>{' '}
               <span className="muted">
-                score {item.score.toFixed(2)} · {item.status}
+                {similarityLabel(item.similarity, item.resolution_boost)} · {item.status}
               </span>{' '}
               {item.has_validated_resolution && (
                 <span className="badge badge--ok">Validated resolution</span>

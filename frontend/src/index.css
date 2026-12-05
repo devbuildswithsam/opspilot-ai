@@ -230,8 +230,16 @@ code {
   font-weight: 400;
 }
 
-.table-wrap {
+.table-wrap,
+.scroll-x {
+  /* A wide table scrolls sideways inside this box, not the whole page. "relative"
+     keeps visually hidden labels (position: absolute) inside the box too; without
+     it they escape the scroll box and widen the page on a phone (OPS-60). */
+  position: relative;
   overflow-x: auto;
+}
+
+.table-wrap {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
@@ -404,6 +412,7 @@ code {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap; /* on a phone the tabs go onto a second line instead of off-screen */
   gap: 0.25rem;
   margin-bottom: 1.5rem;
   border-bottom: 1px solid var(--border);
@@ -422,6 +431,12 @@ code {
   border-bottom-color: var(--accent);
   color: var(--text);
   font-weight: 600;
+}
+
+@media (max-width: 30rem) {
+  .tab {
+    padding: 0.5rem 0.6rem;
+  }
 }
 
 /* --- Incident detail ------------------------------------------------------- */

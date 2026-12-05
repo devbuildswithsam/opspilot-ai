@@ -193,7 +193,7 @@ const PAST_INCIDENT: RetrievedItem = {
   title: 'INC-10011: Payment gateway timeouts during evening peak',
   where: '',
   text: 'Confirmed root cause: pool too small',
-  score: 0.5,
+  score: 1.03, // similarity + validated-resolution bonus: shown clamped to 1.00
   document_id: null,
   chunk_index: null,
   incident_id: 9,
@@ -420,7 +420,10 @@ describe('Investigations tab', () => {
     expect(
       within(used).getByRole('link', { name: /INC-10011: Payment gateway timeouts/ }),
     ).toHaveAttribute('href', '/incidents/9')
-    expect(within(used).getByText(/has a validated resolution/)).toBeInTheDocument()
+    expect(
+      within(used).getByText(/score 1\.00 · includes a bonus for a validated resolution/),
+    ).toBeInTheDocument()
+    expect(used).not.toHaveTextContent('1.03')
     await userEvent.click(within(used).getByRole('button', { name: /SOP-PAY-07/ }))
     expect(screen.getByRole('dialog', { name: 'Passage EV-DOC-4#c1' })).toBeInTheDocument()
   })
