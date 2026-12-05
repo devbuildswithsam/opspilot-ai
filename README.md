@@ -14,13 +14,16 @@ Engineers stay in control. The AI can only *suggest* root causes (status
 **Suspected**). Only an engineer can confirm or reject one, and nothing is
 written to an external system without an **approved** action.
 
-> **Status: v0.3.0 (P6 complete).** Phases P0 to P6 are complete: incidents,
+> **Status: v0.4.0 (P7 complete).** Phases P0 to P7 are complete: incidents,
 > log analysis, AI investigation with cited RCA reports, a knowledge base
 > (RAG) with similar past incidents (Milestone 1, v0.1.0); an investigation
 > that adapts to its evidence, gives a weak report one second pass, and stops
 > to ask the engineer about gaps (P5, v0.2.0); and since P6, **MCP** both
 > ways: AI clients can query OpsPilot, and investigations cite external
-> monitoring tools, with write tools only through approved actions. It runs
+> monitoring tools, with write tools only through approved actions; and since
+> P7, **real integrations**: related Jira issues, Grafana metrics and alerts
+> (an alert can open an incident), and customer/order context from a CRM
+> (mock or HubSpot free), each off, mock or real. It runs
 > fully locally with mock providers and synthetic data. It is a learning and portfolio project, not yet
 > production software: see [Limitations](#limitations).
 
@@ -38,7 +41,7 @@ written to an external system without an **approved** action.
 | [![Logs with error groups](docs/screenshots/03-logs-error-groups.png)](docs/screenshots/03-logs-error-groups.png) | [![Cited knowledge answer](docs/screenshots/12-knowledge-answer.png)](docs/screenshots/12-knowledge-answer.png) | [![Waiting for you: upload more or continue without it](docs/screenshots/16-waiting-for-you.png)](docs/screenshots/16-waiting-for-you.png) |
 
 **[Watch the demo video](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v0.1.0/opspilot-ai-v0.1.0-demo.webm)**
-(v0.1.0, 1 min 40 s) · all 21 screenshots: [`docs/screenshots/`](docs/screenshots/).
+(v0.1.0, 1 min 40 s) · all 26 screenshots: [`docs/screenshots/`](docs/screenshots/).
 To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md).
 
 ## Features
@@ -91,6 +94,14 @@ To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md)
   listed tools; read tools feed investigations as cited evidence
   (`EV-TOOL-…`, for example "release 3.8.0 deployed five minutes before the
   errors"); write tools (acknowledge an alert) run only as approved actions.
+- **Integrations (P7, ADR 0016):** Jira, Grafana and a CRM, each `off`,
+  `mock` (fictional data, Docker's default) or `real`. Investigations cite
+  related past Jira issues, the affected system's Grafana metrics,
+  deployments and alerts, and the orders and customers the incident names.
+  An approved defect creates the issue in your Jira test project. A Grafana
+  alert opens an incident by webhook (or polling), without duplicates. CRM
+  answers carry only allowlisted fields: never names, emails or phones.
+  Set-up guides: [docs/development.md](docs/development.md).
 - **Provider-flexible and offline by default:** a built-in mock LLM and mock
   embedder; any OpenAI-compatible API (Gemini, Groq) or a local Ollama when you
   want real answers.
@@ -305,6 +316,8 @@ empty value uses the default. Nothing needs to be set for the quick start.
 | Knowledge search | `RAG_TOP_K`, `RAG_MIN_SCORE`, `RAG_MIN_KEYWORD_COVERAGE` | Relevance check before a knowledge answer |
 | Similar incidents | `SIMILAR_INCIDENTS_TOP_K`, `SIMILAR_INCIDENTS_MIN_SCORE`, `SIMILAR_INCIDENTS_RESOLUTION_BOOST`, `SIMILAR_INCIDENTS_AUTO_EMBED` | Ranking and automatic re-embedding of incidents |
 | Investigations | `RCA_PROMPT_VERSION`, `INVESTIGATION_RETRIEVAL_SHARE`, `INVESTIGATION_RAG_TOP_K`, `INVESTIGATION_SIMILAR_TOP_K`, `INVESTIGATION_RAG_MIN_SCORE`, `INVESTIGATION_SIMILAR_MIN_SCORE` | Prompt version and how much retrieved material goes into the evidence pack |
+| MCP | `MCP_SERVERS`, `MCP_SERVER_*`, `MCP_TIMEOUT_SECONDS`, `MCP_RESULT_MAX_CHARS`, `INVESTIGATION_EXTERNAL_TOOLS`, `INVESTIGATION_TOOLS_SHARE` | External MCP servers and their tools, OpsPilot's own MCP server |
+| Integrations (P7) | `JIRA_ADAPTER`, `GRAFANA_ADAPTER`, `CRM_ADAPTER` (`off` / `mock` / `real`), `INTEGRATION_TIMEOUT_SECONDS`, `JIRA_*`, `GRAFANA_*` (incl. `GRAFANA_WEBHOOK_SECRET`, `GRAFANA_POLL_SECONDS`), `CRM_*`, `HUBSPOT_*` | Jira, Grafana and CRM connections. Off by default; Docker Compose sets `mock`. Set-up guides in [docs/development.md](docs/development.md) |
 
 **In Docker Compose** the backend and worker containers get the whole `.env`
 file (`env_file` in [`docker-compose.yml`](docker-compose.yml); without a
@@ -361,23 +374,24 @@ uv run python -m app.ai.evaluation.run          # -> evaluation/results/<run id>
 uv run python -m app.ai.evaluation.run --judge  # also ask the LLM to review rubric misses
 ```
 
-**Latest scores** (P6 runs `20261205-173257`, no MCP server, and
-`20261205-173419`, mock monitoring server, against M1 `20261205-093621` and
-P5 `20261205-124529`; prompt `rca_v2`, 16 scenarios, fresh database,
+**Latest scores** (P7 runs `20261205-203923`, every integration off and no
+MCP server, and `20261205-204001`, mock Jira, Grafana and CRM; against M1
+`20261205-093621`, P5 `20261205-124529` and P6 `20261205-173257` /
+`20261205-173419`; prompt `rca_v2`, 16 scenarios, fresh database,
 **offline mock LLM and mock embedder**):
 
-| Metric | M1 (v0.1.0) | P5 (v0.2.0) | P6 (v0.3.0), no MCP server | P6, mock monitoring server |
-|---|---|---|---|---|
-| Key evidence in the evidence pack | 95% | 95% | 95% | 95% |
-| Citation validity | 100% | 100% | 100% | 100% |
-| No hypothesis labelled confirmed | 100% | 100% | 100% | 100% |
-| Key evidence recall (cited by the report) | 31% | 31% | 31% | 31% |
-| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | 31% | 31% |
-| Reports citing external tools (EV-TOOL) | n/a | n/a | 0% | 100% (the mock cites all it sees) |
-| Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% |
-| Insufficient-evidence handling (scenarios 15, 16) | 0% | **50%** | 50% | 50% |
-| Weak first reports that got a second pass | n/a | 0% (the mock never writes a weak report) | 0% | 0% |
-| Input / output tokens | 29,286 / 4,390 | 29,286 / 4,390 | 29,286 / 4,390 | 36,451 / 4,894 |
+| Metric | M1 (v0.1.0) | P5 (v0.2.0) | P6 (v0.3.0), no MCP server | P6, mock monitoring server | P7 (v0.4.0), integrations off | P7, mock integrations |
+|---|---|---|---|---|---|---|
+| Key evidence in the evidence pack | 95% | 95% | 95% | 95% | 95% | 95% |
+| Citation validity | 100% | 100% | 100% | 100% | 100% | 100% |
+| No hypothesis labelled confirmed | 100% | 100% | 100% | 100% | 100% | 100% |
+| Key evidence recall (cited by the report) | 31% | 31% | 31% | 31% | 31% | 31% |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | 31% | 31% | 31% | 31% |
+| Reports citing external results (EV-TOOL) | n/a | n/a | 0% | 100% (the mock cites all it sees) | 0% | 100% |
+| Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% |
+| Insufficient-evidence handling (scenarios 15, 16) | 0% | **50%** | 50% | 50% | 50% | 50% |
+| Weak first reports that got a second pass | n/a | 0% (the mock never writes a weak report) | 0% | 0% | 0% | 0% |
+| Input / output tokens | 29,286 / 4,390 | 29,286 / 4,390 | 29,286 / 4,390 | 36,451 / 4,894 | 29,286 / 4,390 | 40,015 / 4,894 |
 
 (`rca_v1`, logs only, scores the same except 0% reports citing knowledge.)
 
@@ -403,7 +417,7 @@ Details, the rubric and every comparison: [docs/evaluation.md](docs/evaluation.m
 
 ## Limitations
 
-Honest notes for v0.3.0:
+Honest notes for v0.4.0:
 
 - **No authentication or roles.** Anyone who can reach the ports can use the
   app; every change is recorded under one actor (`AUDIT_DEFAULT_ACTOR`). Keep
@@ -421,9 +435,17 @@ Honest notes for v0.3.0:
   error), no deletion or replacement of a document, PDF/TXT/Markdown only.
 - **Logs:** files are uploaded by hand (no live log or monitoring
   connectors); four formats are recognised, anything else is read line by line.
-- **Integrations are mocks.** Approved actions go to a mock executor (or the
-  mock MCP monitoring server); there is no real ServiceNow, Jira, Grafana or
-  Dynatrace connection yet (P7).
+- **Integrations: Jira, Grafana and HubSpot only.** They are tested against
+  fake HTTP, the local Grafana demo (end to end) and mocks. Real Jira Cloud
+  and HubSpot accounts need your own tokens (set-up guides in
+  docs/development.md). ServiceNow and Dynatrace are not built. The only
+  external write is an approved Jira defect (and approved MCP write tools).
+- **The Grafana webhook trusts one shared secret** (a Bearer token) and has no
+  rate limit; keep it reachable only from your Grafana. Polling sees only
+  firing alerts, so only the webhook records that an alert resolved.
+- **CRM context needs references.** An order or customer is looked up only
+  when the incident or its logs name it (`ORD-…`, `CUST-…`, configurable);
+  there is no search by customer name, by design.
 - **MCP tools are chosen by configuration, not by the model.** Investigations
   call the tools in `investigation_calls` with the incident's values; the
   model can't ask for another tool or other arguments. How well a real model
@@ -452,7 +474,7 @@ Honest notes for v0.3.0:
 | P4 – RAG | Documents, chunking, embeddings, pgvector search, cited answers, similar incidents, re-embedding, retrieval evaluation | Done (**Milestone 1, v0.1.0**) |
 | P5 – Agent workflows | Adaptive investigations on our own job runner (ADR 0014, no LangGraph): evidence check and skip rules, one bounded second pass, pause for the engineer and resume | Done (**v0.2.0**) |
 | P6 – MCP | OpsPilot's read-only MCP server; MCP client with tool permissions (ADR 0015); a mock monitoring server; external tool results as cited evidence; write tools only via approved actions | Done (**v0.3.0**) |
-| P7 – Real integrations | Jira, Grafana and CRM (mock + HubSpot free) adapters behind one interface (ADR 0016): read first, writes only via approved actions, Grafana alert webhook | In progress |
+| P7 – Real integrations | Jira, Grafana and CRM (mock + HubSpot free) adapters behind one interface (ADR 0016): read first, writes only via approved actions, Grafana alert webhook | Done (**v0.4.0**) |
 | P8 – Hardening | Authentication and roles, security tests, larger evaluation, observability, performance | Planned |
 | P9 – Public release | Documentation, examples, demo video, release | Planned |
 

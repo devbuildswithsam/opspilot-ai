@@ -34,7 +34,7 @@ Compose starts it as the `worker` service. See
 [ADR 0009](decisions/0009-postgres-backed-background-jobs.md).
 
 - Health check: <http://127.0.0.1:8000/api/health> returns
-  `{"status": "ok", "version": "0.3.0", "database": "ok"}`. If the database is
+  `{"status": "ok", "version": "0.4.0", "database": "ok"}`. If the database is
   down, you get `"status": "degraded", "database": "unavailable"` (still HTTP 200).
 - Interactive API docs: <http://127.0.0.1:8000/docs>
 - Stop the database with `docker compose stop db` (data is kept), or delete
@@ -188,6 +188,44 @@ docker compose --profile grafana up -d     # starts grafana and runs grafana-see
     and start uvicorn with `--host 0.0.0.0` so the container can reach it.
 - Stop it with `docker compose --profile grafana stop grafana`. Its settings
   live in the `grafana-data` volume, and the demo database in `pgdata`.
+
+## Jira Cloud test project (optional, OPS-76, OPS-77)
+
+OpsPilot can search your Jira for related past issues and, for an **approved**
+`jira_defect` action, create the issue. Use a **test project**, never a real
+backlog. You do every step in your own Atlassian site.
+
+1. **A test project.** In Jira, create a project (a team-managed Kanban or
+   Scrum project is fine) with a short key, for example `OPSDEMO`. Add a few
+   fictional issues if you want something to find. Check that it has a
+   *Bug* issue type (or note the one you want to use).
+2. **An API token** for your account: <https://id.atlassian.com/manage-profile/security/api-tokens>
+   → *Create API token*. It acts with your own permissions, so limit what
+   OpsPilot sees with `JIRA_PROJECTS`.
+3. **`.env`:**
+
+   ```dotenv
+   JIRA_ADAPTER=real
+   JIRA_URL=https://your-site.atlassian.net
+   JIRA_EMAIL=you@example.com
+   JIRA_API_TOKEN=<the token>
+   JIRA_PROJECTS=["OPSDEMO"]
+   JIRA_DEFECT_PROJECT=OPSDEMO
+   # JIRA_DEFECT_ISSUE_TYPE=Bug
+   ```
+
+   Restart (`docker compose up -d`). *System status → Integrations* should
+   show `jira` as *real · ok* ("Signed in to your-site.atlassian.net; projects OPSDEMO").
+4. **Check it:**
+   - On an incident, press **Search Jira** in *Related Jira issues*: issues
+     from `OPSDEMO` that match the affected system, before the incident.
+   - In *Actions*, draft a Jira defect, **Approve**, **Send**: the issue
+     appears in `OPSDEMO` with the label `opspilot`, and the action links
+     to it. Delete it in Jira afterwards if you like.
+
+Only projects in `JIRA_PROJECTS` are ever searched, and only an approved action
+can create an issue. A test reads the code to prove there's no other write
+path.
 
 ## HubSpot free CRM (optional, OPS-82)
 

@@ -48,6 +48,11 @@ on-screen captions and no sound. The report in the video comes from the
 | 19 | [![MCP servers](19-mcp-servers.png)](19-mcp-servers.png) | v0.3.0: **System status** lists the external MCP servers. The mock monitoring server is connected; each tool shows what OpsPilot allows (read, or write only with approval) and the server's own description |
 | 20 | [![A cited tool result](20-tool-evidence.png)](20-tool-evidence.png) | v0.3.0: INC-10022's report cites `EV-TOOL-17`; the panel shows what OpsPilot asked the monitoring server and its (redacted) answer: release 3.8.0 deployed at 12:10 |
 | 21 | [![External tool action](21-external-tool-action.png)](21-external-tool-action.png) | v0.3.0: an engineer's `acknowledge_alert` action, approved and sent through the MCP executor, with the tool's answer |
+| 22 | [![Integrations](22-integrations.png)](22-integrations.png) | v0.4.0: **System status → Integrations**: Jira, Grafana and the CRM, each *connected* in mock mode, with its read operations |
+| 23 | [![Related Jira issues](23-related-jira-issues.png)](23-related-jira-issues.png) | v0.4.0: INC-10025's related past Jira issues (mock), each recorded as `EV-TOOL-…` |
+| 24 | [![Grafana monitoring](24-grafana-monitoring.png)](24-grafana-monitoring.png) | v0.4.0: **Check Grafana** on INC-10025: the POS app's metrics summarised around the start, and alert ALR-2008 going to Alerting |
+| 25 | [![An alert opened this incident](25-alert-opened-incident.png)](25-alert-opened-incident.png) | v0.4.0: a P1 incident opened by the local Grafana demo's *High error rate* alert through the webhook, with the alert text as received |
+| 26 | [![CRM context](26-crm-context.png)](26-crm-context.png) | v0.4.0: **Customers and orders (CRM)**: orders named in the incident and its logs, their failed card payments and their customers, with no personal data |
 
 ## Taking them again
 
