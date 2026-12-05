@@ -153,6 +153,12 @@ jobs:
           grep -q '"total": 15' mcp.txt
           grep -q 'read   get_incident' mcp.txt
 
+      - name: The mock monitoring MCP server answers (OPS-69)
+        run: |
+          docker compose exec -T backend python -m app.scripts.mcp_check --url http://mcp-monitoring:8002/mcp --call open_alerts '{"around": "2026-11-28T10:30:00Z"}' | tee monitoring.txt
+          grep -q 'WRITE  acknowledge_alert' monitoring.txt
+          grep -q '"id": "ALR-2008"' monitoring.txt
+
       - name: The worker runs background jobs
         run: |
           docker compose exec -T backend python -m app.scripts.demo_job --seconds 0 | tee demo.txt

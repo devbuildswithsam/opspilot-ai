@@ -2042,3 +2042,32 @@ so internals don't leak.
 into answering by pointing a domain at 127.0.0.1. The SDK checks the `Host`
 header, so only `localhost`, `127.0.0.1` and the configured names (Compose's
 `mcp:*`) are accepted. A test sends `evil.example` and expects 421.
+
+## OPS-69: A mock external MCP server (2026-12-05)
+
+**Why a mock server?** OpsPilot's MCP *client* (OPS-70) needs a third-party
+server to talk to, and the app must run with no paid services. A fake
+monitoring system (deployments, metrics, alerts) is exactly the kind of tool
+an incident investigation would call, and a fake one can be tested.
+
+**"External" has to be true in the code.** The mock lives in
+`backend/mock_servers/` only to reuse the backend's dependencies and image,
+but it never imports `app`, has its own environment variables and its own
+data. A test parses its files and fails if any `import app…` appears. That
+way OPS-70 can't accidentally depend on shortcuts.
+
+**Synthetic data that agrees with the logs.** The deployments, alerts and
+metric jumps match the sample incidents and evaluation scenarios to the
+minute (release 3.8.0 at 12:10, errors from 12:11). Tool results must *add*
+evidence, never contradict the logs, or the evaluation would become
+meaningless. Some systems are quiet on purpose: real monitoring often is.
+
+**No randomness.** Metrics come from a formula (normal value, plus an
+anomaly's ramp, plus a fixed wobble by minute), so the same question always
+gets the same answer. Tests and evaluation runs stay repeatable.
+
+**A write tool on purpose.** `acknowledge_alert` is annotated
+`readOnlyHint=False`. It gives OPS-70 and OPS-72 something real to protect:
+the client must refuse it unless it's on the write allowlist *and* an
+engineer approved it. The annotation is a hint from the server, not a
+permission. OpsPilot's own configuration decides.

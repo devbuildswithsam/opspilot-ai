@@ -256,6 +256,19 @@ URL `http://localhost:8001/mcp`. There's no authentication yet (P8), so the
 port is only published on 127.0.0.1. See
 [ADR 0015](docs/decisions/0015-mcp-client-and-server.md).
 
+**A mock external MCP server.** Compose also starts `mcp-monitoring` on
+`http://localhost:8002/mcp`: a fictional company's monitoring system
+(deployments, metrics, alerts for the sample incidents' systems), so the
+MCP *client* side has a third-party server to talk to. It has four read tools
+and one write tool (`acknowledge_alert`). All its data is synthetic
+(`backend/mock_servers/monitoring/data.py`). Try it:
+
+```bash
+cd backend
+uv run python -m app.scripts.mcp_check --url http://127.0.0.1:8002/mcp --call open_alerts '{"around": "2026-11-28T10:30:00Z"}'
+uv run python -m mock_servers.monitoring.server --http   # without Docker (port 8002)
+```
+
 ## Configuration
 
 All settings are environment variables, read from `.env`. Every one is listed
