@@ -2189,3 +2189,29 @@ checkout errors, shows why external tools matter, so the shot was retaken.
 in `docs/releases/v0.3.0.md`, but the tag and the GitHub release wait for the
 project owner.
 
+## OPS-74: How OpsPilot talks to real systems (2026-12-05)
+
+**Three ways to connect, one chosen.** Each vendor's MCP server would mean
+little code, but more containers, OAuth in a browser for Atlassian, and tool
+answers that change with vendor releases. A generic "REST connector in YAML"
+avoids code, but every product authenticates, pages and fails differently.
+Small REST adapters behind one interface per kind of system (issue tracker,
+monitoring, CRM) are plain code we can test, and adding a product means
+writing one class.
+
+**Off, mock or real.** Each system has a mode. `off` is the default, so
+nothing changes for tests and the evaluation. Docker sets `mock` for the
+demo. `real` needs credentials and is reported "not configured" otherwise,
+never guessed.
+
+**Reuse what already works.** A Jira search result or a Grafana metric is,
+for the investigation, the same thing as an MCP tool's answer: data from
+another system. So it goes into the same call log, gets the same redaction
+and audit, and is cited as `EV-TOOL`. The citation check, the evidence panel
+and the evaluation metrics need no change.
+
+**Least privilege and minimisation.** Tokens get only read access where
+possible, and Jira writes go to one test project. CRM data passes an
+allowlist of fields before it is even stored (no names, emails or phones by
+default), then the redactor, like everything else.
+

@@ -790,3 +790,26 @@ monitoring server (Docker Compose's `MCP_SERVERS`, URL
   Restarting the server gave the exact numbers. Evaluate against a freshly
   started mock server.
 
+## P7 baseline (P6 final, 2026-12-05)
+
+The numbers every P7 story (OPS-75 to OPS-83) is compared with
+([ADR 0016](decisions/0016-integration-adapters.md)): P6's final runs on
+`main` at v0.3.0, each on a freshly created empty database (prompt `rca_v2`,
+offline mock LLM, mock embedder, 16 scenarios, default settings).
+
+| Metric | No integration, no MCP server `20261205-173257` | Mock monitoring MCP server `20261205-173419` | P7 must |
+|---|---|---|---|
+| Citation validity | 100% | 100% | stay at 100% |
+| No hypothesis labelled confirmed | 100% | 100% | stay at 100% |
+| Key evidence in the evidence pack / recall | 95% / 31% | 95% / 31% | not drop |
+| Insufficient-evidence handling | 50% | 50% | not drop |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | not drop |
+| Retrieval MRR: documents / sections / similar incidents | 1.00 / 0.83 / 1.00 | 1.00 / 0.83 / 1.00 | not drop |
+| Reports citing external results (EV-TOOL) | 0% | 100% | report |
+| Failed runs | 0 | 0 | stay at 0 |
+| Input / output tokens | 29,286 / 4,390 | 36,451 / 4,894 | **unchanged with every integration `off`**; report the change with the mock integrations |
+| Latency, mean (mock) | 606 ms | 858 ms | report the change |
+
+With every integration `off` (the default: `JIRA_ADAPTER`, `GRAFANA_ADAPTER`,
+`CRM_ADAPTER`) nothing about the run may change.
+
