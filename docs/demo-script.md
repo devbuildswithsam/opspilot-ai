@@ -1,8 +1,9 @@
 # Demo script
 
-A 10-minute walk through Milestone 1 with the sample data: an incident, its
-logs, an AI investigation with cited evidence, the engineer's review and an
-approved action, and a question to the knowledge base. It works with the
+A 10-minute walk through OpsPilot with the sample data: an incident, its
+logs, an AI investigation with cited evidence (log lines, knowledge and, since
+P6, external monitoring tools), the engineer's review and an approved action,
+and a question to the knowledge base. It works with the
 default **mock** providers (no key, no network). It also doubles as the
 storyboard for the demo video and the [screenshot shot list](screenshots/README.md).
 
@@ -107,7 +108,7 @@ tokens in the logs become `<EMAIL_1>`, `<CARD_1>`, …
 
 ## 5. Investigate
 
-On the **Investigations** tab press **Investigate**. The eleven steps tick by
+On the **Investigations** tab press **Investigate**. The twelve steps tick by
 in a few seconds:
 
 | Step | Message (mock) |
@@ -117,6 +118,7 @@ in a few seconds:
 | ask_engineer | *skipped*: the evidence check found no gaps to ask about |
 | search_knowledge | Found 2 passage(s): `EV-DOC-1#c4`, `EV-DOC-1#c1` (the payment gateway pool SOP) |
 | similar_incidents | Found 1 similar incident(s): INC-10011 |
+| external_tools | 3 of 3 external tool call(s) answered: monitoring/recent_deployments, monitoring/open_alerts, monitoring/service_metrics (P6; Docker Compose configures the mock monitoring server) |
 | preprocess | Redacted evidence summary: about 5,800 characters, 8 error group(s); reference material: 3 items |
 | analyse | mock / mock-rca-1 answered |
 | validate | Valid RCA report … 12 of 12 citations valid |
@@ -220,6 +222,38 @@ Open **Knowledge** in the top bar (<http://localhost:8080/knowledge>):
    model) and **Search index** (the active configuration; **Rebuild index** is
    disabled because the settings match).
 
+## 12. External tools through MCP (P6)
+
+All of it uses the **mock monitoring server** (`mcp-monitoring`), with
+fictional services, deployments, metrics and alerts.
+
+1. **System status** (top bar): under **External tools (MCP)** the
+   `monitoring` server is *connected*, with each tool and what OpsPilot allows:
+   four **read** tools and `acknowledge_alert` as **write (approval)**
+   ([screenshot 19](screenshots/19-mcp-servers.png)).
+2. **A deployment as evidence.** Open **INC-10022 "Checkout page errors for
+   mobile app users"**, upload
+   `evaluation/scenarios/10-bad-release/logs/mobile-checkout-api.log` and press
+   **Investigate**. The `external_tools` step asks the monitoring server for
+   deployments, alerts and a metrics summary around the incident's start. In
+   the report, click a **monitoring · recent_deployments** citation: release
+   **3.8.0** of mobile-checkout-api went out at 12:10, five minutes before the
+   checkout errors start ([screenshot 20](screenshots/20-tool-evidence.png)).
+   *Say:* OpsPilot's code chose these calls, not the model; the answers are
+   redacted and treated as data, and the citation check only accepts tool
+   results the model was shown. (The mock LLM cites them all; a real model
+   decides what matters.)
+3. **A write needs approval.** In the **Actions** panel press **Draft an
+   external tool action**, choose `monitoring · acknowledge_alert`, arguments
+   `{"alert_id": "ALR-2012", "note": "Rolling back 3.8.0"}`, and draft it. It
+   can't be sent yet: **Approve**, then **Send**. The answer shows the alert
+   acknowledged ([screenshot 21](screenshots/21-external-tool-action.png)).
+   *Say:* write tools have no other path: the API's direct tool call refuses
+   them (403), and a test reads the code to prove it.
+4. **From an AI client:** OpsPilot's own MCP server (port 8001) offers
+   read-only tools to clients such as Claude Code or the MCP Inspector; see
+   the [README](../README.md#use-opspilot-from-an-ai-client-mcp).
+
 ## The same demo through the API
 
 The same path, in PowerShell, against the Docker stack (`/api` through the
@@ -241,7 +275,7 @@ $logs | Select-Object id, status, format, entry_count                # parsed, t
 $groups = Invoke-RestMethod "$api/incidents/$inc/error-groups?limit=3"
 $groups | Select-Object rank, count, is_spike, template
 
-# Investigate and wait for the eleven steps
+# Investigate and wait for the twelve steps
 $inv = (Invoke-RestMethod -Method Post "$api/incidents/$inc/investigations").id
 do { Start-Sleep 1; $r = Invoke-RestMethod "$api/investigations/$inv" } while ($r.status -in 'queued', 'running')
 $r.steps | Select-Object name, status, message

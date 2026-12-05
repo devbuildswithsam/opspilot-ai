@@ -1,6 +1,6 @@
 [project]
 name = "opspilot-backend"
-version = "0.2.0"
+version = "0.3.0"
 description = "OpsPilot AI backend: FastAPI service for incident investigation"
 license = "MIT"
 requires-python = ">=3.12,<3.13"

@@ -125,7 +125,7 @@ flowchart TB
     validate --> report["rca_reports row<br/>+ root_causes (status suspected)"]
 ```
 
-The **investigation** job has eleven steps, each recorded in `job_steps`
+The **investigation** job has twelve steps, each recorded in `job_steps`
 with its status and a message the Investigations tab shows live. Since P5 it
 **adapts to its evidence** (OPS-62, ADR 0014): a step can be **skipped**
 before it runs, with the reason as its message.
@@ -137,6 +137,7 @@ before it runs, with the reason as its message.
 | `ask_engineer` | Only when the evidence is **thin** (some gaps; OPS-64): the step raises `Pause`, the job stops as **waiting** with the question in `jobs.question` ("No logs from order-api …: upload them, or continue without?"). The engineer answers (`POST /api/investigations/{id}/answer`); "I've uploaded more" runs the evidence check again, "Continue without it" goes on. No answer by the deadline (`INVESTIGATION_QUESTION_TIMEOUT_MINUTES`) means the default, "continue without" |
 | `search_knowledge` | Knowledge base passages for a search text built from the incident and its top error templates (score floor, top-k) |
 | `similar_incidents` | Past incidents with a similar profile, with their confirmed root cause and validated resolution |
+| `external_tools` | OPS-71: the read tools in each MCP server's `investigation_calls`, with the incident's values filled in (`{affected_system}`, `{started_at}`, `{incident_ref}`). OpsPilot's code picks the calls, never the model. Answers are redacted, fenced as untrusted `<tool_result>` blocks and citable as `EV-TOOL-<id>`. Skipped with no servers; a server that doesn't answer is never fatal |
 | `preprocess` | The evidence pack: the redacted evidence summary plus the retrieved items (at most `INVESTIGATION_RETRIEVAL_SHARE` of the size budget), and its hash |
 | `analyse` | One LLM call with the versioned prompt; recorded in `llm_calls` (tokens, latency, cost estimate, attempts; not the prompt text) |
 | `validate` | The answer must match `app/ai/rca_schema.py` (one repair attempt otherwise). Every cited ID must be in the pack the model was shown; claims without a valid citation are marked **unsupported**, not hidden |
@@ -322,10 +323,12 @@ See [evaluation](evaluation.md).
 
 ## 10. What comes next
 
-P5 (v0.2.0) is done: the investigation adapts to its evidence with skip
-rules on our own job runner (ADR 0014), gives a weak report one bounded
-second pass, and pauses to ask the engineer when evidence is missing (sections
-3 and 6). The spec's later phases build on the same seams: P6 MCP tools (a tool
-call can be one more job step), P7 real ITSM / Jira / monitoring adapters
-behind the same executor and adapter interfaces, P8 authentication, roles
-and hardening. See the [roadmap](../README.md#roadmap).
+P6 (v0.3.0) is done: OpsPilot speaks MCP both ways (ADR 0015). Its own
+read-only MCP server lets AI clients search incidents, reports and the
+knowledge base; as a client it calls external MCP tools under its own
+permission rules: read tools in investigations (one more job step,
+`external_tools`, cited as `EV-TOOL-<id>`), write tools only as approved
+pending actions. P5 (v0.2.0) made the investigation adapt to its evidence
+(ADR 0014). The spec's later phases build on the same seams: P7 real ITSM /
+Jira / monitoring adapters behind the same executor and adapter interfaces
+(or as MCP servers), P8 authentication, roles and hardening. See the [roadmap](../README.md#roadmap).
