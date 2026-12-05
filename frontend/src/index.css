@@ -107,15 +107,22 @@ h2 {
   color: var(--muted);
 }
 
+/* A card. Its content flows top to bottom and long text wraps inside it. */
 .panel {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.75rem 1.5rem;
+  min-width: 0;
   margin: 0 0 1.5rem;
   padding: 1.25rem 1.5rem;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+/* Only a label/value list (<dl class="panel">) is laid out in two columns. */
+dl.panel {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.75rem 1.5rem;
 }
 
 .panel dt {
@@ -960,7 +967,21 @@ code {
 
 .reference-panel__text {
   white-space: pre-wrap;
+  font-family: inherit; /* prose in the normal font; only code blocks are monospace */
   font-size: 0.9em;
+}
+
+/* A code block inside a passage keeps its lines and scrolls sideways in its own box. */
+.code-block {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-size: 0.85em;
+  background: #f2f4f7;
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .warning {
@@ -1068,6 +1089,30 @@ code {
   margin-bottom: 1rem;
 }
 
+/* Grid items may shrink below their content width, so long text wraps instead of widening the page. */
+.knowledge-grid > * {
+  min-width: 0;
+}
+
+.knowledge-box {
+  overflow-wrap: anywhere;
+}
+
+/* Link-style buttons with long titles wrap like text and stay left-aligned. */
+/* A block (not the button's inline-block) keeps the list number next to its first line. */
+.search-results .link-button,
+.answer .link-button {
+  display: block;
+  text-align: left;
+}
+
+/* Wrapping long words is for text, never for button labels ("Clo / se"). */
+.panel button,
+.knowledge-box button {
+  overflow-wrap: normal;
+  flex-shrink: 0;
+}
+
 .query-form__row {
   display: flex;
   gap: 0.5rem;
@@ -1077,6 +1122,18 @@ code {
 .query-form__row input,
 .query-form__row textarea {
   flex: 1;
+  min-width: 0;
+  /* The same look as the other form fields. */
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.query-form__row textarea {
+  resize: vertical;
 }
 
 .search-results {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SearchHit } from '../../types/knowledge'
-import { splitAnswer, toReference, whereOf } from './passages'
+import { plainSnippet, splitAnswer, splitCodeBlocks, toReference, whereOf } from './passages'
 
 const HIT = {
   evidence_id: 'EV-DOC-3#c2',
@@ -49,5 +49,69 @@ describe('whereOf and toReference', () => {
       document_id: 3,
       chunk_index: 2,
     })
+  })
+})
+
+describe('plainSnippet', () => {
+  it('removes code fences, quote markers, headings and bold, keeping the words', () => {
+    const text = [
+      '## Renew',
+      '> Fictional document.',
+      'Run ```bash curl -X PATCH https://x ``` now, **carefully**, as `svc-certbot`.',
+    ].join('\n')
+    expect(plainSnippet(text)).toBe(
+      [
+        'Renew',
+        'Fictional document.',
+        'Run curl -X PATCH https://x now, carefully, as svc-certbot.',
+      ].join('\n'),
+    )
+  })
+
+  it('turns table rows into "a · b" and drops separator rows', () => {
+    const text = ['| Field | Value |', '|---|---|', '| Owner | Platform team |'].join('\n')
+    expect(plainSnippet(text)).toBe(['Field · Value', 'Owner · Platform team'].join('\n'))
+  })
+
+  it('cleans a table flattened onto one line', () => {
+    expect(plainSnippet('made up. | Field | Value | |---|---| | Owner | Platform |')).toBe(
+      'made up. · Field · Value · Owner · Platform',
+    )
+  })
+
+  it('keeps the spaces and line breaks at the edges of answer pieces', () => {
+    expect(plainSnippet('\n- step one ')).toBe('\n- step one ')
+  })
+
+  it('leaves comparison signs inside a sentence alone', () => {
+    expect(plainSnippet('If a>b then 2 > 1 is true')).toBe('If a>b then 2 > 1 is true')
+  })
+})
+
+describe('splitCodeBlocks', () => {
+  it('separates fenced code from the text around it', () => {
+    const text = [
+      'Check the expiry:',
+      '```bash',
+      'openssl x509 -noout -dates',
+      '```',
+      'Then renew.',
+    ]
+    expect(splitCodeBlocks(text.join('\n'))).toEqual([
+      { kind: 'text', text: 'Check the expiry:' },
+      { kind: 'code', text: 'openssl x509 -noout -dates' },
+      { kind: 'text', text: 'Then renew.' },
+    ])
+  })
+
+  it('treats a passage without fences as text', () => {
+    expect(splitCodeBlocks('Just text.')).toEqual([{ kind: 'text', text: 'Just text.' }])
+  })
+
+  it('makes the rest code when a fence is cut off by the chunk end', () => {
+    expect(splitCodeBlocks(['Run:', '```', 'kubectl get pods'].join('\n'))).toEqual([
+      { kind: 'text', text: 'Run:' },
+      { kind: 'code', text: 'kubectl get pods' },
+    ])
   })
 })

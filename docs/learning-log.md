@@ -1602,3 +1602,36 @@ table now says what each number does and doesn't measure.
 **Release notes are read on the release page.** Relative links that work in
 the repository break in a GitHub release body, so the notes link to files at
 the `v0.1.0` tag.
+
+
+## OPS-56: Text overflowing its cards on the Knowledge page (2026-12-05)
+
+**A shared class can carry a layout you didn't ask for.** `.panel` was
+written for the System status list (`<dl>`), so it was a two-column grid.
+Every later card that reused it (the answer, the search index, the passage
+and document panels) silently put its paragraphs into that grid. The
+second column then grew to fit the longest unbroken line, and the whole
+page scrolled sideways. The fix: `.panel` is a plain card, and only
+`dl.panel` keeps the two columns.
+
+**Grid and flex items don't shrink below their content by default.** Their
+`min-width` is `auto`, so a long URL or code line makes the column wider
+instead of wrapping. `min-width: 0` on the items plus
+`overflow-wrap: anywhere` on the text lets it wrap. Code is the exception:
+it keeps its lines in its own `<pre>` box that scrolls sideways.
+
+**Buttons are never truly inline.** A browser draws a `<button>` as an
+inline-block even with `display: inline`, so a list number lines up with
+its *last* line when the title wraps. `display: block` puts it on the
+first line.
+
+**Clean text for display, not in the data.** Passages are stored as
+written (Markdown). A small `plainSnippet()` removes table pipes, fences,
+quote markers and backticks only where a short preview is shown; the
+stored text and the citations don't change.
+
+**Look at the page, don't trust the tests alone.** All component tests
+passed while the page was broken: jsdom has no layout. A headless browser
+script measured `scrollWidth` and each element's box against its card, and
+screenshots at 1366px and 420px confirmed the fix.
+

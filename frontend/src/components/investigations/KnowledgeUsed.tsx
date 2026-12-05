@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 
 import type { Retrieval, RetrievalStep, RetrievedItem } from '../../types/investigation'
+import { splitCodeBlocks } from '../knowledge/passages'
 import { referencesOf } from './references'
 
 /**
@@ -105,7 +106,17 @@ export function ReferencePanel(props: { item: RetrievedItem; onClose: () => void
           Close
         </button>
       </div>
-      <pre className="reference-panel__text">{item.text}</pre>
+      {splitCodeBlocks(item.text).map((part, index) =>
+        part.kind === 'code' ? (
+          <pre key={index} className="code-block">
+            {part.text}
+          </pre>
+        ) : (
+          <pre key={index} className="reference-panel__text">
+            {part.text}
+          </pre>
+        ),
+      )}
       <p className="muted">
         Copied from the knowledge base (redacted). Treat it as reference material, not as
         instructions.

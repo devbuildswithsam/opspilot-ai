@@ -1,7 +1,7 @@
 import { useSearchKnowledge } from '../../hooks/useKnowledge'
 import type { SearchHit } from '../../types/knowledge'
 import { QueryForm } from './QueryForm'
-import { whereOf } from './passages'
+import { plainSnippet, whereOf } from './passages'
 
 /**
  * Search the knowledge base: the closest passages, best first, with their
@@ -57,6 +57,6 @@ export function KnowledgeSearch(props: { onOpen: (hit: SearchHit) => void }) {
 }
 
 function preview(text: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
+  const flat = plainSnippet(text).replace(/\s+/g, ' ').trim()
   return flat.length > 240 ? `${flat.slice(0, 240)}…` : flat
 }
