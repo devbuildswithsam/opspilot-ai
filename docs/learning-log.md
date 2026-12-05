@@ -1746,3 +1746,24 @@ comes from the backend's score; only the text changed. The helpers live in
 **jsdom can't see layout.** Component tests check the text; only a real
 browser (Edge via playwright-core, outside the repo) can say whether a page
 scrolls sideways. Both are needed.
+
+## OPS-46: Screenshots, a demo video and the v0.1.0 release (2026-12-05)
+
+**Script the screenshots.** Instead of 15 manual captures, a small Playwright
+script (kept outside the repo) drove a headless Microsoft Edge through the
+demo script and saved each shot. Running it again later gives the same
+pictures, which helps when the UI changes.
+
+**Use a throwaway stack.** `docker compose -p opspilot-shots up` starts a copy
+of the app with its own containers and volumes (the `-p` project name prefixes
+them). The shots came from fresh sample data, and `down -v` on that project
+removed it afterwards without touching the everyday dev data.
+
+**One recording, two outputs.** Playwright's `recordVideo` filmed the same
+run. Captions are a small overlay added to the page and hidden while each
+screenshot is taken. The video is a release asset, not a file in git: binary
+files bloat every clone forever.
+
+**A tag marks a version.** `git tag -a v0.1.0` names the exact commit of
+Milestone 1, and `gh release create` turns the tag into a GitHub release with
+notes (`docs/releases/v0.1.0.md`) and the video attached.
