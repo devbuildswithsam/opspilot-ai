@@ -515,6 +515,7 @@ The full plan is in the [specification](docs/spec/opspilot-spec-v2.md#14-phased-
 | [Local development](docs/development.md) | Running backend and frontend without Docker, tests, checks |
 | [Evaluation](docs/evaluation.md) | Scenarios, answer keys, metrics and results |
 | [Security](docs/security.md) | Threat model, each security rule and the test that proves it; [reporting a vulnerability](SECURITY.md) |
+| [Performance](docs/performance.md) | The benchmark (`python -m app.scripts.benchmark`): 5,000 incidents, 200,000 log lines; p50/p95 per path, before and after the OPS-92 fixes |
 | [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0018) |
 | [Specification v2](docs/spec/opspilot-spec-v2.md) | Vision, requirements, architecture and roadmap |
 | [Learning log](docs/learning-log.md) | What was learned while building each story |

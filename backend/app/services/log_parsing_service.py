@@ -72,6 +72,13 @@ def _storable(value: Any) -> Any:
     NaN or Infinity. A JSON log line can produce both ("\\u0000", NaN), so
     NULs are removed and NaN/Infinity become text.
     """
+    # Fast paths for the common exact types (called for every value of every
+    # entry, OPS-92); subclasses such as LogLevel fall through to the checks below.
+    kind = type(value)
+    if kind is str:
+        return value.replace("\x00", "") if "\x00" in value else value
+    if kind is int or kind is bool or value is None:
+        return value
     if isinstance(value, str):
         return value.replace("\x00", "")
     if isinstance(value, float) and not math.isfinite(value):
