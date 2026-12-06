@@ -3,13 +3,28 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import Enum
 from typing import Any
 
-from sqlalchemy import ColumnElement, delete, func, insert, or_, select
+from psycopg import sql
+from psycopg.types.json import Jsonb
+from sqlalchemy import ColumnElement, any_, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.orm import Session
 
 from app.models.log_entry import LogEntry, LogLevel
 from app.models.log_file import LogFile
+
+
+def _plain(value: Any) -> Any:
+    """An enum member as its stored value (COPY doesn't go through SQLAlchemy's types)."""
+    return value.value if isinstance(value, Enum) else value
+
+
+def escape_like(text: str) -> str:
+    """% and _ are wildcards in LIKE: escape them (and the escape character), so
+    they match themselves."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 @dataclass(frozen=True)
@@ -36,9 +51,7 @@ class EntryFilters:
         if self.host:
             found.append(LogEntry.host == self.host)
         if self.keyword:
-            # % and _ are wildcards in LIKE: escape them, so they match themselves.
-            escaped = self.keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            pattern = f"%{escaped}%"
+            pattern = f"%{escape_like(self.keyword)}%"
             found.append(
                 or_(
                     LogEntry.message.ilike(pattern, escape="\\"),
@@ -53,9 +66,27 @@ class LogEntryRepository:
         self.session = session
 
     def add_many(self, rows: Sequence[dict[str, Any]]) -> None:
-        """Insert many entries in one statement (much faster than one by one)."""
-        if rows:
-            self.session.execute(insert(LogEntry), list(rows))
+        """Insert many entries at once with PostgreSQL's COPY (OPS-92).
+
+        COPY streams the rows in one command. `execute(insert(LogEntry), rows)`
+        sends one INSERT per row, and one huge INSERT ... VALUES spends its time
+        in building the statement; for a 10,000-line file COPY is several times
+        faster than either. It runs on the session's own connection, so it is
+        part of the same transaction (and rolled back with it).
+
+        Every row must have the same keys (to_row makes them so)."""
+        if not rows:
+            return
+        columns = list(rows[0])
+        convert = {"level": _plain, "attributes": Jsonb}
+        raw_connection = self.session.connection().connection.driver_connection
+        statement = sql.SQL("COPY {} ({}) FROM STDIN").format(
+            sql.Identifier(LogEntry.__tablename__),
+            sql.SQL(", ").join(sql.Identifier(column) for column in columns),
+        )
+        with raw_connection.cursor() as cursor, cursor.copy(statement) as copy:
+            for row in rows:
+                copy.write_row([convert[c](row[c]) if c in convert else row[c] for c in columns])
 
     def delete_for_file(self, log_file_id: int) -> None:
         self.session.execute(delete(LogEntry).where(LogEntry.log_file_id == log_file_id))
@@ -174,7 +205,13 @@ class LogEntryRepository:
             .join(LogFile, LogFile.id == LogEntry.log_file_id)
             .where(
                 LogFile.incident_id == incident_id,
-                or_(*(LogEntry.message.ilike(f"%{word}%") for word in keywords)),
+                # One lower() per row, then plain LIKEs (OPS-92): about 6x faster
+                # than one ILIKE per keyword, which case-folds the message each time.
+                # (Backslash is PostgreSQL's default LIKE escape; ESCAPE isn't
+                # allowed with LIKE ANY.)
+                func.lower(LogEntry.message).like(
+                    any_(array([f"%{escape_like(word.lower())}%" for word in keywords]))
+                ),
             )
             .order_by(*order, LogEntry.timestamp.asc().nulls_last(), LogEntry.id)
             .limit(limit)

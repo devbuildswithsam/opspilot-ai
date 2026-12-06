@@ -2670,3 +2670,30 @@ disables every logger that exists at that moment, unless told not to. The
 tests run migrations in-process, so our new log tests saw nothing at all. One
 argument (`disable_existing_loggers=False`) fixed it.
 
+## OPS-92: Performance (a benchmark, and three fixes)
+
+**Measure before you fix.** With 5,000 incidents and 200,000 log lines, most
+paths took 10-60 ms and needed nothing. Three were slow: parsing a log, the
+timeline and the evidence summary. Guessing would have sent us to add
+indexes; the profiler showed the time was somewhere else.
+
+**"One statement" may not be one statement.** `session.execute(insert(Model),
+rows)` reads like a single bulk insert, but the driver ran one INSERT per
+row. The obvious alternative, one huge `INSERT ... VALUES`, was *slower*:
+building a statement with 150,000 parameters costs seconds. PostgreSQL's
+`COPY` is made for bulk loading and was the clear winner (2 s to 0.4 s).
+
+**Small costs times many rows add up.** Fifty `ILIKE`s per log line means
+lowercasing every message fifty times. Lowercasing once and comparing with
+`LIKE ANY (ARRAY[...])` gave the same answer six times faster. A single
+regular expression looked smarter but was slower still. Try the options and
+measure them.
+
+**Check your statistics too.** Our first p95 formula rounded the wrong way
+and always reported the slowest run. A test with the numbers 1 to 20 caught
+it: the 95th percentile of twenty runs is the 19th, not the 20th.
+
+**Write down what you didn't fix.** Text search over incidents grows with
+the number of incidents (45 ms at 5,000). It doesn't need fixing yet, and
+docs/performance.md says when it will (around 50,000) and how (`pg_trgm`).
+

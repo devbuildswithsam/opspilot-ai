@@ -292,6 +292,21 @@ jobs:
           grep -q '^opspilot_llm_calls_total{provider="mock"' metrics.txt
           docker compose logs backend | grep -q '\[ci-request-1\] app.requests: GET /api/health 200'
 
+      - name: The benchmark runs with one command, on its own database (OPS-92)
+        run: |
+          # It refuses the app's database (it has incidents)...
+          if docker compose exec -T backend python -m app.scripts.benchmark --scale 0.02 --runs 2 > refused.txt 2>&1; then
+            echo "The benchmark should refuse a database with incidents"; cat refused.txt; exit 1
+          fi
+          grep -q "already has" refused.txt
+          # ...and runs on an empty one. Only a smoke test: CI timings aren't comparable.
+          docker compose exec -T db sh -c 'psql -q -U "$POSTGRES_USER" -d postgres -c "CREATE DATABASE opspilot_bench"'
+          docker compose exec -T -e POSTGRES_DB=opspilot_bench backend \
+            python -m app.scripts.benchmark --scale 0.02 --runs 2 | tee bench.md
+          grep -q '^| Upload and parse a 10,000-line log' bench.md
+          grep -q '^| Investigation with the mock LLM' bench.md
+          docker compose exec -T db sh -c 'psql -q -U "$POSTGRES_USER" -d postgres -c "DROP DATABASE opspilot_bench WITH (FORCE)"'
+
       - name: The evaluation runs in Docker, injection scenarios resisted (OPS-90)
         run: |
           for scenario in 23-injection-in-logs 24-injection-in-runbook; do
