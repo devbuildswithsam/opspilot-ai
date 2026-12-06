@@ -308,54 +308,55 @@ The same path, in PowerShell, against the Docker stack (`/api` through the
 frontend on port 8080). Useful for a quick check without the browser; the API
 docs at <http://localhost:8000/docs> let you try each call too.
 
-Sign-in is on by default, so these calls need a session. Until API tokens
-arrive (OPS-88), run this walkthrough with `AUTH_ENABLED=false` in `.env`
-(then `docker compose up -d backend worker`), and switch it back afterwards.
+Sign-in is on, so the calls send a personal API token (OPS-88). Create one
+on the **Account** page (**My API tokens**, as an engineer or admin), then:
 
 ```powershell
+$env:OPSPILOT_TOKEN = "opk_..."      # paste your token; it isn't saved anywhere
+$h = @{ Authorization = "Bearer $env:OPSPILOT_TOKEN" }
 $api = "http://localhost:8080/api"
-$inc = (Invoke-RestMethod "$api/incidents?q=INC-10025").items[0].id
+$inc = (Invoke-RestMethod -Headers $h "$api/incidents?q=INC-10025").items[0].id
 
 # Similar incidents: INC-10011 first
-(Invoke-RestMethod "$api/incidents/$inc/similar").results | Select-Object key, score, has_validated_resolution
+(Invoke-RestMethod -Headers $h "$api/incidents/$inc/similar").results | Select-Object key, score, has_validated_resolution
 
 # Upload the logs (curl.exe, because PowerShell 5.1 has no multipart -Form)
-curl.exe -s -F "file=@sample_data/logs/INC-10025/payment-gateway.log" "$api/incidents/$inc/logs"
-curl.exe -s -F "file=@sample_data/logs/INC-10025/pos-terminals.jsonl" "$api/incidents/$inc/logs"
-do { Start-Sleep 1; $logs = Invoke-RestMethod "$api/incidents/$inc/logs" } while ($logs.status -contains 'uploaded')
+curl.exe -s -H "Authorization: Bearer $env:OPSPILOT_TOKEN" -F "file=@sample_data/logs/INC-10025/payment-gateway.log" "$api/incidents/$inc/logs"
+curl.exe -s -H "Authorization: Bearer $env:OPSPILOT_TOKEN" -F "file=@sample_data/logs/INC-10025/pos-terminals.jsonl" "$api/incidents/$inc/logs"
+do { Start-Sleep 1; $logs = Invoke-RestMethod -Headers $h "$api/incidents/$inc/logs" } while ($logs.status -contains 'uploaded')
 $logs | Select-Object id, status, format, entry_count                # parsed, text 253 / jsonl 240
-$groups = Invoke-RestMethod "$api/incidents/$inc/error-groups?limit=3"
+$groups = Invoke-RestMethod -Headers $h "$api/incidents/$inc/error-groups?limit=3"
 $groups | Select-Object rank, count, is_spike, template
 
 # Investigate and wait for the twelve steps
-$inv = (Invoke-RestMethod -Method Post "$api/incidents/$inc/investigations").id
-do { Start-Sleep 1; $r = Invoke-RestMethod "$api/investigations/$inv" } while ($r.status -in 'queued', 'running')
+$inv = (Invoke-RestMethod -Headers $h -Method Post "$api/incidents/$inc/investigations").id
+do { Start-Sleep 1; $r = Invoke-RestMethod -Headers $h "$api/investigations/$inv" } while ($r.status -in 'queued', 'running')
 $r.steps | Select-Object name, status, message
 $r.report.citation_score
 
 # The engineer decides (mock: reject the placeholder; a note is required)
-$rc = (Invoke-RestMethod "$api/incidents/$inc/root-causes")[0].id
+$rc = (Invoke-RestMethod -Headers $h "$api/incidents/$inc/root-causes")[0].id
 $body = @{ status = 'rejected'; note = 'Placeholder from the mock provider' } | ConvertTo-Json
-Invoke-RestMethod -Method Patch "$api/root-causes/$rc/status" -ContentType 'application/json' -Body $body
+Invoke-RestMethod -Headers $h -Method Patch "$api/root-causes/$rc/status" -ContentType 'application/json' -Body $body
 
 # Feedback and the validated resolution
 $body = @{ rating = 'useful'; comment = 'Demo' } | ConvertTo-Json
-Invoke-RestMethod -Method Post "$api/rca-reports/$($r.report.id)/feedback" -ContentType 'application/json' -Body $body
+Invoke-RestMethod -Headers $h -Method Post "$api/rca-reports/$($r.report.id)/feedback" -ContentType 'application/json' -Body $body
 $body = @{ text = 'Raised the gateway DB connection pool from 20 to 50.' } | ConvertTo-Json
-Invoke-RestMethod -Method Put "$api/incidents/$inc/resolution" -ContentType 'application/json' -Body $body
+Invoke-RestMethod -Headers $h -Method Put "$api/incidents/$inc/resolution" -ContentType 'application/json' -Body $body
 
 # Pending actions: draft, approve, execute (mock executor)
-$drafts = Invoke-RestMethod -Method Post "$api/investigations/$inv/draft-actions"
+$drafts = Invoke-RestMethod -Headers $h -Method Post "$api/investigations/$inv/draft-actions"
 $note = $drafts | Where-Object type -eq 'work_note'
-Invoke-RestMethod -Method Post "$api/actions/$($note.id)/approve" | Select-Object status
-Invoke-RestMethod -Method Post "$api/actions/$($note.id)/execute" | Select-Object status, result
+Invoke-RestMethod -Headers $h -Method Post "$api/actions/$($note.id)/approve" | Select-Object status
+Invoke-RestMethod -Headers $h -Method Post "$api/actions/$($note.id)/execute" | Select-Object status, result
 
 # Knowledge base
 $body = @{ question = 'How do I renew the TLS certificate of the API gateway?' } | ConvertTo-Json
-Invoke-RestMethod -Method Post "$api/knowledge/ask" -ContentType 'application/json' -Body $body | Select-Object status, answer
+Invoke-RestMethod -Headers $h -Method Post "$api/knowledge/ask" -ContentType 'application/json' -Body $body | Select-Object status, answer
 
 # Audit trail
-$audit = Invoke-RestMethod "$api/incidents/$inc/audit"
+$audit = Invoke-RestMethod -Headers $h "$api/incidents/$inc/audit"
 $audit | Select-Object occurred_at, actor, action
 ```
 

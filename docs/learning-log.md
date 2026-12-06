@@ -2534,3 +2534,35 @@ other things. `tests/conftest.py` sets `AUTH_ENABLED=false` for the suite,
 and the auth and role tests turn it on. The CI Docker job does the opposite:
 it runs the real default, creates a first admin with a random password and
 signs in with a cookie jar.
+
+
+## OPS-88: Tokens for machines (2026-12-06)
+
+**Why not reuse the password?** A script that holds your password can do
+everything you can, including changing that password, and the only way to
+stop it is to change the password everywhere. A token is a separate
+credential: named, expiring and revocable on its own.
+
+**Store tokens like passwords' cousins.** A token is 256 random bits, so a
+plain SHA-256 hash is enough (no slow scrypt needed: nobody can guess 256
+random bits, unlike a human's password). We keep the first 8 characters so
+people can tell "CI" from "Laptop" in the list.
+
+**No CSRF check for bearer tokens.** CSRF works because a browser attaches
+cookies by itself. It never attaches an `Authorization` header by itself, so
+a request with a token was made on purpose by whoever holds it.
+
+**A leaked token can't renew itself.** Managing tokens needs a browser
+session. Otherwise someone who stole a token could create a fresh one and
+keep access after the first is revoked.
+
+**Middleware in front of the MCP app.** The MCP library builds its own
+Starlette app, so FastAPI dependencies don't apply there. A small ASGI
+middleware checks the token before any MCP message is read, and puts the
+owner's email into the request's state; each tool reads it from its
+`Context` for the audit log. (A context variable wouldn't work: the MCP
+library runs the tool in a task started outside the request.)
+
+**A test caught a classic bug.** "Never expires" is `null`, and
+`days ?? 90` turns `null` into 90. When `null` is a meaningful value, don't
+use `??` as the fallback.

@@ -142,8 +142,9 @@ services:
       start_period: 30s
 
   # OpsPilot's own MCP server (OPS-68, ADR 0015): read-only tools for AI
-  # clients over streamable HTTP at http://localhost:8001/mcp. No
-  # authentication yet (P8), so the port is published on 127.0.0.1 only.
+  # clients over streamable HTTP at http://localhost:8001/mcp. With sign-in
+  # on, every request needs a personal API token (OPS-88). The port is
+  # published on 127.0.0.1 only.
   mcp:
     build: ./backend
     restart: unless-stopped

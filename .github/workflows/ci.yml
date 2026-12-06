@@ -156,6 +156,18 @@ jobs:
           # Every later curl sends the session cookie and the CSRF header.
           printf 'cookie = "%s"\nheader = "X-Requested-With: ci"\n' "$HOME/session.jar" > "$HOME/.curlrc"
 
+      - name: A personal API token works without the cookie (OPS-88)
+        run: |
+          curl --fail --silent --show-error -H 'Content-Type: application/json' \
+            -d '{"name": "CI", "expires_in_days": 1}' \
+            http://127.0.0.1:8080/api/auth/tokens > token.json
+          python3 -c "import json; print(json.load(open('token.json'))['token'])" > "$HOME/opspilot.token"
+          rm token.json
+          # -q: no cookie, no CSRF header; only the token.
+          curl -q --fail --silent --show-error -H "Authorization: Bearer $(cat "$HOME/opspilot.token")" \
+            http://127.0.0.1:8080/api/auth/me | grep -q '"email":"ci-admin@example.com"'
+          test "$(curl -q --silent -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer opk_wrong' http://127.0.0.1:8080/api/incidents)" = 401
+
       - name: Seed sample data (twice) and list it through the frontend
         run: |
           docker compose exec -T backend python -m app.scripts.seed | tee seed1.txt
@@ -167,10 +179,14 @@ jobs:
           echo
           grep -q '"total":15' incidents.json
 
-      - name: The OpsPilot MCP server answers an MCP client (OPS-68)
+      - name: The OpsPilot MCP server answers an MCP client with a token (OPS-68, OPS-88)
         run: |
+          # Without a token: 401.
+          test "$(curl -q --silent -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8001/mcp)" = 401
           # From another container, by service name, as an AI client would.
-          docker compose exec -T backend python -m app.scripts.mcp_check --url http://mcp:8001/mcp             --call search_incidents '{"limit": 50}' | tee mcp.txt
+          docker compose exec -T -e OPSPILOT_TOKEN="$(cat "$HOME/opspilot.token")" backend \
+            python -m app.scripts.mcp_check --url http://mcp:8001/mcp \
+            --call search_incidents '{"limit": 50}' | tee mcp.txt
           grep -q '"total": 15' mcp.txt
           grep -q 'read   get_incident' mcp.txt
 

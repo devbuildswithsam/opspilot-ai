@@ -1,3 +1,4 @@
+import { ApiTokensPanel } from '../components/ApiTokensPanel'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
@@ -97,6 +98,7 @@ export function AccountPage() {
           </button>
         </div>
       </form>
+      <ApiTokensPanel />
     </section>
   )
 }

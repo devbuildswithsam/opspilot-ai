@@ -1405,3 +1405,22 @@ code {
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* "My API tokens" on the Account page (OPS-88). */
+.token-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 1rem;
+  margin-bottom: 1rem;
+}
+
+.token-form .form-field {
+  flex: 1 1 12rem;
+}
+
+.account-section {
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}

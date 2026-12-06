@@ -100,6 +100,36 @@ curl -b jar.txt http://127.0.0.1:8000/api/incidents
 curl -b jar.txt -H 'X-Requested-With: curl' -H 'Content-Type: application/json'   -d '{"title": "Card payments failing", "priority": "P2", "affected_system": "POS"}'   http://127.0.0.1:8000/api/incidents
 ```
 
+### Personal API tokens (OPS-88)
+
+Scripts, CI and AI clients can't use the browser's cookie. They send a
+personal API token instead: `Authorization: Bearer opk_...`.
+
+- Create one on the **Account** page (**My API tokens**): give it a name and
+  an expiry (30 days, 90 days, 1 year or never). **The token is shown once.**
+  The database keeps only a SHA-256 hash and the first 8 characters
+  (`opk_AbCd`), so you can tell your tokens apart.
+- A token acts as its owner, with the owner's **current** role, and the audit
+  log names the owner. It needs no `X-Requested-With` header (there's no
+  cookie to misuse).
+- A revoked or expired token, or one whose owner was deactivated, gets
+  **401** with `WWW-Authenticate: Bearer`. A token that is sent is the only
+  credential looked at: a wrong token isn't rescued by a cookie.
+- Tokens are managed only from a signed-in browser: a token can't list,
+  create or revoke tokens (403), so a leaked token can't make itself a
+  replacement. At most 20 active tokens per user.
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/auth/tokens` | Your tokens, newest first: `id`, `name`, `prefix`, `created_at`, `expires_at`, `last_used_at` (updated at most once a minute), `revoked_at`, `active` |
+| `POST /api/auth/tokens` `{"name", "expires_in_days"}` | Create one (`expires_in_days` 1–365, default 90; `null` for never) → 201 with `token`, shown this once |
+| `DELETE /api/auth/tokens/{id}` | Revoke one of yours; it stops working at once |
+
+```bash
+export OPSPILOT_TOKEN=opk_...          # PowerShell: $env:OPSPILOT_TOKEN = "opk_..."
+curl -H "Authorization: Bearer $OPSPILOT_TOKEN" http://127.0.0.1:8080/api/incidents
+```
+
 ## Incident API
 
 Try every endpoint in the browser at <http://127.0.0.1:8000/docs> ("Try it out").
@@ -1011,13 +1041,16 @@ OPS-68, [ADR 0015](decisions/0015-mcp-client-and-server.md). AI clients such as 
   - `McpReadService` only reads. It doesn't even use `InvestigationService.get`, because that answers expired questions (OPS-64), which is a write.
 - **Redacted:** each answer goes through the redactor as a whole, so `<EMAIL_1>` means the same person throughout one answer.
 - **No model calls:** the knowledge search only embeds the query; asking for an answer isn't offered.
-- **Audited:** `mcp.tool_called` (entity `mcp_tool`, actor `MCP_SERVER_ACTOR`, default `mcp-client`) with the arguments. Failed calls (an unknown incident, a bad filter) return the error message to the client and aren't audited.
+- **Audited:** `mcp.tool_called` (entity `mcp_tool`) with the arguments. The actor is the token's owner over HTTP, or `MCP_SERVER_ACTOR` (default `mcp-client`) over stdio and with sign-in off. Failed calls (an unknown incident, a bad filter) return the error message to the client and aren't audited.
 - **Run it:**
   - Docker: the `mcp` service, `http://localhost:8001/mcp`;
   - locally over stdio: `uv run python -m app.mcp.server`;
   - over HTTP: `uv run python -m app.mcp.server --http`.
-- **Check it:** `python -m app.scripts.mcp_check [--url URL] [--call TOOL '{json}']` lists the tools and calls one.
-- **Security:** no authentication yet (P8). The port is published on 127.0.0.1 only, and the server checks the `Host` header against localhost plus `MCP_SERVER_ALLOWED_HOSTS` (DNS-rebinding protection).
+- **Check it:** `python -m app.scripts.mcp_check [--url URL] [--call TOOL '{json}']` lists the tools and calls one. It sends the token in `OPSPILOT_TOKEN`, if set.
+- **Security:**
+  - Over HTTP with sign-in on, every request needs a personal API token (OPS-88): `Authorization: Bearer opk_...`, else **401**. Any role may use it (the tools only read).
+  - Over stdio there is no token: whoever can start the process already has the database settings.
+  - The port is published on 127.0.0.1 only, and the server checks the `Host` header against localhost plus `MCP_SERVER_ALLOWED_HOSTS` (DNS-rebinding protection).
 
 ## External tools: OpsPilot as an MCP client (OPS-70)
 

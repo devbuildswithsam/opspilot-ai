@@ -5,7 +5,7 @@
 // the backend, so no backend address is hard-coded in browser code.
 
 import type { Integration, McpServer, McpToolCall } from '../types/mcp'
-import type { ManagedUser, Me, Role, User } from '../types/auth'
+import type { ApiToken, ManagedUser, Me, NewApiToken, Role, User } from '../types/auth'
 import type {
   AuditEvent,
   Incident,
@@ -535,4 +535,22 @@ export function updateUser(
 
 export function setUserPassword(id: number, password: string): Promise<void> {
   return sendNoContent(`/api/users/${id}/password`, { password })
+}
+
+// --- Personal API tokens (OPS-88) --------------------------------------------------
+
+export function fetchApiTokens(signal?: AbortSignal): Promise<ApiToken[]> {
+  return getJson<ApiToken[]>('/api/auth/tokens', signal)
+}
+
+/** `expiresInDays` null: the token never expires. */
+export function createApiToken(name: string, expiresInDays: number | null): Promise<NewApiToken> {
+  return sendJson<NewApiToken>('POST', '/api/auth/tokens', {
+    name,
+    expires_in_days: expiresInDays,
+  })
+}
+
+export function revokeApiToken(id: number): Promise<ApiToken> {
+  return request<ApiToken>(`/api/auth/tokens/${id}`, { method: 'DELETE' })
 }

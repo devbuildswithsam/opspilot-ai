@@ -25,3 +25,21 @@ export interface ManagedUser extends User {
   created_at: string
   last_login_at: string | null
 }
+
+/** A personal API token (OPS-88), as GET /api/auth/tokens lists it. */
+export interface ApiToken {
+  id: number
+  name: string
+  /** The first characters, e.g. "opk_AbCd", to tell tokens apart. */
+  prefix: string
+  created_at: string
+  expires_at: string | null
+  last_used_at: string | null
+  revoked_at: string | null
+  active: boolean
+}
+
+/** POST /api/auth/tokens: the token itself, shown this once. */
+export interface NewApiToken extends ApiToken {
+  token: string
+}
