@@ -13,6 +13,10 @@
 # so every setting in .env.example works here too. Empty or missing values fall
 # back to the defaults (backend/app/core/config.py, or after ":-" below). All
 # ports are bound to 127.0.0.1, so they're only reachable from this machine.
+# If one is taken, choose another in .env (OPS-94): OPSPILOT_WEB_PORT (8080),
+# OPSPILOT_API_PORT (8000), OPSPILOT_MCP_PORT (8001), OPSPILOT_MONITORING_PORT
+# (8002), POSTGRES_PORT (5432) and GRAFANA_PORT (3000). Only the port on your
+# machine changes; inside the Docker network the services keep their ports.
 
 services:
   db:
@@ -24,7 +28,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opspilot}
       POSTGRES_DB: ${POSTGRES_DB:-opspilot}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       # Named volume: data survives container restarts and re-creation.
       - pgdata:/var/lib/postgresql/data
@@ -104,7 +108,7 @@ services:
       db:
         condition: service_healthy # start only once Postgres accepts connections
     ports:
-      - "127.0.0.1:8000:8000" # handy for http://localhost:8000/docs
+      - "127.0.0.1:${OPSPILOT_API_PORT:-8000}:8000" # handy for http://localhost:8000/docs
     healthcheck:
       test:
         - CMD
@@ -187,7 +191,7 @@ services:
       backend:
         condition: service_healthy # the backend applies the migrations
     ports:
-      - "127.0.0.1:8001:8001"
+      - "127.0.0.1:${OPSPILOT_MCP_PORT:-8001}:8001"
     healthcheck:
       # Is the port open? (A real MCP call needs a handshake.)
       test:
@@ -213,7 +217,7 @@ services:
       MONITORING_MCP_ALLOWED_HOSTS: "mcp-monitoring:*" # OpsPilot calls it by name
     entrypoint: ["python", "-m", "mock_servers.monitoring.server", "--http"]
     ports:
-      - "127.0.0.1:8002:8002"
+      - "127.0.0.1:${OPSPILOT_MONITORING_PORT:-8002}:8002"
     healthcheck:
       test:
         - CMD
@@ -255,7 +259,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
       interval: 10s
@@ -299,7 +303,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8080:80"
+      - "127.0.0.1:${OPSPILOT_WEB_PORT:-8080}:80"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
       interval: 10s
