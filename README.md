@@ -419,9 +419,11 @@ Details, the rubric and every comparison: [docs/evaluation.md](docs/evaluation.m
 
 Honest notes for v0.4.0:
 
-- **No authentication or roles.** Anyone who can reach the ports can use the
-  app; every change is recorded under one actor (`AUDIT_DEFAULT_ACTOR`). Keep
-  it on `127.0.0.1` (the default). Auth comes in P8.
+- **Sign-in is off by default** until the UI gets its sign-in page (P8,
+  OPS-87). With `AUTH_ENABLED=true` the API needs a signed-in user and audits
+  changes under their email (ADR 0017); roles come with OPS-86. With it off,
+  anyone who can reach the ports can use the app, so keep it on `127.0.0.1`
+  (the default).
 - **Root cause accuracy is unmeasured** without a real LLM: the published
   scores use the mock. The quality of real reports depends on the model you
   configure.
@@ -489,7 +491,7 @@ The full plan is in the [specification](docs/spec/opspilot-spec-v2.md#14-phased-
 | [Features and API reference](docs/features-and-api.md) | Every endpoint and rule, feature by feature |
 | [Local development](docs/development.md) | Running backend and frontend without Docker, tests, checks |
 | [Evaluation](docs/evaluation.md) | Scenarios, answer keys, metrics and results |
-| [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0016) |
+| [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0017) |
 | [Specification v2](docs/spec/opspilot-spec-v2.md) | Vision, requirements, architecture and roadmap |
 | [Learning log](docs/learning-log.md) | What was learned while building each story |
 | [Release notes](docs/releases/) | What each version contains |

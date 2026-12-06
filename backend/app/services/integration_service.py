@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import INTEGRATION_NAMES, get_settings
 from app.core.errors import NotFoundError, RequestRejected
+from app.core.request_context import current_actor
 from app.integrations.adapters import registry
 from app.integrations.adapters.base import IncidentFacts, IntegrationAdapter, Read
 from app.integrations.adapters.crm import common as crm_common
@@ -49,7 +50,7 @@ class IntegrationService:
     ) -> None:
         self.session = session
         self.settings = get_settings()
-        self.actor = actor or self.settings.audit_default_actor
+        self.actor = actor or current_actor()
         self.transport = transport
         self.calls = McpToolCallRepository(session)
         self._adapters: dict[str, IntegrationAdapter | None] = {}

@@ -24,7 +24,7 @@ from uuid import UUID
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.request_context import current_actor
 from app.db.base import Base
 from app.models.audit_event import AuditEvent
 from app.repositories.audit_repository import AuditRepository
@@ -80,7 +80,7 @@ def changed_fields(
 class AuditService:
     def __init__(self, session: Session, actor: str | None = None) -> None:
         self.repository = AuditRepository(session)
-        self.actor = actor or get_settings().audit_default_actor
+        self.actor = actor or current_actor()
 
     def record(
         self,

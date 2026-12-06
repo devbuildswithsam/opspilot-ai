@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app import __version__
+from app.api.security import public
 from app.services.health_service import DatabaseStatus, get_database_status
 
 router = APIRouter(tags=["health"])
@@ -24,6 +25,7 @@ class HealthResponse(BaseModel):
 
 
 @router.get("/health", response_model=HealthResponse)
+@public
 def health(
     # Depends(): FastAPI calls get_database_status() for each request and passes
     # the result in. Tests can swap that function out (dependency override).

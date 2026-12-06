@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import NotFoundError, RequestRejected
+from app.core.request_context import signed_in_actor
 from app.jobs.registry import get_job_type
 from app.jobs.runner import run_job
 from app.models.job import Job, JobStatus, JobStep, StepStatus
@@ -53,6 +54,7 @@ class JobService:
                 incident_id=incident_id,
                 payload=payload,
                 attempts=0,
+                requested_by=signed_in_actor(),
                 steps=[
                     JobStep(position=index, name=step.name, status=StepStatus.PENDING)
                     for index, step in enumerate(definition.steps, start=1)

@@ -2448,3 +2448,38 @@ reading is that the pipeline works: results reach the model, get cited and
 pass the citation check. Whether a real model uses them well needs a
 real-model run.
 
+
+## OPS-85: Who is doing this? Sign-in (2026-12-06)
+
+**Protect by default, open by exception.** Adding a check to each route
+works until someone forgets one. Instead the check is a dependency of the
+whole app, and open routes carry a `@public` mark. A test reads every route
+from the OpenAPI schema and calls it without signing in: anything that
+doesn't answer 401 and isn't on the short public list fails the build.
+
+**Store a fingerprint, not the secret.** Passwords are stored as scrypt
+hashes (slow and memory-hungry on purpose, from Python's standard library).
+Session tokens are stored as SHA-256 hashes: a stolen copy of the database
+doesn't let anyone sign in, yet a lookup is still one indexed query.
+
+**Same answer, same time.** "Wrong email" and "wrong password" get the same
+message, and an unknown email still costs one hash, so the login form can't
+be used to find out who has an account.
+
+**Cookies need a CSRF guard.** A browser sends cookies with every request to
+our site, even one started by another site. Requiring a custom header
+(`X-Requested-With`) on writes stops that: other sites can't add custom
+headers to cross-site requests. `SameSite=Strict` is a second layer.
+
+**Passing "who" without passing it everywhere.** Dozens of services record
+audit events. Instead of adding a `user` parameter to all of them, the auth
+check puts the user's email in a *context variable*, a value Python keeps per
+request. One subtlety: FastAPI runs plain `def` dependencies in a thread
+pool, and a value set there is lost when that thread finishes. The check is
+therefore `async def`: it runs in the request's own task, and the route,
+which runs in a copy of that context, sees the value. Jobs store
+`requested_by`, and the runner sets the variable while the job runs.
+
+**Passwords never on the command line.** The `users` script reads passwords
+from a hidden prompt or from standard input. Arguments show up in shell
+history and in the process list.

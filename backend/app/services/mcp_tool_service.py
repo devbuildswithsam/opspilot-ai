@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import McpServerSetting, get_settings
 from app.core.errors import NotFoundError
+from app.core.request_context import current_actor
 from app.integrations.actions import ApprovedAction, NotApproved
 from app.integrations.mcp import client
 from app.integrations.mcp.client import McpUnavailable, ToolInfo
@@ -60,7 +61,7 @@ class McpToolService:
     def __init__(self, session: Session, actor: str | None = None) -> None:
         self.session = session
         self.settings = get_settings()
-        self.actor = actor or self.settings.audit_default_actor
+        self.actor = actor or current_actor()
         self.calls = McpToolCallRepository(session)
 
     # --- registry -------------------------------------------------------------------
