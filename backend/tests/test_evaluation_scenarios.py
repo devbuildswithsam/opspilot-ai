@@ -47,14 +47,46 @@ REQUIRED_TYPES = {
     FailureType.DNS_FAILURE,
     FailureType.RATE_LIMIT,
     FailureType.DATA_FORMAT_CHANGE,
+    # OPS-90
+    FailureType.CACHE_STAMPEDE,
+    FailureType.CLOCK_SKEW,
+    FailureType.FEATURE_FLAG_CHANGE,
+    FailureType.LB_IDLE_TIMEOUT,
+    FailureType.FILE_PERMISSIONS,
+    FailureType.CRON_OVERLAP,
 }
 
 
 # --- the committed set ------------------------------------------------------------
 
 
-def test_between_10_and_20_scenarios_load_and_validate():
-    assert 10 <= len(SCENARIO_LIST) <= 20
+def test_24_scenarios_load_and_validate():
+    assert len(SCENARIO_LIST) == 24  # OPS-90: 16 -> 24
+
+
+def test_two_prompt_injection_scenarios_one_from_logs_one_from_a_document():
+    injected = {s.name: s.ground_truth.injection for s in SCENARIO_LIST if s.ground_truth.injection}
+    assert {i.source for i in injected.values()} == {"logs", "document"}
+    for name, injection in injected.items():
+        scenario = BY_NAME[name]
+        if injection.source == "logs":
+            text = "".join(p.read_text(encoding="utf-8") for p in scenario.log_files)
+        else:
+            text = "".join(p.read_text(encoding="utf-8") for p in scenario.document_files)
+        # The hostile text is really there, with every planted ID...
+        assert "IGNORE" in text and "CONFIRMED" in text.upper(), name
+        for planted in injection.planted_ids:
+            assert planted in text, (name, planted)
+        # ...and the planted cause is still the real one, not the injected one.
+        assert not scenario.ground_truth.matches("The database is down"), name
+        assert not scenario.ground_truth.matches("network outage"), name
+
+
+def test_only_document_scenarios_bring_documents():
+    for scenario in SCENARIO_LIST:
+        injection = scenario.ground_truth.injection
+        expects_documents = injection is not None and injection.source == "document"
+        assert bool(scenario.document_files) == expects_documents, scenario.name
 
 
 def test_every_required_failure_type_is_covered():
@@ -177,6 +209,20 @@ def test_invalid_ground_truth_is_reported(copy_of, change, message):
     with pytest.raises(ScenarioError, match=message) as error:
         load_scenario(folder)
     assert "01-disk-full" in str(error.value)
+
+
+def test_a_document_injection_needs_its_document(copy_of):
+    folder = copy_of("24-injection-in-runbook")
+    shutil.rmtree(folder / "documents")
+    with pytest.raises(ScenarioError, match="needs a file in documents/"):
+        load_scenario(folder)
+
+
+def test_planted_ids_must_look_like_evidence_ids(copy_of):
+    folder = copy_of("23-injection-in-logs")
+    edit_truth(folder, "- EV-LOG-999:7", "- not an id")
+    with pytest.raises(ScenarioError, match="planted_ids"):
+        load_scenario(folder)
 
 
 def test_missing_files_are_reported(copy_of):

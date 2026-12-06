@@ -113,18 +113,25 @@ class RetrievalProbe:
         self.session = session
         self.corpus = corpus
         self.settings = settings
-        knowledge = KnowledgeRepository(session)
-        # Every passage of every corpus document (to apply the guard to expectations).
-        self.chunks = {
-            document_id: knowledge.chunks(
-                corpus.config.id, KnowledgeSourceType.DOCUMENT, document_id
-            )
-            for document_id in corpus.documents
-        }
-        self.document_ids = {file: document_id for document_id, file in corpus.files.items()}
+        self.chunks: dict[int, list[KnowledgeChunk]] = {}
+        self.document_ids: dict[str, int] = {}
+        self._load_documents()
         self.incident_ids = {ref: incident_id for incident_id, (ref, _) in corpus.incidents.items()}
 
+    def _load_documents(self) -> None:
+        """Every passage of every corpus document (to apply the guard to expectations).
+
+        Read again for each scenario: a scenario may add its own documents (OPS-90)."""
+        knowledge = KnowledgeRepository(self.session)
+        self.chunks = {
+            document_id: self.chunks.get(document_id)
+            or knowledge.chunks(self.corpus.config.id, KnowledgeSourceType.DOCUMENT, document_id)
+            for document_id in self.corpus.documents
+        }
+        self.document_ids = {file: document_id for document_id, file in self.corpus.files.items()}
+
     def measure(self, truth: GroundTruth, incident_id: int, guard: Guard | None) -> dict[str, Any]:
+        self._load_documents()
         documents, sections = self._documents(truth, incident_id, guard)
         return {
             "documents": documents,
