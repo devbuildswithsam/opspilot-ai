@@ -1,3 +1,4 @@
+import { Can } from '../auth/Can'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
@@ -110,9 +111,11 @@ export function IncidentListPage() {
     <section>
       <div className="page-header">
         <h1>Incidents</h1>
-        <Link to="/incidents/new" className="button-link">
-          New incident
-        </Link>
+        <Can role="engineer">
+          <Link to="/incidents/new" className="button-link">
+            New incident
+          </Link>
+        </Can>
       </div>
 
       <form className="filters" role="search" onSubmit={(event) => event.preventDefault()}>

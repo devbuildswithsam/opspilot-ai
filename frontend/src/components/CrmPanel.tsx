@@ -1,3 +1,4 @@
+import { Can } from '../auth/Can'
 import { useIncidentReads, useIntegrations } from '../hooks/useIntegrations'
 import type { McpToolCall } from '../types/mcp'
 import { formatTime } from '../utils/format'
@@ -59,18 +60,20 @@ export function CrmPanel({ incidentId }: { incidentId: number }) {
         {crm.mode === 'mock' ? 'fictional mock CRM' : 'your CRM'}). Personal details are never
         fetched.
       </p>
-      <button
-        type="button"
-        className="button--secondary"
-        onClick={() => lookup.mutate()}
-        disabled={lookup.isPending}
-      >
-        {lookup.isPending
-          ? 'Asking the CRM…'
-          : lookup.data
-            ? 'Look up again'
-            : 'Look up orders and customers'}
-      </button>
+      <Can role="engineer">
+        <button
+          type="button"
+          className="button--secondary"
+          onClick={() => lookup.mutate()}
+          disabled={lookup.isPending}
+        >
+          {lookup.isPending
+            ? 'Asking the CRM…'
+            : lookup.data
+              ? 'Look up again'
+              : 'Look up orders and customers'}
+        </button>
+      </Can>
       {lookup.isError && (
         <p role="alert" className="form-error">
           Couldn't ask the CRM: {lookup.error.message}

@@ -40,6 +40,9 @@ class UserOut(BaseModel):
 class MeResponse(BaseModel):
     auth_enabled: bool
     user: UserOut | None
+    # Sign-in is on but nobody can sign in yet: the sign-in page explains how
+    # to create the first admin (OPS-87).
+    needs_first_admin: bool = False
 
 
 def _user_out(user) -> UserOut:
@@ -81,11 +84,14 @@ def logout(request: Request, response: Response, db: Annotated[Session, Depends(
 
 @router.get("/me", response_model=MeResponse)
 @public
-def me(request: Request) -> MeResponse:
+def me(request: Request, db: Annotated[Session, Depends(get_db)]) -> MeResponse:
     """Who is signed in. Open, so the UI can ask before showing the sign-in page."""
     user = current_user(request)
+    enabled = get_settings().auth_enabled
     return MeResponse(
-        auth_enabled=get_settings().auth_enabled, user=_user_out(user) if user else None
+        auth_enabled=enabled,
+        user=_user_out(user) if user else None,
+        needs_first_admin=enabled and user is None and not AuthService(db).has_users(),
     )
 
 

@@ -124,6 +124,13 @@ jobs:
       - name: Create .env from the example
         run: cp .env.example .env
 
+      # Sign-in is on by default (OPS-87). A fictional first admin with a
+      # random password, made fresh for this run only (never stored).
+      - name: Add a first admin for this run
+        run: |
+          echo "OPSPILOT_ADMIN_EMAIL=ci-admin@example.com" >> .env
+          echo "OPSPILOT_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> .env
+
       - name: Build and start all services (wait until healthy)
         run: docker compose up --build --detach --wait --wait-timeout 300
 
@@ -134,6 +141,20 @@ jobs:
           grep -q '"status":"ok"' health.json
           grep -q '"database":"ok"' health.json
           curl --fail --silent http://127.0.0.1:8080/ | grep -q '<title>OpsPilot AI</title>'
+
+      - name: The API needs a sign-in; sign in as the first admin
+        run: |
+          # -q: ignore ~/.curlrc, so these requests carry no session.
+          test "$(curl -q --silent -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/incidents)" = 401
+          curl -q --silent http://127.0.0.1:8080/api/auth/me | grep -q '"needs_first_admin":false'
+          password=$(grep '^OPSPILOT_ADMIN_PASSWORD=' .env | cut -d= -f2)
+          curl -q --fail --silent --show-error -c "$HOME/session.jar" \
+            -H 'Content-Type: application/json' -H 'X-Requested-With: ci' \
+            -d "{\"email\": \"ci-admin@example.com\", \"password\": \"$password\"}" \
+            http://127.0.0.1:8080/api/auth/login
+          echo
+          # Every later curl sends the session cookie and the CSRF header.
+          printf 'cookie = "%s"\nheader = "X-Requested-With: ci"\n' "$HOME/session.jar" > "$HOME/.curlrc"
 
       - name: Seed sample data (twice) and list it through the frontend
         run: |

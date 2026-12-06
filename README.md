@@ -159,6 +159,17 @@ report *healthy*;
 check with `docker compose ps`. The backend applies the database migrations
 itself.
 
+Sign-in is on, so create your first user, an admin (you type the password,
+12+ characters, at a hidden prompt):
+
+```bash
+docker compose exec backend python -m app.scripts.users create you@example.com --role admin
+```
+
+Admins add more people on the **Users** page, as viewers (read only),
+engineers or admins. For a private demo on your own machine you can turn
+sign-in off with `AUTH_ENABLED=false` in `.env`.
+
 Load the sample data (fictional incidents, their reviews, four knowledge base
 documents) and make the incidents searchable as "similar incidents":
 
@@ -419,12 +430,11 @@ Details, the rubric and every comparison: [docs/evaluation.md](docs/evaluation.m
 
 Honest notes for v0.4.0:
 
-- **Sign-in is off by default** until the UI gets its sign-in page (P8,
-  OPS-87). With `AUTH_ENABLED=true` the API needs a signed-in user, audits
-  changes under their email (ADR 0017) and applies roles (viewer, engineer,
-  admin). With it off,
-  anyone who can reach the ports can use the app, so keep it on `127.0.0.1`
-  (the default).
+- **Sign-in is local only:** email and password users in OpsPilot's own
+  database, with roles (viewer, engineer, admin; ADR 0017). No single
+  sign-on or two-factor authentication yet. With `AUTH_ENABLED=false`
+  anyone who can reach the ports can use the app, so keep the ports on
+  `127.0.0.1` (the default).
 - **Root cause accuracy is unmeasured** without a real LLM: the published
   scores use the mock. The quality of real reports depends on the model you
   configure.

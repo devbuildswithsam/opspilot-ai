@@ -49,8 +49,9 @@ body {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap; /* the user menu moves to a second row on phones */
   align-items: center;
-  gap: 2rem;
+  gap: 0.75rem 2rem;
   padding: 0.75rem 1.5rem;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
@@ -1350,4 +1351,57 @@ code {
 .integration-operations {
   margin: 0.5rem 0 0;
   padding-left: 1.2rem;
+}
+
+/* --- Sign-in and users (OPS-87) --- */
+.topbar__user {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.topbar__user button {
+  padding: 0.25rem 0.6rem;
+}
+
+.readonly-note {
+  margin: 0;
+  padding: 0.4rem 1.5rem;
+  background: #fff7e0;
+  color: #4d3800;
+  border-bottom: 1px solid #ecd9a0;
+  font-size: 0.9rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .readonly-note {
+    background: #3a2e0f;
+    color: #f5dc9a;
+    border-bottom-color: #5c4a1a;
+  }
+}
+
+.login {
+  margin-top: 3rem;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+/* The sign-in page's "no users yet" help (OPS-87). */
+.callout {
+  border: 1px solid var(--border, #d0d7de);
+  border-left: 4px solid #0969da;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.callout pre {
+  white-space: pre-wrap;
+  word-break: break-all;
 }

@@ -52,8 +52,9 @@ Constraints:
    (the password at a hidden prompt or on stdin, never as an argument), or
    `OPSPILOT_ADMIN_EMAIL` + `OPSPILOT_ADMIN_PASSWORD`, used once at start-up
    when the users table is empty.
-9. **`AUTH_ENABLED`, default false in this story.** The UI can't sign in yet
-   (OPS-87). OPS-87 switches the default to true once the sign-in page exists.
+9. **`AUTH_ENABLED`, default true from OPS-87.** It was false in OPS-85 and
+   OPS-86, while the UI couldn't sign in yet. OPS-87 added the sign-in page
+   and switched the default. `false` remains for private demos.
 
 10. **Roles (OPS-86):** viewer < engineer < admin, checked by the same
     dependency. Default rule by HTTP method (reads: viewer, writes: engineer),

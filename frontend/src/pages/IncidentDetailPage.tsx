@@ -1,3 +1,4 @@
+import { Can } from '../auth/Can'
 import { useState, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
@@ -79,9 +80,11 @@ function IncidentDetail({ id }: { id: number }) {
           </p>
           <TriggerNote incident={data} />
         </div>
-        <Link to={`/incidents/${id}/edit`} className="button-link">
-          Edit
-        </Link>
+        <Can role="engineer">
+          <Link to={`/incidents/${id}/edit`} className="button-link">
+            Edit
+          </Link>
+        </Can>
       </div>
 
       <Tabs current={tab} onChange={setTab} />
@@ -164,7 +167,9 @@ function Overview({ incident }: { incident: Incident }) {
           <p className="muted">No description.</p>
         )}
 
-        <StatusControl incident={incident} />
+        <Can role="engineer">
+          <StatusControl incident={incident} />
+        </Can>
 
         <ResolutionPanel incidentId={incident.id} />
       </div>

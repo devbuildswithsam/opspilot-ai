@@ -1,3 +1,4 @@
+import { Can } from '../auth/Can'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -41,9 +42,11 @@ export function ResolutionPanel({ incidentId }: { incidentId: number }) {
             ) : (
               <p className="muted">No validated resolution yet.</p>
             )}
-            <button type="button" className="button--secondary" onClick={() => setEditing(true)}>
-              {resolution.data ? 'Edit resolution' : 'Add resolution'}
-            </button>
+            <Can role="engineer">
+              <button type="button" className="button--secondary" onClick={() => setEditing(true)}>
+                {resolution.data ? 'Edit resolution' : 'Add resolution'}
+              </button>
+            </Can>
           </>
         ))}
     </section>

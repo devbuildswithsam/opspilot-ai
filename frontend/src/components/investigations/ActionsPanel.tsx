@@ -1,3 +1,4 @@
+import { Can } from '../../auth/Can'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -47,23 +48,29 @@ export function ActionsPanel(props: { incidentId: number; investigationId: numbe
       <p className="muted">
         Drafts for other systems. Nothing is sent until an engineer approves it.
       </p>
-      <p className="form-actions">
-        {props.investigationId !== null && (
-          <button
-            type="button"
-            className="button--secondary"
-            disabled={draft.isPending}
-            onClick={() => props.investigationId && draft.mutate(props.investigationId)}
-          >
-            {draft.isPending ? 'Drafting…' : 'Draft a work note and a defect'}
-          </button>
-        )}
-        {!draftingTool && (
-          <button type="button" className="button--secondary" onClick={() => setDraftingTool(true)}>
-            Draft an external tool action
-          </button>
-        )}
-      </p>
+      <Can role="engineer">
+        <p className="form-actions">
+          {props.investigationId !== null && (
+            <button
+              type="button"
+              className="button--secondary"
+              disabled={draft.isPending}
+              onClick={() => props.investigationId && draft.mutate(props.investigationId)}
+            >
+              {draft.isPending ? 'Drafting…' : 'Draft a work note and a defect'}
+            </button>
+          )}
+          {!draftingTool && (
+            <button
+              type="button"
+              className="button--secondary"
+              onClick={() => setDraftingTool(true)}
+            >
+              Draft an external tool action
+            </button>
+          )}
+        </p>
+      </Can>
       {draftingTool && (
         <McpToolDraftForm incidentId={props.incidentId} onDone={() => setDraftingTool(false)} />
       )}
@@ -142,38 +149,48 @@ function ActionItem({ action }: { action: PendingAction }) {
         </p>
       )}
 
-      {!editing && (
-        <div className="form-actions">
-          {action.status === 'draft' && (
-            <>
-              <button type="button" className="button--secondary" onClick={() => setEditing(true)}>
-                Edit
-              </button>
+      <Can role="engineer">
+        {!editing && (
+          <div className="form-actions">
+            {action.status === 'draft' && (
+              <>
+                <button
+                  type="button"
+                  className="button--secondary"
+                  onClick={() => setEditing(true)}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => decide.mutate({ id: action.id, decision: 'approve' })}
+                >
+                  Approve
+                </button>
+              </>
+            )}
+            {action.status === 'approved' && (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => decide.mutate({ id: action.id, decision: 'approve' })}
+                onClick={() => decide.mutate({ id: action.id, decision: 'execute' })}
               >
-                Approve
+                Send
               </button>
-            </>
-          )}
-          {action.status === 'approved' && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => decide.mutate({ id: action.id, decision: 'execute' })}
-            >
-              Send
-            </button>
-          )}
-          {(action.status === 'draft' || action.status === 'approved') && !rejecting && (
-            <button type="button" className="button--secondary" onClick={() => setRejecting(true)}>
-              Reject
-            </button>
-          )}
-        </div>
-      )}
+            )}
+            {(action.status === 'draft' || action.status === 'approved') && !rejecting && (
+              <button
+                type="button"
+                className="button--secondary"
+                onClick={() => setRejecting(true)}
+              >
+                Reject
+              </button>
+            )}
+          </div>
+        )}
+      </Can>
 
       {rejecting && (
         <form

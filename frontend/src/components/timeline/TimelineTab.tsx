@@ -1,3 +1,4 @@
+import { Can } from '../../auth/Can'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 
@@ -32,17 +33,19 @@ export function TimelineTab({ incidentId }: { incidentId: number }) {
         heading={
           <div className="page-header">
             <h2 id="timeline-heading">Timeline</h2>
-            {!adding && (
-              <button
-                type="button"
-                onClick={() => {
-                  setAdded(null)
-                  setAdding(true)
-                }}
-              >
-                Add marker
-              </button>
-            )}
+            <Can role="engineer">
+              {!adding && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdded(null)
+                    setAdding(true)
+                  }}
+                >
+                  Add marker
+                </button>
+              )}
+            </Can>
           </div>
         }
       />

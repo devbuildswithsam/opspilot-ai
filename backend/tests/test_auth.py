@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core import passwords
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.request_context import acting_as, current_actor
 from app.models.audit_event import AuditEvent
 from app.models.job import Job
@@ -79,11 +79,30 @@ def test_the_actor_comes_from_the_context():
 @pytest.mark.usefixtures("require_database")
 def test_with_auth_off_everything_is_open(client):
     assert client.get("/api/incidents").status_code == 200
-    assert client.get("/api/auth/me").json() == {"auth_enabled": False, "user": None}
+    assert client.get("/api/auth/me").json() == {
+        "auth_enabled": False,
+        "user": None,
+        "needs_first_admin": False,
+    }
     assert sign_in(client).status_code == 404
 
 
 # --- auth on ---------------------------------------------------------------------------
+
+
+def test_sign_in_is_on_by_default():
+    assert Settings.model_fields["auth_enabled"].default is True
+
+
+@pytest.mark.usefixtures("require_database", "auth_on")
+def test_a_fresh_install_says_it_needs_a_first_admin(client, db_session):
+    assert client.get("/api/auth/me").json() == {
+        "auth_enabled": True,
+        "user": None,
+        "needs_first_admin": True,
+    }
+    AuthService(db_session).create_user("first@example.com", PASSWORD, Role.ADMIN)
+    assert client.get("/api/auth/me").json()["needs_first_admin"] is False
 
 
 @pytest.mark.usefixtures("require_database", "auth_on")
@@ -169,7 +188,11 @@ def test_sign_out_ends_the_session(client, db_session, engineer):
     sign_in(client)
     token = client.cookies["opspilot_session"]
     assert client.post("/api/auth/logout").status_code == 204
-    assert client.get("/api/auth/me").json() == {"auth_enabled": True, "user": None}
+    assert client.get("/api/auth/me").json() == {
+        "auth_enabled": True,
+        "user": None,
+        "needs_first_admin": False,
+    }
     client.cookies.set("opspilot_session", token, path="/api")  # replaying the old cookie
     assert client.get("/api/incidents").status_code == 401
     actions = db_session.scalars(

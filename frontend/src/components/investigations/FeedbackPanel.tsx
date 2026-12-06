@@ -1,3 +1,4 @@
+import { Can } from '../../auth/Can'
 import { useState } from 'react'
 
 import { useFeedbackSummary, useReportFeedback, useSendFeedback } from '../../hooks/useFeedback'
@@ -23,56 +24,58 @@ export function FeedbackPanel(props: { report: RcaReportRecord; incidentId: numb
   return (
     <section aria-labelledby={`feedback-${props.report.id}`} className="feedback">
       <h3 id={`feedback-${props.report.id}`}>Was this report useful?</h3>
-      <form
-        aria-label="Rate this report"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (!rating) return
-          send.mutate(
-            { rating, comment: comment.trim() || null },
-            {
-              onSuccess: () => {
-                setRating(null)
-                setComment('')
+      <Can role="engineer">
+        <form
+          aria-label="Rate this report"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!rating) return
+            send.mutate(
+              { rating, comment: comment.trim() || null },
+              {
+                onSuccess: () => {
+                  setRating(null)
+                  setComment('')
+                },
               },
-            },
-          )
-        }}
-      >
-        <fieldset className="feedback__ratings">
-          <legend>Rating</legend>
-          {RATINGS.map((value) => (
-            <label key={value}>
-              <input
-                type="radio"
-                name={`rating-${props.report.id}`}
-                value={value}
-                checked={rating === value}
-                onChange={() => setRating(value)}
-              />{' '}
-              {RATING_LABELS[value]}
-            </label>
-          ))}
-        </fieldset>
-        <div className="form-field">
-          <label htmlFor={`feedback-comment-${props.report.id}`}>Comment (optional)</label>
-          <textarea
-            id={`feedback-comment-${props.report.id}`}
-            rows={2}
-            maxLength={2000}
-            value={comment}
-            onChange={(event) => setComment(event.target.value)}
-          />
-        </div>
-        {send.isError && (
-          <p role="alert" className="form-error">
-            {send.error.message}
-          </p>
-        )}
-        <button type="submit" disabled={!rating || send.isPending}>
-          {send.isPending ? 'Sending…' : 'Send feedback'}
-        </button>
-      </form>
+            )
+          }}
+        >
+          <fieldset className="feedback__ratings">
+            <legend>Rating</legend>
+            {RATINGS.map((value) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name={`rating-${props.report.id}`}
+                  value={value}
+                  checked={rating === value}
+                  onChange={() => setRating(value)}
+                />{' '}
+                {RATING_LABELS[value]}
+              </label>
+            ))}
+          </fieldset>
+          <div className="form-field">
+            <label htmlFor={`feedback-comment-${props.report.id}`}>Comment (optional)</label>
+            <textarea
+              id={`feedback-comment-${props.report.id}`}
+              rows={2}
+              maxLength={2000}
+              value={comment}
+              onChange={(event) => setComment(event.target.value)}
+            />
+          </div>
+          {send.isError && (
+            <p role="alert" className="form-error">
+              {send.error.message}
+            </p>
+          )}
+          <button type="submit" disabled={!rating || send.isPending}>
+            {send.isPending ? 'Sending…' : 'Send feedback'}
+          </button>
+        </form>
+      </Can>
 
       {feedback.isSuccess && feedback.data.length > 0 && (
         <ul className="feedback__list" aria-label="Feedback on this report">

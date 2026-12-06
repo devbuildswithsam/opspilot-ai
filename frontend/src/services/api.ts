@@ -5,6 +5,7 @@
 // the backend, so no backend address is hard-coded in browser code.
 
 import type { Integration, McpServer, McpToolCall } from '../types/mcp'
+import type { ManagedUser, Me, Role, User } from '../types/auth'
 import type {
   AuditEvent,
   Incident,
@@ -45,6 +46,13 @@ import type {
   TimelineEvent,
   TimelineMarker,
 } from '../types/logs'
+
+/**
+ * Sent with every request (OPS-85). With sign-in on, the backend refuses
+ * writes without it: other websites can't add custom headers to requests they
+ * make a browser send, so a forged form can't use the user's session cookie.
+ */
+export const CSRF_HEADERS = { 'X-Requested-With': 'OpsPilot' } as const
 
 /** Mirrors HealthResponse in backend/app/api/health.py. */
 export interface HealthResponse {
@@ -111,7 +119,7 @@ async function toApiError(response: Response, path: string): Promise<ApiError> {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: { Accept: 'application/json', ...init.headers },
+    headers: { Accept: 'application/json', ...CSRF_HEADERS, ...init.headers },
   })
   if (!response.ok) throw await toApiError(response, path)
   return (await response.json()) as T
@@ -264,6 +272,7 @@ function uploadForm<T>(
     const xhr = new XMLHttpRequest()
     xhr.open('POST', path)
     xhr.setRequestHeader('Accept', 'application/json')
+    xhr.setRequestHeader('X-Requested-With', CSRF_HEADERS['X-Requested-With'])
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) onProgress(event.loaded / event.total)
     }
@@ -292,7 +301,10 @@ export function createMarker(incidentId: number, data: MarkerCreate): Promise<Ti
 /** DELETE answers 204 with no body, so this doesn't read JSON. */
 export async function deleteMarker(incidentId: number, markerId: number): Promise<void> {
   const path = `/api/incidents/${incidentId}/markers/${markerId}`
-  const response = await fetch(path, { method: 'DELETE', headers: { Accept: 'application/json' } })
+  const response = await fetch(path, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json', ...CSRF_HEADERS },
+  })
   if (!response.ok) throw await toApiError(response, path)
 }
 
@@ -466,4 +478,61 @@ export function fetchSimilarIncidents(
   signal?: AbortSignal,
 ): Promise<SimilarIncidentsResponse> {
   return getJson<SimilarIncidentsResponse>(`/api/incidents/${incidentId}/similar`, signal)
+}
+
+// --- Sign-in and users (OPS-85, OPS-86) -------------------------------------------
+
+/** Who is signed in, and whether sign-in is on at all. Never fails with 401. */
+export function fetchMe(signal?: AbortSignal): Promise<Me> {
+  return getJson<Me>('/api/auth/me', signal)
+}
+
+export function signIn(email: string, password: string): Promise<User> {
+  return sendJson<User>('POST', '/api/auth/login', { email, password })
+}
+
+/** POST answering 204 (no body). */
+async function sendNoContent(path: string, body?: unknown): Promise<void> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...CSRF_HEADERS },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) throw await toApiError(response, path)
+}
+
+export function signOut(): Promise<void> {
+  return sendNoContent('/api/auth/logout')
+}
+
+/** Change your own password. Ends all your sessions: sign in again afterwards. */
+export function changeOwnPassword(currentPassword: string, newPassword: string): Promise<void> {
+  return sendNoContent('/api/auth/password', {
+    current_password: currentPassword,
+    new_password: newPassword,
+  })
+}
+
+export function fetchUsers(signal?: AbortSignal): Promise<ManagedUser[]> {
+  return getJson<ManagedUser[]>('/api/users', signal)
+}
+
+export function createUser(data: {
+  email: string
+  password: string
+  role: Role
+  display_name?: string
+}): Promise<ManagedUser> {
+  return sendJson<ManagedUser>('POST', '/api/users', data)
+}
+
+export function updateUser(
+  id: number,
+  changes: { role?: Role; is_active?: boolean; display_name?: string },
+): Promise<ManagedUser> {
+  return sendJson<ManagedUser>('PATCH', `/api/users/${id}`, changes)
+}
+
+export function setUserPassword(id: number, password: string): Promise<void> {
+  return sendNoContent(`/api/users/${id}/password`, { password })
 }

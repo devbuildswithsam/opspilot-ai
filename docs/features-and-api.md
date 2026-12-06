@@ -15,17 +15,25 @@ All examples use fictional, synthetic data.
 
 ## Users and sign-in (OPS-85, ADR 0017)
 
-With `AUTH_ENABLED=true`, every `/api` route needs a signed-in user, except
-`GET /api/health`, the three sign-in routes below and the Grafana webhook
-(which checks its own secret). Anything else answers **401 Sign in first.**
-With `AUTH_ENABLED=false` (the default until the sign-in page, OPS-87) the
-API is open as before.
+Sign-in is on by default (`AUTH_ENABLED=true`, from OPS-87): every `/api`
+route needs a signed-in user, except `GET /api/health`, the three sign-in
+routes below and the Grafana webhook (which checks its own secret). Anything
+else answers **401 Sign in first.** With `AUTH_ENABLED=false` the API is open
+to anyone who can reach it, as before P8.
+
+**In the browser (OPS-87):** every page sends you to **/login** until you
+sign in, then back to the page you wanted. Your name and role are in the top
+bar; the name opens **Account** (change your password), and **Sign out** ends
+the session. Buttons your role can't use are hidden (a viewer sees a
+"read-only access" note); the API refuses them anyway. Admins also get the
+**Users** page. On a fresh install, the sign-in page explains how to create
+the first admin.
 
 | Method and path | What it does |
 |---|---|
 | `POST /api/auth/login` `{"email", "password"}` | Checks the password and sets the session cookie `opspilot_session` (HttpOnly, SameSite=Strict, path `/api`). Wrong email or password: **401**, the same message for both. After `AUTH_MAX_FAILED_LOGINS` failures for one email or client: **429** for `AUTH_LOCKOUT_MINUTES` |
 | `POST /api/auth/logout` | Ends the session (204) |
-| `GET /api/auth/me` | `{"auth_enabled", "user": {"id", "email", "display_name", "role"} or null}` |
+| `GET /api/auth/me` | `{"auth_enabled", "user": {"id", "email", "display_name", "role"} or null, "needs_first_admin"}`. `needs_first_admin` is true while sign-in is on and no user exists yet |
 
 Rules:
 

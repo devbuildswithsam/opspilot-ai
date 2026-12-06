@@ -196,6 +196,10 @@ class AuthService:
             raise RequestRejected(403, "The current password is wrong.")
         self.set_password(user, new)
 
+    def has_users(self) -> bool:
+        """False on a fresh install, before the first admin exists."""
+        return self.users.count() > 0
+
     def bootstrap_admin(self) -> User | None:
         """Create the first admin from OPSPILOT_ADMIN_EMAIL/PASSWORD, once.
 

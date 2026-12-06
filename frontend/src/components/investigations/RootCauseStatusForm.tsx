@@ -1,3 +1,4 @@
+import { useCan } from '../../auth/auth'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm, useWatch } from 'react-hook-form'
 
@@ -16,6 +17,8 @@ import {
  * backend allows are offered; Confirmed and Rejected need a note.
  */
 export function RootCauseStatusForm({ cause }: { cause: RootCause }) {
+  // Only engineers decide a root cause's status (OPS-86); viewers see it, read-only.
+  const canChange = useCan('engineer')
   const change = useChangeRootCauseStatus(cause.incident_id)
   const options = ROOT_CAUSE_TRANSITIONS[cause.status]
   const {
@@ -47,6 +50,8 @@ export function RootCauseStatusForm({ cause }: { cause: RootCause }) {
       setError(field, { message })
     }
   })
+
+  if (!canChange) return null
 
   return (
     <form

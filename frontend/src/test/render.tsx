@@ -8,14 +8,40 @@ import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { vi } from 'vitest'
 
+import { ME_KEY } from '../auth/auth'
+import type { Me, Role } from '../types/auth'
 import { LocationDisplay } from './LocationDisplay'
 
-export function renderWithProviders(ui: ReactElement, { route = '/', staleTime = 0 } = {}) {
+/** Sign-in off: what every test before OPS-87 assumed. */
+export const AUTH_OFF: Me = { auth_enabled: false, user: null }
+
+/** Sign-in on, with a fictional user of `role` signed in. */
+export function signedInAs(role: Role): Me {
+  return {
+    auth_enabled: true,
+    user: { id: 1, email: `${role}@example.test`, display_name: `Test ${role}`, role },
+  }
+}
+
+interface RenderOptions {
+  route?: string
+  staleTime?: number
+  /** The cached answer of GET /api/auth/me; `null` to let the app fetch it. */
+  me?: Me | null
+}
+
+export function renderWithProviders(
+  ui: ReactElement,
+  { route = '/', staleTime = 0, me = AUTH_OFF }: RenderOptions = {},
+) {
   const queryClient = new QueryClient({
     // No retries in tests: an error should show immediately. `staleTime` like
     // the app's (30 s) lets a test check that a change refreshes cached data.
     defaultOptions: { queries: { retry: false, staleTime } },
   })
+  // Who is signed in is known up front, so tests that count requests don't see
+  // an extra GET /api/auth/me (it stays fresh for a minute, see useMeQuery).
+  if (me) queryClient.setQueryData(ME_KEY, me)
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[route]}>

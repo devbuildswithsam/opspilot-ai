@@ -153,8 +153,9 @@ class Settings(BaseSettings):
 
     # --- Sign-in (OPS-85, ADR 0017) -----------------------------------------
     # true: every /api route except health, login and the Grafana webhook needs
-    # a signed-in user. false: the API is open (the pre-P8 behaviour).
-    auth_enabled: bool = False
+    # a signed-in user (the default from OPS-87). false: the API is open to
+    # anyone who can reach it (the pre-P8 behaviour; only for a private demo).
+    auth_enabled: bool = True
     # How long a sign-in lasts before the user must sign in again.
     auth_session_hours: int = Field(default=12, ge=1, le=24 * 30)
     # Send the session cookie only over HTTPS. Turn on when OpsPilot is served

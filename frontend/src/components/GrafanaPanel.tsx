@@ -1,3 +1,4 @@
+import { Can } from '../auth/Can'
 import { useIncidentReads, useIntegrations } from '../hooks/useIntegrations'
 import type { McpToolCall } from '../types/mcp'
 import { formatTime } from '../utils/format'
@@ -50,14 +51,16 @@ export function GrafanaPanel({ incidentId }: { incidentId: number }) {
         Metrics, deployments and alerts of the affected system around the incident’s start (
         {grafana.mode === 'mock' ? 'mock data' : 'your Grafana'}).
       </p>
-      <button
-        type="button"
-        className="button--secondary"
-        onClick={() => check.mutate()}
-        disabled={check.isPending}
-      >
-        {check.isPending ? 'Asking Grafana…' : check.data ? 'Check again' : 'Check Grafana'}
-      </button>
+      <Can role="engineer">
+        <button
+          type="button"
+          className="button--secondary"
+          onClick={() => check.mutate()}
+          disabled={check.isPending}
+        >
+          {check.isPending ? 'Asking Grafana…' : check.data ? 'Check again' : 'Check Grafana'}
+        </button>
+      </Can>
       {check.isError && (
         <p role="alert" className="form-error">
           Couldn't ask Grafana: {check.error.message}
