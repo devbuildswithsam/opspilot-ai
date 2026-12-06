@@ -31,6 +31,7 @@ from types import FrameType
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.logging import configure_logging
 from app.db.session import get_sessionmaker
 from app.jobs.runner import claim_next_job, fail_stale_jobs, run_job
 from app.services.reembed_service import log_index_status
@@ -140,7 +141,8 @@ def main(argv: Sequence[str] | None = None, session_factory: SessionFactory | No
     )
     parser.add_argument("--once", action="store_true", help="run the queued jobs, then exit")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    settings = get_settings()
+    configure_logging(settings.log_format, settings.log_level)  # OPS-91
 
     worker = Worker(session_factory)
     signal.signal(signal.SIGTERM, worker.stop)

@@ -104,6 +104,8 @@ class Job(Base):
     # OPS-85: who queued it (the signed-in user). The runner records the job's
     # audit events under this name. None for jobs queued with auth off.
     requested_by: Mapped[str | None] = mapped_column(String(100))
+    # OPS-91: the API request that queued it; the worker logs with this ID.
+    request_id: Mapped[str | None] = mapped_column(String(64))
 
     steps: Mapped[list["JobStep"]] = relationship(
         back_populates="job",

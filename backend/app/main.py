@@ -24,14 +24,17 @@ from app.api import (
     knowledge,
     logs,
     mcp_tools,
+    metrics,
     root_causes,
     similar_incidents,
     timeline_markers,
     users,
 )
+from app.api.middleware import ObservabilityMiddleware
 from app.api.security import authenticate
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
+from app.core.logging import configure_logging
 from app.db.session import get_sessionmaker
 from app.services.auth_service import AuthService
 from app.services.reembed_service import log_index_status
@@ -58,6 +61,8 @@ def create_app() -> FastAPI:
     fresh app, and keeps all wiring (routes, settings) in one obvious place.
     """
     settings = get_settings()
+    # One log format for the whole app, with the request ID on every line (OPS-91).
+    configure_logging(settings.log_format, settings.log_level)
     # dependencies=[...]: the sign-in check runs before *every* route (OPS-85).
     # Routes marked @public (health, sign-in, the Grafana webhook) let anyone in.
     app = FastAPI(
@@ -86,6 +91,10 @@ def create_app() -> FastAPI:
     app.include_router(similar_incidents.router, prefix="/api")
     app.include_router(mcp_tools.router, prefix="/api")
     app.include_router(integrations.router, prefix="/api")
+    app.include_router(metrics.router, prefix="/api")
+
+    # Request IDs, the access log and request metrics, around everything (OPS-91).
+    app.add_middleware(ObservabilityMiddleware)
 
     # Turn service errors (NotFoundError, RuleViolation, RequestRejected) into responses.
     register_error_handlers(app)

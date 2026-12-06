@@ -45,3 +45,27 @@ def acting_as(name: str | None) -> Iterator[None]:
         yield
     finally:
         _actor.reset(token)
+
+
+# --- The request ID (OPS-91) ---------------------------------------------------------
+#
+# One ID per API request, so every log line, error and job it causes can be
+# found together. The API middleware sets it (keeping a valid X-Request-ID the
+# caller sent); the job runner sets the ID of the request that queued the job.
+
+_request_id: ContextVar[str | None] = ContextVar("opspilot_request_id", default=None)
+
+
+def current_request_id() -> str | None:
+    """The ID of the request (or job) being handled, or None (scripts, startup)."""
+    return _request_id.get()
+
+
+@contextmanager
+def using_request_id(request_id: str | None) -> Iterator[None]:
+    """Use `request_id` inside the `with` block, then restore the old one."""
+    token = _request_id.set(request_id)
+    try:
+        yield
+    finally:
+        _request_id.reset(token)

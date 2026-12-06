@@ -218,6 +218,67 @@ It runs each step and records its progress.
   - Watch it with `GET /api/jobs/<id>`, then retry it.
 - **Tests:** they run jobs **inline** (`JOB_EXECUTION=inline`, set in `tests/conftest.py`), so no worker is needed.
 
+## Observability (OPS-91, ADR 0018)
+
+**Request IDs.** Every API response has an `X-Request-ID` header. Send your
+own (letters, digits, `.`, `_`, `-`; up to 64 characters) and OpsPilot keeps
+it; otherwise it makes one. The ID is in every log line of that request, is
+stored with the jobs the request queued (`request_id` in `GET /api/jobs/{id}`),
+and the worker logs under the same ID. If the server crashes, the answer is:
+
+```json
+{"detail": "Internal server error. Quote this request ID when you report it.", "request_id": "3f9c2a1b7d0e4c55"}
+```
+
+Search the logs for that ID to find the error and its traceback.
+
+**Logs.** One access line per request (`GET /api/incidents 200 12ms`).
+
+| `LOG_FORMAT` | Looks like |
+|---|---|
+| `text` (default) | `2026-12-07 10:42:03,120 INFO [3f9c2a1b7d0e4c55] app.requests: GET /api/incidents 200 12ms` |
+| `json` | `{"time": "2026-12-07T10:42:03.120+00:00", "level": "INFO", "logger": "app.requests", "request_id": "3f9c2a1b7d0e4c55", "message": "GET /api/incidents 200 12ms", "route": "/api/incidents", "status": 200, "duration_ms": 12}` |
+
+**Metrics: `GET /api/metrics`** (Prometheus text format).
+
+| Metric | What |
+|---|---|
+| `opspilot_info{version}` | The running version |
+| `opspilot_http_requests_total{method,route,status}` | Requests, by route template (`/api/incidents/{incident_id}`; unknown paths are `unmatched`) |
+| `opspilot_http_request_duration_seconds` | Latency histogram, by method and route |
+| `opspilot_jobs{type,status}`, `opspilot_job_queue_length` | Jobs in the database; jobs waiting for a worker |
+| `opspilot_llm_calls_total{provider,model,status}` | LLM calls (API and worker) |
+| `opspilot_llm_tokens_total{…,kind}`, `opspilot_llm_cost_usd_total` | Tokens in and out, estimated cost (`LLM_PRICES`) |
+| `opspilot_external_calls_total{transport,server,status}` | MCP and integration calls |
+
+Request numbers are kept per API process (they restart at zero). Everything
+else is counted in the database. No incident text or user data is in the
+page.
+
+Who may read it: anyone when `AUTH_ENABLED=false`; otherwise an admin
+(browser or personal API token), or a scraper that sends `METRICS_TOKEN`:
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: opspilot
+    metrics_path: /api/metrics
+    authorization:
+      credentials: <your METRICS_TOKEN>
+    static_configs:
+      - targets: ["localhost:8000"]
+```
+
+**LLM tracing with Langfuse (optional, off by default).** Set
+`LANGFUSE_ENABLED=true`, `LANGFUSE_HOST` (for example a self-hosted Langfuse at
+`http://host.docker.internal:3001`), `LANGFUSE_PUBLIC_KEY` and
+`LANGFUSE_SECRET_KEY`. Each investigation then appears as one trace
+(`opspilot-investigation-<id>`) with every LLM call as a generation: purpose,
+model, redacted prompt and answer, tokens, time and the request ID. Only
+redacted text is sent (it is redacted again on the way out). If Langfuse is
+slow or down, OpsPilot logs a warning and the investigation carries on;
+`LANGFUSE_TIMEOUT_SECONDS` (default 5) limits the wait.
+
 ## Error groups
 
 After each upload, and whenever the incident's start or resolve time changes (an

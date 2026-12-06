@@ -480,6 +480,32 @@ class Settings(BaseSettings):
     hubspot_order_property: str = Field(default="dealname", pattern=r"^[a-z][a-z0-9_]{0,99}$")
     hubspot_customer_property: str = Field(default="name", pattern=r"^[a-z][a-z0-9_]{0,99}$")
 
+    # --- Observability (OPS-91, ADR 0018) ---------------------------------------
+    # "text" (readable, the default) or "json" (one JSON object per line, for
+    # log collectors). Every line carries the request ID.
+    log_format: Literal["text", "json"] = "text"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # GET /api/metrics (Prometheus text) is for admins; a scraper can send
+    # "Authorization: Bearer <METRICS_TOKEN>" instead. Unset: admins only.
+    metrics_token: SecretStr | None = None
+    # Optional LLM tracing with Langfuse (self-hosted or cloud). Off by default.
+    # Each investigation becomes one trace and each LLM call a generation,
+    # with redacted prompts only. A Langfuse problem never stops an investigation.
+    langfuse_enabled: bool = False
+    langfuse_host: str | None = None  # e.g. http://localhost:3001 or https://cloud.langfuse.com
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_timeout_seconds: float = Field(default=5, gt=0, le=60)
+
+    @property
+    def langfuse_configured(self) -> bool:
+        return bool(
+            self.langfuse_enabled
+            and self.langfuse_host
+            and self.langfuse_public_key
+            and self.langfuse_secret_key
+        )
+
     @model_validator(mode="after")
     def _unique_mcp_server_names(self) -> Self:
         names = [server.name for server in self.mcp_servers]

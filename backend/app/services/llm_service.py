@@ -8,10 +8,12 @@ recorded even if the work that asked for it fails later.
 
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.ai import tracing
 from app.ai.providers import LLMError, LLMProvider, LLMResponse, StructuredRequest
 from app.core.config import LlmPrice, get_settings
 from app.models.llm_call import LlmCall, LlmCallStatus
@@ -51,22 +53,59 @@ class LlmService:
         session: Session,
         provider: LLMProvider,
         prices: dict[str, LlmPrice] | None = None,
+        tracer: tracing.LangfuseTracer | None = None,
     ) -> None:
         self.session = session
         self.provider = provider
+        self.tracer = tracer  # None: use Langfuse when the settings switch it on
         self.prices = prices if prices is not None else get_settings().llm_prices
         self.calls = LlmCallRepository(session)
 
     def generate_structured(self, request: StructuredRequest, context: CallContext) -> LLMResponse:
         """Ask the provider and record the call. Re-raises the provider's LLMError."""
         started = time.perf_counter()
+        started_at = datetime.now(UTC)
         try:
             response = self.provider.generate_structured(request)
         except LLMError as error:
             self._record(context, started, error=error)
+            self._trace(request, context, started_at, error=error)
             raise
         self._record(context, started, response=response)
+        self._trace(request, context, started_at, response=response)
         return response
+
+    def _trace(
+        self,
+        request: StructuredRequest,
+        context: CallContext,
+        started_at: datetime,
+        response: LLMResponse | None = None,
+        error: LLMError | None = None,
+    ) -> None:
+        """Send the call to Langfuse, when it is on (OPS-91). Never raises."""
+        if context.investigation_id is None:
+            return
+        tracer = self.tracer if self.tracer is not None else tracing.make_tracer()
+        if tracer is None:
+            return
+        tracer.record(
+            tracing.Generation(
+                investigation_id=context.investigation_id,
+                name=context.purpose,
+                model=response.model if response else self.provider.model,
+                provider=self.provider.name,
+                request=request,
+                output=response.text if response else None,
+                input_tokens=response.input_tokens if response else None,
+                output_tokens=response.output_tokens if response else None,
+                started_at=started_at,
+                finished_at=datetime.now(UTC),
+                error=f"{error.kind}: {error}"[:MAX_ERROR_MESSAGE] if error else None,
+                prompt_version=context.prompt_version,
+                job_id=context.job_id,
+            )
+        )
 
     def _record(
         self,
