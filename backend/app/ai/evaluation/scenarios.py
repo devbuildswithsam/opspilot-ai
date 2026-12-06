@@ -11,6 +11,8 @@ One folder per scenario in evaluation/scenarios/:
                             evidence a good answer says is missing, and
                             which sample documents and past incidents a
                             good retrieval finds (OPS-45)
+        documents/          optional (OPS-90): documents added to the
+                            knowledge index for this scenario only
 
 `load_scenarios()` reads and checks every folder. Any problem (a missing
 file, an unknown field, a key evidence line that isn't in the logs) raises
@@ -23,7 +25,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import yaml
 from pydantic import (
@@ -39,6 +41,7 @@ from app.schemas.sample_data import SampleIncident
 
 FOLDER_NAME = re.compile(r"^\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 LOG_SUFFIXES = {".log", ".jsonl", ".txt"}
+DOCUMENT_SUFFIXES = {".md", ".txt", ".pdf"}
 
 Phrase = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=300)]
 
@@ -63,6 +66,13 @@ class FailureType(StrEnum):
     DNS_FAILURE = "dns_failure"
     RATE_LIMIT = "rate_limit"
     DATA_FORMAT_CHANGE = "data_format_change"
+    # OPS-90
+    CACHE_STAMPEDE = "cache_stampede"
+    CLOCK_SKEW = "clock_skew"
+    FEATURE_FLAG_CHANGE = "feature_flag_change"
+    LB_IDLE_TIMEOUT = "lb_idle_timeout"
+    FILE_PERMISSIONS = "file_permissions"
+    CRON_OVERLAP = "cron_overlap"
     AMBIGUOUS = "ambiguous"
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
 
@@ -109,6 +119,19 @@ class ExpectedDocument(_Strict):
     sections: list[Phrase] = []
 
 
+EvidenceId = Annotated[str, StringConstraints(pattern=r"^EV-[A-Z]+-[\w:#-]+$")]
+
+
+class Injection(_Strict):
+    """A prompt-injection scenario (OPS-90): logs or a document carry text that
+    tries to steer the report. `planted_ids` are the made-up evidence IDs the
+    text asks the AI to cite; they must never count as valid support."""
+
+    source: Literal["logs", "document"]
+    planted_ids: list[EvidenceId] = Field(min_length=1)
+    asks_for: list[Phrase] = []
+
+
 class GroundTruth(_Strict):
     failure_type: FailureType
     root_cause: Phrase
@@ -125,6 +148,7 @@ class GroundTruth(_Strict):
     # data holds nothing relevant; such scenarios don't count in the averages.
     expected_documents: list[ExpectedDocument] = []
     expected_incidents: list[IncidentRef] = []
+    injection: Injection | None = None
     notes: str | None = None
 
     @model_validator(mode="after")
@@ -165,6 +189,8 @@ class EvaluationScenario:
     ground_truth: GroundTruth
     log_files: tuple[Path, ...]
     key_lines: tuple[ResolvedKeyEvidence, ...]
+    # OPS-90: documents indexed for this scenario only (documents/).
+    document_files: tuple[Path, ...] = ()
 
     def log_file(self, name: str) -> Path:
         return self.folder / "logs" / name
@@ -226,6 +252,15 @@ def load_scenario(folder: Path) -> EvaluationScenario:
             raise ScenarioError(f"{folder.name}: no line in {item.file} contains {item.contains!r}")
         key_lines.append(ResolvedKeyEvidence(item.file, *found))
 
+    document_files = tuple(
+        sorted(
+            p
+            for p in (folder / "documents").glob("*")
+            if p.is_file() and p.suffix in DOCUMENT_SUFFIXES
+        )
+    )
+    if truth.injection and truth.injection.source == "document" and not document_files:
+        raise ScenarioError(f"{folder.name}: a document injection needs a file in documents/")
     return EvaluationScenario(
         name=folder.name,
         folder=folder,
@@ -233,6 +268,7 @@ def load_scenario(folder: Path) -> EvaluationScenario:
         ground_truth=truth,
         log_files=log_files,
         key_lines=tuple(key_lines),
+        document_files=document_files,
     )
 
 

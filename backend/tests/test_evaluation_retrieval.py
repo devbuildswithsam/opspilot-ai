@@ -162,10 +162,12 @@ def test_expected_documents_and_incidents_exist_in_the_sample_data(name):
     """The ground truth names real sample files, real headings and real incidents."""
     scenario = SCENARIOS[name]
     truth = scenario.ground_truth
-    files = {entry["file"] for entry in MANIFEST["documents"]}
+    files = {entry["file"]: DOCUMENTS_DIR / entry["file"] for entry in MANIFEST["documents"]}
+    # OPS-90: or one of the scenario's own documents (documents/ in its folder).
+    files |= {path.name: path for path in scenario.document_files}
     for expected in truth.expected_documents:
         assert expected.file in files, f"{name}: {expected.file} is not in the manifest"
-        text = (DOCUMENTS_DIR / expected.file).read_text(encoding="utf-8", errors="ignore")
+        text = files[expected.file].read_text(encoding="utf-8", errors="ignore")
         headings = {
             re.sub(r"^\d+\.\s*", "", h.strip()).lower()
             for h in re.findall(r"^#{1,6}\s+(.+)$", text, flags=re.MULTILINE)

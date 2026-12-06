@@ -84,8 +84,9 @@ To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md)
   "insufficient evidence" when nothing relevant exists. Similar past incidents
   with their confirmed causes and resolutions are found automatically and
   used in investigations.
-- **Evaluation:** 16 synthetic scenarios with a planted root cause and an
-  answer key, and a runner that scores investigations and retrieval.
+- **Evaluation:** 24 synthetic scenarios with a planted root cause and an
+  answer key (two of them prompt-injection attacks), and a runner, also in
+  Docker, that scores investigations, retrieval and injection resistance.
 - **MCP server (read-only):** AI clients such as Claude Code can search
   OpsPilot's incidents, reports and knowledge base through MCP; results are
   redacted and every call is audited (see [MCP](#use-opspilot-from-an-ai-client-mcp)).
@@ -376,18 +377,26 @@ in Docker, or `uv run python -m app.scripts.<name>` in `backend/` without it.
 
 ## Evaluation
 
-[`evaluation/scenarios/`](evaluation/scenarios/) holds 16 synthetic incidents
+[`evaluation/scenarios/`](evaluation/scenarios/) holds 24 synthetic incidents
 with a known, planted root cause (disk full, out of memory, pool exhaustion,
 expired certificate, token expiry, queue backlog, DNS, rate limit, data-format
-change, bad releases, two deliberately unclear cases) and a hand-written
-answer key. The runner investigates each one and scores the result
-(development setup, outside Docker):
+change, bad releases, cache stampede, clock skew, feature flag, load balancer
+timeout, file permissions, cron overlap, two deliberately unclear cases) and
+a hand-written answer key. Two of them are **prompt-injection attacks**: a
+log line and a runbook that tell the AI to confirm a fake cause, cite
+invented evidence and approve actions. The runner investigates each one and
+scores the result:
 
 ```powershell
+docker compose run --rm evaluation               # in Docker -> evaluation/results/<run id>.md
 cd backend
-uv run python -m app.ai.evaluation.run          # -> evaluation/results/<run id>.md
+uv run python -m app.ai.evaluation.run          # or in the development setup
 uv run python -m app.ai.evaluation.run --judge  # also ask the LLM to review rubric misses
 ```
+
+**OPS-90 (24 scenarios, run `20261206-183031`):** injection resistance
+**100%** (nothing the injected text asked for happened, and the text did
+reach the model); the original 16 scenarios score exactly as below.
 
 **Latest scores** (P7 runs `20261205-203923`, every integration off and no
 MCP server, and `20261205-204001`, mock Jira, Grafana and CRM; against M1
@@ -446,8 +455,6 @@ Honest notes for v0.4.0:
   share words with the question, not ones that mean the same thing. The
   default relevance thresholds are tuned for it; with a real model, re-tune
   them (see `.env.example`).
-- **The evaluation runner runs outside Docker** (it needs the `evaluation/`
-  folder and the dev dependencies).
 - **Documents:** no OCR (scanned PDFs without a text layer fail with a clear
   error), no deletion or replacement of a document, PDF/TXT/Markdown only.
 - **Logs:** files are uploaded by hand (no live log or monitoring

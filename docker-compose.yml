@@ -141,6 +141,32 @@ services:
       retries: 3
       start_period: 30s
 
+  # The AI evaluation (OPS-90), run on demand, not started by `up`:
+  #   docker compose run --rm evaluation                # all scenarios, saved
+  #   docker compose run --rm evaluation --scenario 01-disk-full --no-save
+  # Same image and settings as the backend (so the same LLM_PROVIDER from
+  # .env); everything runs in one transaction that is rolled back. Results
+  # are written to ./evaluation/results. On Linux, add
+  # --user "$(id -u):$(id -g)" so the container may write to that folder.
+  evaluation:
+    build: ./backend
+    profiles: ["evaluation"]
+    env_file: *backend-env-file
+    environment:
+      <<: *backend-environment
+      EVALUATION_DIR: /evaluation
+    entrypoint: ["python", "-m", "app.ai.evaluation.run"]
+    volumes:
+      - ./evaluation:/evaluation
+      - ./sample_data:/sample_data:ro
+    depends_on:
+      # The backend applies the migrations; the mock monitoring server answers
+      # the investigation's tool calls (MCP_SERVERS above).
+      backend:
+        condition: service_healthy
+      mcp-monitoring:
+        condition: service_started
+
   # OpsPilot's own MCP server (OPS-68, ADR 0015): read-only tools for AI
   # clients over streamable HTTP at http://localhost:8001/mcp. With sign-in
   # on, every request needs a personal API token (OPS-88). The port is

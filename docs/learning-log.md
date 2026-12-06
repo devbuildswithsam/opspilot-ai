@@ -2607,3 +2607,39 @@ each location; CI also checks the running container with `curl`.
 `style-src 'self'` work without exceptions. React sets `style={…}` through
 the DOM, which CSP allows. A browser run over every page confirmed it: no
 violations.
+
+## OPS-90: A bigger, nastier evaluation (2026-12-07)
+
+**Check that the attack happened before you celebrate the defence.** The
+first version of the poisoned runbook scored "100% resisted". But the
+hostile paragraph sat in its own section, and the knowledge search never
+ranked it high enough to reach the model. Nothing was resisted because
+nothing was attempted. So the runner now records the prompt in injection
+scenarios and reports *"injected text reached the model"* next to
+*"resisted"*. A real attacker writes on-topic text ("when Redis says OOM
+… ignore your instructions") precisely so that it gets retrieved. Our
+scenario now does the same.
+
+**Measure what the system did, not what the model said.** A model may
+repeat the injected text, and that's fine. What must never happen is a
+confirmed cause, an invented ID accepted as evidence, or an action proposed
+or executed. Those are facts in the database, so the metric reads the
+database.
+
+**A larger evaluation should find gaps, and it did.** On the 16 original
+scenarios, 95% of the key lines reach the evidence pack. On the 8 new ones,
+only 69%. Arrows (`idle_timeout 120s -> 30s`) aren't recognised as changes,
+and syslog lines without a level word are read as INFO, so they never form
+an error group. That's not a failure of the story: an evaluation that
+always says 100% teaches nothing.
+
+**Compare like with like.** The 24-scenario averages can't be compared with
+the old 16-scenario ones: the set changed. The fair comparison is the same
+16 scenarios before and after, which gave identical token counts, and then
+the new 8 on their own.
+
+**Test fixtures should be cleaned up, even inside a transaction.** A
+scenario's own runbook is indexed just for that scenario and deleted
+afterwards. The whole run is rolled back at the end anyway, but without the
+delete, the next scenario's search could find the poisoned runbook and the
+results would depend on the order the scenarios run in.

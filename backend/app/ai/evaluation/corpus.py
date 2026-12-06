@@ -28,15 +28,21 @@ scenarios (and any incident or document of your own) can never be found.
 run, or each scenario incident would be added to this index: see
 `NO_AUTO_EMBED` in run.py.)
 The transaction is rolled back at the end, so all of this disappears again.
+
+A scenario can bring its own documents (OPS-90: `documents/` in its folder,
+e.g. a runbook carrying a prompt injection). `scenario_documents()` indexes
+them for that scenario and removes them afterwards, so no other scenario
+can find them.
 """
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -45,7 +51,12 @@ from app.jobs.runner import run_job
 from app.models.document import Document, DocumentCategory
 from app.models.incident import Incident
 from app.models.job import JobStatus
-from app.models.knowledge import EmbeddingConfig, EmbeddingConfigStatus
+from app.models.knowledge import (
+    EmbeddingConfig,
+    EmbeddingConfigStatus,
+    KnowledgeChunk,
+    KnowledgeSourceType,
+)
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.incident_repository import IncidentRepository
 from app.repositories.job_repository import JobRepository
@@ -67,6 +78,8 @@ class Corpus:
     # document id -> its file name in the sample manifest (the ground truth's name for it)
     files: dict[int, str] = field(default_factory=dict)
     chunks: int = 0
+    # The settings it was built with (its embedder), for scenario documents.
+    settings: Settings | None = None
 
 
 def corpus_settings(settings: Settings, configured_embedder: bool = False) -> Settings:
@@ -109,7 +122,7 @@ def build_corpus(
     session.flush()
     config.status = EmbeddingConfigStatus.ACTIVE
     session.flush()
-    corpus = Corpus(config)
+    corpus = Corpus(config, settings=own)
 
     _set_aside_existing_copies(session, settings)
     _incidents(session, settings, own, corpus)
@@ -183,27 +196,88 @@ def _documents(
     manifest = settings.sample_data_dir / "documents" / "manifest.json"
     entries = json.loads(manifest.read_text(encoding="utf-8"))["documents"]
     service = DocumentService(session, upload_dir, settings.document_upload_max_bytes)
-    documents = DocumentRepository(session)
     for entry in entries:
         path = manifest.parent / entry["file"]
-        try:
-            with path.open("rb") as source:
-                document = service.upload(
-                    path.name, source, entry.get("title"), entry.get("category")
-                )
-        except RequestRejected as error:
-            log(f"  sample document {path.name} skipped: {error.message}")
-            continue
-        _run_ingestion(session, document)
-        pages = documents.pages(document.id)
-        if not pages:
-            log(f"  sample document {path.name} skipped: its text could not be read")
-            continue
-        config, rows = index.chunk_document(document, pages)
-        index.embed_document(document, config)
-        corpus.documents[document.id] = (document.title, document.category)
-        corpus.files[document.id] = entry["file"]
-        corpus.chunks += len(rows)
+        _index_document(
+            session, service, index, corpus, path, entry["file"], log,
+            entry.get("title"), entry.get("category"),
+        )  # fmt: skip
+
+
+def _index_document(
+    session: Session,
+    service: DocumentService,
+    index: KnowledgeIndexService,
+    corpus: Corpus,
+    path: Path,
+    file_name: str,
+    log: Callable[[str], None],
+    title: str | None = None,
+    category: str | None = None,
+) -> int | None:
+    """Upload, extract, chunk and embed one document into the corpus; its id, or None."""
+    try:
+        with path.open("rb") as source:
+            document = service.upload(path.name, source, title, category)
+    except RequestRejected as error:
+        log(f"  document {path.name} skipped: {error.message}")
+        return None
+    _run_ingestion(session, document)
+    pages = DocumentRepository(session).pages(document.id)
+    if not pages:
+        log(f"  document {path.name} skipped: its text could not be read")
+        return None
+    config, rows = index.chunk_document(document, pages)
+    index.embed_document(document, config)
+    corpus.documents[document.id] = (document.title, document.category)
+    corpus.files[document.id] = file_name
+    corpus.chunks += len(rows)
+    return document.id
+
+
+@contextmanager
+def scenario_documents(
+    session: Session,
+    corpus: Corpus,
+    paths: Sequence[Path],
+    upload_dir: Path,
+    log: Callable[[str], None] = print,
+) -> Iterator[list[int]]:
+    """Index a scenario's own documents for the duration of the block (OPS-90).
+
+    Afterwards their chunks and rows are deleted, so the next scenarios can't
+    retrieve them (the whole run is rolled back at the end anyway)."""
+    if not paths:
+        yield []
+        return
+    settings = corpus.settings
+    assert settings is not None, "the corpus was built without its settings"
+    index = KnowledgeIndexService(session, settings)
+    service = DocumentService(session, upload_dir, settings.document_upload_max_bytes)
+    shared_chunks = corpus.chunks  # the count describes the shared corpus
+    ids = [
+        document_id
+        for path in paths
+        if (document_id := _index_document(session, service, index, corpus, path, path.name, log))
+        is not None
+    ]
+    session.commit()
+    try:
+        yield ids
+    finally:
+        session.rollback()  # a failed scenario may have left the session unusable
+        session.execute(
+            delete(KnowledgeChunk).where(
+                KnowledgeChunk.source_type == KnowledgeSourceType.DOCUMENT,
+                KnowledgeChunk.source_id.in_(ids),
+            )
+        )
+        session.execute(delete(Document).where(Document.id.in_(ids)))
+        session.commit()
+        corpus.chunks = shared_chunks
+        for document_id in ids:
+            corpus.documents.pop(document_id, None)
+            corpus.files.pop(document_id, None)
 
 
 def _run_ingestion(session: Session, document: Document) -> None:

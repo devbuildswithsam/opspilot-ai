@@ -187,7 +187,25 @@ SERVICES: list[Service] = [
         ("Order API", "Order API (behind the edge proxy)", "order-api"),
         normal(40, 55, 0.2, 220, 2000),
     ),
-]
+    # OPS-90's evaluation scenarios (17-24). Quiet on purpose: no deployments
+    # or alerts, so the scenarios are judged on their logs (and documents).
+    Service("catalog-api", "Product catalog API", "catalog", ("Product catalog API",),
+            normal(40, 55, 0.2, 150, 3000)),
+    Service("login-service", "Login service", "identity", ("Login service",),
+            normal(25, 45, 0.3, 120, 1500)),
+    Service("checkout-api", "Checkout API", "checkout", ("Checkout API",),
+            normal(40, 60, 0.2, 250, 1800)),
+    Service("report-api", "Reporting API", "data-platform", ("Reporting API",),
+            normal(20, 50, 0.1, 900, 60)),
+    Service("invoice-service", "Invoice service", "finance-systems", ("Invoice service",),
+            normal(15, 40, 0.0, 300, 80)),
+    Service("settlement-job", "Settlement export job", "payments", ("Settlement export job",),
+            normal(10, 35, 0.0, 0, 0)),
+    Service("webhook-receiver", "Partner webhook receiver", "integrations",
+            ("Partner webhook receiver",), normal(15, 35, 0.1, 80, 400)),
+    Service("giftcard-api", "Gift card service", "payments", ("Gift card service",),
+            normal(25, 50, 0.1, 90, 600)),
+]  # fmt: skip
 
 
 @dataclass(frozen=True)
