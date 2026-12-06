@@ -8,8 +8,10 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.ai.providers import create_provider
+from app.api.security import role
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.models.user import Role
 from app.schemas.job import JobRead
 from app.schemas.knowledge import (
     AskRequest,
@@ -35,6 +37,7 @@ ERRORS: dict[int | str, dict[str, str]] = {
 
 
 @router.post("/search", responses=ERRORS)
+@role(Role.VIEWER)  # a POST only because the query is a body; it reads
 def search(body: SearchRequest, service: Service) -> SearchResponse:
     """The `top_k` chunks closest to the query (cosine similarity), best first, from the
     **active** embedding configuration only. Each result has its `score` and whether it
@@ -44,6 +47,7 @@ def search(body: SearchRequest, service: Service) -> SearchResponse:
 
 
 @router.post("/ask", responses={**ERRORS, 502: {"description": "The model's answer was invalid"}})
+@role(Role.VIEWER)  # asking reads the knowledge base
 def ask(body: AskRequest, service: Service) -> AskResponse:
     """Answer a question from the knowledge base only, citing `EV-DOC-<doc>#c<n>` passages.
 
@@ -74,6 +78,7 @@ def reembed_status(service: Reembed) -> IndexStatusResponse:
     status_code=202,
     responses={409: {"description": "The active index already uses the settings"}},
 )
+@role(Role.ADMIN)  # rebuilds the whole index: costly, affects everyone
 def start_reembed(service: Reembed) -> JobRead:
     """Queue a re-embedding job for the configured settings (or return the one already
     queued or running). Follow it with GET /api/jobs/{id}. The old index answers

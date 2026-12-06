@@ -40,8 +40,39 @@ Rules:
   sessions at once.
 - Passwords: at least 12 characters, stored as scrypt hashes.
 
-**Users** are managed with a script for now (the admin API and UI follow in
-OPS-86 and OPS-87):
+### Roles (OPS-86)
+
+Every user has one role. The rule lives in one place (`app/api/security.py`):
+
+| Role | May |
+|---|---|
+| **viewer** | read everything (every `GET`), search the knowledge base and ask it questions, change their own password |
+| **engineer** | everything a viewer may, plus every other write: incidents, logs, markers, investigations and their answers, root cause statuses, drafting, approving, rejecting and sending actions, feedback, resolutions, documents, integration and MCP reads |
+| **admin** | everything, plus user management and rebuilding the knowledge index |
+
+Reads are open to viewers and writes need an engineer **by default**, so a
+new route gets a sensible rule without anyone remembering to add one; a
+route can raise or lower it with `@role(Role.X)`. A refused call answers
+**403** "Your role (viewer) can't do this; it needs engineer or higher." A
+test calls every route as each role.
+
+**Four-eyes rule:** with `REQUIRE_SECOND_APPROVER=true`, whoever drafted a
+pending action can't approve it (403); another engineer must.
+
+### Managing users (admin)
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/users` | All users (never their password hashes) |
+| `POST /api/users` `{"email", "password", "role", "display_name"?}` | Create one (201). 409 if the email exists, 422 if the password is too weak |
+| `PATCH /api/users/{id}` `{"display_name"?, "role"?, "is_active"?}` | Change a user. Takes effect on their next request. Deactivating ends their sessions. 409 if it would leave no active admin |
+| `POST /api/users/{id}/password` `{"password"}` | Set a new password (204); ends their sessions |
+| `POST /api/auth/password` `{"current_password", "new_password"}` | Anyone: change your own password (204). All your sessions end, so sign in again |
+
+Every change is audited (`user.created`, `user.updated` with the changed
+fields, `user.password_changed`), never with a password or hash.
+
+**Users** can also be managed with a script (the UI follows in OPS-87):
 
 ```bash
 uv run python -m app.scripts.users create you@example.com --role admin   # asks for the password twice

@@ -2483,3 +2483,26 @@ which runs in a copy of that context, sees the value. Jobs store
 **Passwords never on the command line.** The `users` script reads passwords
 from a hidden prompt or from standard input. Arguments show up in shell
 history and in the process list.
+
+
+## OPS-86: Who may do what? Roles (2026-12-06)
+
+**A default by method, exceptions by name.** Listing a permission for each
+of 30 write routes invites mistakes. Instead: reads need a viewer, writes
+need an engineer, and only the exceptions are marked (`@role(Role.ADMIN)` on
+user management, `@role(Role.VIEWER)` on the knowledge search, which is a
+POST only because the query travels in the body). A new route gets the safe
+default automatically.
+
+**Test the table, not a sample.** The test signs in as each role and calls
+every route in the OpenAPI schema, with IDs that don't exist. The role check
+runs before the route, so "403 Your role…" or "anything else" tells us
+exactly what the rule decided, without creating any data.
+
+**Never lock everyone out.** Demoting or deactivating the last active admin
+is refused (409): after it, nobody could manage users. The check counts the
+admins *before* the change.
+
+**Roles change at once.** The session stores only who you are; your role is
+read from the database on every request. A demoted admin loses admin rights
+on their very next click, without signing out.

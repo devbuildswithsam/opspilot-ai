@@ -420,8 +420,9 @@ Details, the rubric and every comparison: [docs/evaluation.md](docs/evaluation.m
 Honest notes for v0.4.0:
 
 - **Sign-in is off by default** until the UI gets its sign-in page (P8,
-  OPS-87). With `AUTH_ENABLED=true` the API needs a signed-in user and audits
-  changes under their email (ADR 0017); roles come with OPS-86. With it off,
+  OPS-87). With `AUTH_ENABLED=true` the API needs a signed-in user, audits
+  changes under their email (ADR 0017) and applies roles (viewer, engineer,
+  admin). With it off,
   anyone who can reach the ports can use the app, so keep it on `127.0.0.1`
   (the default).
 - **Root cause accuracy is unmeasured** without a real LLM: the published

@@ -173,6 +173,12 @@ class ActionService:
     def approve(self, action_id: int) -> PendingAction:
         action = self.get(action_id)
         self._require(action, {ActionStatus.DRAFT}, "approved")
+        if get_settings().require_second_approver and action.created_by == self.audit.actor:
+            raise RequestRejected(
+                403,
+                "You drafted this action, so another engineer must approve it "
+                "(REQUIRE_SECOND_APPROVER).",
+            )
         action.status = ActionStatus.APPROVED
         action.approved_by = self.audit.actor
         action.approved_at = _now()
