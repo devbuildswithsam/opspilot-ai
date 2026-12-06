@@ -1,20 +1,33 @@
 import { Navigate, Route, Routes } from 'react-router'
 
+import { RequireAuth } from './auth/RequireAuth'
 import { Layout } from './components/Layout'
+import { AccountPage } from './pages/AccountPage'
 import { EditIncidentPage } from './pages/EditIncidentPage'
 import { IncidentDetailPage } from './pages/IncidentDetailPage'
 import { IncidentListPage } from './pages/IncidentListPage'
 import { KnowledgePage } from './pages/KnowledgePage'
+import { LoginPage } from './pages/LoginPage'
 import { NewIncidentPage } from './pages/NewIncidentPage'
 import { StatusPage } from './pages/StatusPage'
+import { UsersPage } from './pages/UsersPage'
 
-// URL -> page. Every page is drawn inside <Layout> (top bar + navigation).
+// URL -> page. Every page is drawn inside <Layout> (top bar + navigation),
+// behind <RequireAuth>: with sign-in on, a signed-out browser goes to /login
+// first (OPS-87). /login itself is outside both.
 // The router itself (BrowserRouter) is set up in main.tsx, so tests can use a
 // MemoryRouter instead.
 export default function App() {
   return (
     <Routes>
-      <Route element={<Layout />}>
+      <Route path="login" element={<LoginPage />} />
+      <Route
+        element={
+          <RequireAuth>
+            <Layout />
+          </RequireAuth>
+        }
+      >
         <Route index element={<Navigate to="/incidents" replace />} />
         <Route path="incidents" element={<IncidentListPage />} />
         <Route path="incidents/new" element={<NewIncidentPage />} />
@@ -22,6 +35,8 @@ export default function App() {
         <Route path="incidents/:id/edit" element={<EditIncidentPage />} />
         <Route path="knowledge" element={<KnowledgePage />} />
         <Route path="status" element={<StatusPage />} />
+        <Route path="users" element={<UsersPage />} />
+        <Route path="account" element={<AccountPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

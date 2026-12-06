@@ -1,3 +1,4 @@
+import { Can } from '../../auth/Can'
 import { useAnswerInvestigation } from '../../hooks/useInvestigations'
 import type { Investigation, Question } from '../../types/investigation'
 import { formatTime } from '../../utils/format'
@@ -16,19 +17,23 @@ export function QuestionPanel(props: { investigation: Investigation; question: Q
     <section className="question" aria-label="Waiting for you">
       <h3>Waiting for you</h3>
       <p>{question.question}</p>
-      <div className="question__options">
-        {question.options.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            className={option.id === question.default ? 'button--secondary' : undefined}
-            disabled={answer.isPending}
-            onClick={() => answer.mutate({ investigationId: investigation.id, option: option.id })}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
+      <Can role="engineer">
+        <div className="question__options">
+          {question.options.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              className={option.id === question.default ? 'button--secondary' : undefined}
+              disabled={answer.isPending}
+              onClick={() =>
+                answer.mutate({ investigationId: investigation.id, option: option.id })
+              }
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </Can>
       <p className="muted">
         Nothing is analysed until you answer. If nobody answers by {formatTime(question.deadline)},
         OpsPilot chooses “{fallback?.label ?? question.default}”. Your answer is recorded in the

@@ -1,3 +1,4 @@
+import { Can } from '../auth/Can'
 import { useState } from 'react'
 
 import { ReferencePanel } from '../components/investigations/KnowledgeUsed'
@@ -39,7 +40,9 @@ export function KnowledgePage() {
 
       <h2>Documents</h2>
       <div className="knowledge-grid">
-        <DocumentUpload onUploaded={(document) => setSelectedId(document.id)} />
+        <Can role="engineer">
+          <DocumentUpload onUploaded={(document) => setSelectedId(document.id)} />
+        </Can>
         <IndexStatusPanel />
       </div>
       <DocumentList selectedId={selectedId} onSelect={setSelectedId} />

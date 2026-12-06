@@ -1,3 +1,4 @@
+import { Can } from '../../auth/Can'
 import { useSearchParams } from 'react-router'
 
 import { useLogFiles } from '../../hooks/useLogs'
@@ -56,7 +57,9 @@ export function LogsTab({ incidentId }: { incidentId: number }) {
   return (
     <div className="logs">
       <div className="logs__files">
-        <LogUpload incidentId={incidentId} onUploaded={selectFile} />
+        <Can role="engineer">
+          <LogUpload incidentId={incidentId} onUploaded={selectFile} />
+        </Can>
         {files.isPending && <p role="status">Loading log files…</p>}
         {files.isError && (
           <div role="alert" className="panel panel--error">

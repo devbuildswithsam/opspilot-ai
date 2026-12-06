@@ -47,6 +47,10 @@ os.environ["JOB_EXECUTION"] = "inline"
 # tests aren't about similar incidents, and the extra jobs and embedding calls
 # would get in their way. test_similar_incidents.py turns it back on.
 os.environ["SIMILAR_INCIDENTS_AUTO_EMBED"] = "false"
+# Sign-in is on by default (OPS-87), but most tests are about other things and
+# call the API without signing in. test_auth.py and test_roles.py switch it on
+# with their `auth_on` fixture. (An environment variable beats a local .env.)
+os.environ["AUTH_ENABLED"] = "false"
 # Forget anything created with the old settings.
 get_settings.cache_clear()
 get_engine.cache_clear()

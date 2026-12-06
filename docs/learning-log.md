@@ -2506,3 +2506,31 @@ admins *before* the change.
 **Roles change at once.** The session stores only who you are; your role is
 read from the database on every request. A demoted admin loses admin rights
 on their very next click, without signing out.
+
+
+## OPS-87: Signing in from the browser (2026-12-06)
+
+**The browser never sees the session token.** The cookie is HttpOnly, so
+JavaScript can't read it (a script injected into the page can't steal it).
+The app asks `GET /api/auth/me` "who am I?" instead, and caches the answer
+with TanStack Query. One guard component, `<RequireAuth>`, wraps every page
+and sends you to `/login?next=…` when the answer is "nobody".
+
+**Only follow your own links.** After signing in we go to `next`, but only
+if it is a path inside the app. `next=//evil.example` would otherwise turn
+our sign-in page into a jump to someone else's site (an "open redirect").
+
+**Hiding a button is not security.** `<Can role="engineer">` hides controls a
+viewer can't use, so they don't click and get an error. The API still checks
+the role on every request: someone using curl gets 403 anyway.
+
+**Forget the last user's data.** Signing in or out clears the whole query
+cache. Otherwise the next person on the same browser could briefly see
+the previous user's cached pages.
+
+**Secure by default, without breaking the tests.** Switching `AUTH_ENABLED`
+to true would make ~1,300 backend tests fail with 401, though they are about
+other things. `tests/conftest.py` sets `AUTH_ENABLED=false` for the suite,
+and the auth and role tests turn it on. The CI Docker job does the opposite:
+it runs the real default, creates a first admin with a random password and
+signs in with a cookie jar.

@@ -1,3 +1,4 @@
+import { Can } from '../../auth/Can'
 import { useState } from 'react'
 
 import {
@@ -47,19 +48,21 @@ export function InvestigationsTab({ incidentId }: { incidentId: number }) {
   return (
     <div className="investigations">
       <div className="investigations__bar">
-        <button
-          type="button"
-          disabled={running || waiting || start.isPending}
-          onClick={() =>
-            start.mutate(undefined, { onSuccess: (created) => setSelectedId(created.id) })
-          }
-        >
-          {running
-            ? 'Investigation running…'
-            : waiting
-              ? 'Waiting for your answer…'
-              : 'Investigate'}
-        </button>
+        <Can role="engineer">
+          <button
+            type="button"
+            disabled={running || waiting || start.isPending}
+            onClick={() =>
+              start.mutate(undefined, { onSuccess: (created) => setSelectedId(created.id) })
+            }
+          >
+            {running
+              ? 'Investigation running…'
+              : waiting
+                ? 'Waiting for your answer…'
+                : 'Investigate'}
+          </button>
+        </Can>
         <span className="muted">
           The AI reads the redacted evidence, related SOPs and similar past incidents, and suggests
           causes. You decide.
@@ -134,15 +137,17 @@ function InvestigationView({ investigation }: { investigation: Investigation }) 
       {investigation.status === 'failed' && (
         <div role="alert" className="panel panel--error">
           <p>The investigation failed: {investigation.error}</p>
-          {investigation.job_id !== null && (
-            <button
-              type="button"
-              disabled={retry.isPending}
-              onClick={() => investigation.job_id !== null && retry.mutate(investigation.job_id)}
-            >
-              {retry.isPending ? 'Retrying…' : 'Retry'}
-            </button>
-          )}
+          <Can role="engineer">
+            {investigation.job_id !== null && (
+              <button
+                type="button"
+                disabled={retry.isPending}
+                onClick={() => investigation.job_id !== null && retry.mutate(investigation.job_id)}
+              >
+                {retry.isPending ? 'Retrying…' : 'Retry'}
+              </button>
+            )}
+          </Can>
           {retry.isError && <p className="form-error">{retry.error.message}</p>}
         </div>
       )}

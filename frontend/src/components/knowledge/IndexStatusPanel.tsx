@@ -1,3 +1,4 @@
+import { Can } from '../../auth/Can'
 import { useIndexStatus, useStartReembed } from '../../hooks/useKnowledge'
 import { JobSteps } from '../JobSteps'
 
@@ -62,16 +63,18 @@ export function IndexStatusPanel() {
           <JobSteps steps={job.steps} labels={REEMBED_STEP_LABELS} label="Re-embedding steps" />
         </details>
       )}
-      <button
-        type="button"
-        className="button--secondary"
-        onClick={onRebuild}
-        // Only when the settings changed: otherwise the backend refuses (409).
-        disabled={running || !status.data.rebuild_needed || rebuild.isPending}
-        title={status.data.rebuild_needed ? undefined : 'The index already uses the settings'}
-      >
-        {running ? 'Rebuilding…' : 'Rebuild index'}
-      </button>
+      <Can role="admin">
+        <button
+          type="button"
+          className="button--secondary"
+          onClick={onRebuild}
+          // Only when the settings changed: otherwise the backend refuses (409).
+          disabled={running || !status.data.rebuild_needed || rebuild.isPending}
+          title={status.data.rebuild_needed ? undefined : 'The index already uses the settings'}
+        >
+          {running ? 'Rebuilding…' : 'Rebuild index'}
+        </button>
+      </Can>
       {rebuild.isError && (
         <p role="alert" className="form-error">
           {rebuild.error.message}

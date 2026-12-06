@@ -1,3 +1,4 @@
+import { Can } from '../auth/Can'
 import { useIncidentReads, useIntegrations } from '../hooks/useIntegrations'
 import type { JiraIssue, McpToolCall } from '../types/mcp'
 import { formatTime } from '../utils/format'
@@ -41,14 +42,16 @@ export function RelatedIssuesPanel({ incidentId }: { incidentId: number }) {
         Past issues in Jira ({jira.mode === 'mock' ? 'mock data' : 'your projects'}) that mention
         the affected system.
       </p>
-      <button
-        type="button"
-        className="button--secondary"
-        onClick={() => search.mutate()}
-        disabled={search.isPending}
-      >
-        {search.isPending ? 'Searching Jira…' : search.data ? 'Search again' : 'Search Jira'}
-      </button>
+      <Can role="engineer">
+        <button
+          type="button"
+          className="button--secondary"
+          onClick={() => search.mutate()}
+          disabled={search.isPending}
+        >
+          {search.isPending ? 'Searching Jira…' : search.data ? 'Search again' : 'Search Jira'}
+        </button>
+      </Can>
       {search.isError && (
         <p role="alert" className="form-error">
           Couldn't search Jira: {search.error.message}

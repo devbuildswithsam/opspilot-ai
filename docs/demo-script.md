@@ -37,6 +37,8 @@ docker compose up --build -d --wait  # first build takes a few minutes
 docker compose exec backend python -m app.scripts.seed
 docker compose exec backend python -m app.scripts.load_documents
 docker compose exec backend python -m app.scripts.embed_incidents
+# Sign-in is on (P8): create yourself as an admin (password at a hidden prompt)
+docker compose exec backend python -m app.scripts.users create you@example.com --role admin
 ```
 
 What you should see:
@@ -46,7 +48,9 @@ What you should see:
 - `load_documents`: `uploaded 4`. The worker ingests them in a few seconds.
 - `embed_incidents`: `embedded 15`.
 
-Open <http://localhost:8080>.
+Open <http://localhost:8080> and sign in. The top bar shows your name and
+role. (To show the read-only view, an admin can add a *viewer* on the
+**Users** page and sign in as them in a private window.)
 
 ## 1. The incident list
 
@@ -303,6 +307,10 @@ HubSpot, follow the set-up guides in [development.md](development.md):
 The same path, in PowerShell, against the Docker stack (`/api` through the
 frontend on port 8080). Useful for a quick check without the browser; the API
 docs at <http://localhost:8000/docs> let you try each call too.
+
+Sign-in is on by default, so these calls need a session. Until API tokens
+arrive (OPS-88), run this walkthrough with `AUTH_ENABLED=false` in `.env`
+(then `docker compose up -d backend worker`), and switch it back afterwards.
 
 ```powershell
 $api = "http://localhost:8080/api"

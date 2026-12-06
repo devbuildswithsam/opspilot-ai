@@ -60,14 +60,20 @@ append-only. A database trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`
 ([ADR 0004](decisions/0004-audit-log-from-day-one.md)). To try things by
 hand in `psql`, wrap them in `BEGIN; ... ROLLBACK;` so no test rows stay behind.
 
-**Sign-in (OPS-85):** off by default (`AUTH_ENABLED=false`). To try it, set
-`AUTH_ENABLED=true` in `.env`, create a user and restart the backend:
+**Sign-in (OPS-85, OPS-87):** on by default. Create your first user once:
 
 ```powershell
 uv run python -m app.scripts.users create you@example.com --role admin
 ```
 
-Tests run with sign-in off; `tests/test_auth.py` switches it on. A route that
+Then sign in at <http://localhost:5173>. To work without signing in, set
+`AUTH_ENABLED=false` in `.env` and restart the backend.
+
+Backend tests run with sign-in off (`tests/conftest.py` sets
+`AUTH_ENABLED=false`); `tests/test_auth.py` and `tests/test_roles.py` switch
+it on. Frontend tests start with sign-in off too; pass
+`me: signedInAs('viewer')` (from `src/test/render.tsx`) to
+`renderWithProviders` to test as a role. A route that
 must be reachable without signing in needs `@public` (`app/api/security.py`)
 and an entry in that test's `PUBLIC` list.
 
