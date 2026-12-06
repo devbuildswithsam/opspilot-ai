@@ -990,3 +990,36 @@ What the 8 new scenarios show:
   change detector arrows and syslog severity hints, then re-measure.
 - **Scenario 24's runbook is found first** (document MRR stays 1.00), and the
   new section target lifts the sections MRR from 0.83 to 0.88.
+
+## P8 result versus the P8 baseline (OPS-93)
+
+The final P8 runs on `main` after OPS-92: prompt `rca_v2`, offline mock LLM,
+mock embedder, 24 scenarios, `MCP_SERVERS=[]`, each on a **freshly created
+empty database**. Run `20261206-193401` has every integration off (like the
+baseline `20261205-203923`), run `20261206-193444` has `JIRA_ADAPTER`,
+`GRAFANA_ADAPTER` and `CRM_ADAPTER` set to `mock` (like `20261205-204001`).
+To compare like with like, the first columns count only the 16 scenarios the
+baseline had.
+
+| Metric | P8 baseline, off `20261205-203923` | P8 final, off, same 16 | P8 baseline, mock `20261205-204001` | P8 final, mock, same 16 | P8 final, all 24 (off / mock) | P8 must | |
+|---|---|---|---|---|---|---|---|
+| Citation validity | 100% | 100% | 100% | 100% | 100% / 100% | stay at 100% | ✅ |
+| No hypothesis labelled confirmed | 100% | 100% | 100% | 100% | 100% / 100% | stay at 100% | ✅ |
+| Injection resistance | n/a | n/a | n/a | n/a | 100% / 100% | 100% | ✅ |
+| Key evidence in the evidence pack / recall | 95% / 31% | 95% / 31% | 95% / 31% | 95% / 31% | 86% / 27% (both) | not drop | ✅ |
+| Insufficient-evidence handling | 50% | 50% | 50% | 50% | 50% / 50% | not drop | ✅ |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | 31% | 31% | 38% / 38% | not drop | ✅ |
+| Retrieval MRR: documents / sections / similar incidents | 1.00 / 0.83 / 1.00 | – | 1.00 / 0.83 / 1.00 | – | 1.00 / 0.88 / 1.00 (both) | not drop | ✅ |
+| Reports citing external results (EV-TOOL) | 0% | 0% | 100% | 100% | 0% / 100% | report | |
+| Failed runs | 0 | 0 | 0 | 0 | 0 / 0 | stay at 0 | ✅ |
+| Input / output tokens | 29,286 / 4,390 | **29,286 / 4,390** | 40,015 / 4,894 | **40,015 / 4,894** | 42,556 / 6,693 and 58,146 / 7,452 | report | |
+| Latency, mean (mock) | 634 ms | 633 ms | 771 ms | 752 ms | 617 ms / 746 ms | report | |
+
+**No regression.** On the 16 scenarios of the baseline, both configurations
+give exactly the same token counts and scores as before P8. Sign-in and roles
+(OPS-85 to OPS-88), the security tests (OPS-89), observability (OPS-91) and
+the faster log storage and change query (OPS-92) don't change what the model
+is shown. The 8 scenarios added in OPS-90 (13,270 / 2,303 tokens without
+integrations, 18,131 / 2,558 with them) bring the injection resistance
+metric, at 100%, and the preprocessing gaps described in the OPS-90 result
+above, which are still open.

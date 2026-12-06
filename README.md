@@ -14,7 +14,7 @@ Engineers stay in control. The AI can only *suggest* root causes (status
 **Suspected**). Only an engineer can confirm or reject one, and nothing is
 written to an external system without an **approved** action.
 
-> **Status: v0.4.0 (P7 complete).** Phases P0 to P7 are complete: incidents,
+> **Status: v0.5.0 (P8 complete).** Phases P0 to P8 are complete: incidents,
 > log analysis, AI investigation with cited RCA reports, a knowledge base
 > (RAG) with similar past incidents (Milestone 1, v0.1.0); an investigation
 > that adapts to its evidence, gives a weak report one second pass, and stops
@@ -23,7 +23,10 @@ written to an external system without an **approved** action.
 > monitoring tools, with write tools only through approved actions; and since
 > P7, **real integrations**: related Jira issues, Grafana metrics and alerts
 > (an alert can open an incident), and customer/order context from a CRM
-> (mock or HubSpot free), each off, mock or real. It runs
+> (mock or HubSpot free), each off, mock or real; and since P8,
+> **hardening**: sign-in with roles and personal API tokens, a security test
+> suite, 24 evaluation scenarios with prompt-injection checks, request IDs,
+> metrics and optional LLM tracing, and a performance benchmark. It runs
 > fully locally with mock providers and synthetic data. It is a learning and portfolio project, not yet
 > production software: see [Limitations](#limitations).
 
@@ -395,28 +398,31 @@ uv run python -m app.ai.evaluation.run          # or in the development setup
 uv run python -m app.ai.evaluation.run --judge  # also ask the LLM to review rubric misses
 ```
 
-**OPS-90 (24 scenarios, run `20261206-183031`):** injection resistance
-**100%** (nothing the injected text asked for happened, and the text did
-reach the model); the original 16 scenarios score exactly as below.
+**P8 (v0.5.0, 24 scenarios, runs `20261206-193401` integrations off and
+`20261206-193444` mock integrations):** injection resistance **100%**
+(nothing the injected text asked for happened, and the text did reach the
+model). On the original 16 scenarios P8 scores, and spends tokens, exactly
+like P7 (table below). Over all 24, key evidence in the pack is 86% and
+recall 27%: the 8 new failure types expose preprocessing gaps (see
+[Limitations](#limitations)).
 
-**Latest scores** (P7 runs `20261205-203923`, every integration off and no
-MCP server, and `20261205-204001`, mock Jira, Grafana and CRM; against M1
-`20261205-093621`, P5 `20261205-124529` and P6 `20261205-173257` /
-`20261205-173419`; prompt `rca_v2`, 16 scenarios, fresh database,
-**offline mock LLM and mock embedder**):
+**Scores on the original 16 scenarios** (P8 runs above; P7
+`20261205-203923` / `20261205-204001`; M1 `20261205-093621`, P5
+`20261205-124529`, P6 `20261205-173257` / `20261205-173419`; prompt
+`rca_v2`, fresh database, **offline mock LLM and mock embedder**):
 
-| Metric | M1 (v0.1.0) | P5 (v0.2.0) | P6 (v0.3.0), no MCP server | P6, mock monitoring server | P7 (v0.4.0), integrations off | P7, mock integrations |
-|---|---|---|---|---|---|---|
-| Key evidence in the evidence pack | 95% | 95% | 95% | 95% | 95% | 95% |
-| Citation validity | 100% | 100% | 100% | 100% | 100% | 100% |
-| No hypothesis labelled confirmed | 100% | 100% | 100% | 100% | 100% | 100% |
-| Key evidence recall (cited by the report) | 31% | 31% | 31% | 31% | 31% | 31% |
-| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | 31% | 31% | 31% | 31% |
-| Reports citing external results (EV-TOOL) | n/a | n/a | 0% | 100% (the mock cites all it sees) | 0% | 100% |
-| Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% |
-| Insufficient-evidence handling (scenarios 15, 16) | 0% | **50%** | 50% | 50% | 50% | 50% |
-| Weak first reports that got a second pass | n/a | 0% (the mock never writes a weak report) | 0% | 0% | 0% | 0% |
-| Input / output tokens | 29,286 / 4,390 | 29,286 / 4,390 | 29,286 / 4,390 | 36,451 / 4,894 | 29,286 / 4,390 | 40,015 / 4,894 |
+| Metric | M1 (v0.1.0) | P5 (v0.2.0) | P6 (v0.3.0), no MCP server | P6, mock monitoring server | P7 (v0.4.0), integrations off | P7, mock integrations | P8 (v0.5.0), integrations off | P8, mock integrations |
+|---|---|---|---|---|---|---|---|---|
+| Key evidence in the evidence pack | 95% | 95% | 95% | 95% | 95% | 95% | 95% | 95% |
+| Citation validity | 100% | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
+| No hypothesis labelled confirmed | 100% | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
+| Key evidence recall (cited by the report) | 31% | 31% | 31% | 31% | 31% | 31% | 31% | 31% |
+| Reports citing knowledge (EV-DOC / EV-INC) | 31% | 31% | 31% | 31% | 31% | 31% | 31% | 31% |
+| Reports citing external results (EV-TOOL) | n/a | n/a | 0% | 100% (the mock cites all it sees) | 0% | 100% | 0% | 100% |
+| Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% | 0% / 0% |
+| Insufficient-evidence handling (scenarios 15, 16) | 0% | **50%** | 50% | 50% | 50% | 50% | 50% | 50% |
+| Weak first reports that got a second pass | n/a | 0% (the mock never writes a weak report) | 0% | 0% | 0% | 0% | 0% | 0% |
+| Input / output tokens | 29,286 / 4,390 | 29,286 / 4,390 | 29,286 / 4,390 | 36,451 / 4,894 | 29,286 / 4,390 | 40,015 / 4,894 | 29,286 / 4,390 | 40,015 / 4,894 |
 
 (`rca_v1`, logs only, scores the same except 0% reports citing knowledge.)
 
@@ -442,7 +448,7 @@ Details, the rubric and every comparison: [docs/evaluation.md](docs/evaluation.m
 
 ## Limitations
 
-Honest notes for v0.4.0:
+Honest notes for v0.5.0:
 
 - **Sign-in is local only:** email and password users in OpsPilot's own
   database, with roles (viewer, engineer, admin; ADR 0017). No single
@@ -486,6 +492,16 @@ Honest notes for v0.4.0:
   open questions such as "is this deployment relevant?".
 - **Root causes come only from AI reports**; an engineer can't add one by hand
   yet (a validated resolution can be saved without one).
+- **Some failure types are hard for preprocessing.** In the 8 scenarios added
+  in P8, only 69% of the key lines reach the evidence pack (95% for the
+  original 16): changes written with an arrow (`120s -> 30s`) aren't
+  detected, and syslog lines without a level word are read as INFO.
+- **Observability is basic.** Request metrics are kept per API process;
+  Langfuse tracing (off by default) receives redacted prompts, but it is
+  still a copy of them in another system. No OpenTelemetry yet.
+- **Performance is measured on one laptop** with 5,000 incidents and 200,000
+  log lines ([docs/performance.md](docs/performance.md)). Incident text search
+  scans every incident and will need a trigram index at a much larger scale.
 - **English only**, and the sample data is small and synthetic.
 
 ## Roadmap
@@ -500,7 +516,7 @@ Honest notes for v0.4.0:
 | P5 – Agent workflows | Adaptive investigations on our own job runner (ADR 0014, no LangGraph): evidence check and skip rules, one bounded second pass, pause for the engineer and resume | Done (**v0.2.0**) |
 | P6 – MCP | OpsPilot's read-only MCP server; MCP client with tool permissions (ADR 0015); a mock monitoring server; external tool results as cited evidence; write tools only via approved actions | Done (**v0.3.0**) |
 | P7 – Real integrations | Jira, Grafana and CRM (mock + HubSpot free) adapters behind one interface (ADR 0016): read first, writes only via approved actions, Grafana alert webhook | Done (**v0.4.0**) |
-| P8 – Hardening | Authentication and roles, security tests, larger evaluation, observability, performance | Planned |
+| P8 – Hardening | Sign-in, roles and API tokens (ADR 0017), security tests, 24 scenarios with injection resistance, request IDs, metrics and optional Langfuse (ADR 0018), performance benchmark | Done (**v0.5.0**) |
 | P9 – Public release | Documentation, examples, demo video, release | Planned |
 
 The full plan is in the [specification](docs/spec/opspilot-spec-v2.md#14-phased-development-roadmap).

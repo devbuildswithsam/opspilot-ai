@@ -2697,3 +2697,23 @@ it: the 95th percentile of twenty runs is the 19th, not the 20th.
 the number of incidents (45 ms at 5,000). It doesn't need fixing yet, and
 docs/performance.md says when it will (around 50,000) and how (`pg_trgm`).
 
+
+## OPS-93: Closing a phase (2026-12-07)
+
+**Compare like with like, again.** The final P8 run has 24 scenarios and
+the baseline 16, so its averages can't be compared with the baseline's. The
+per-scenario JSON makes it easy to add up the same 16: 29,286 / 4,390
+tokens, exactly as before P8. Six stories of sign-in, security,
+observability and performance didn't change one token of what the model
+sees. That is the strongest "no regression" there is.
+
+**Check what a metric really counts.** While trying the demo commands, the
+"LLM calls" metric showed calls to `mock-hash`, the embedder. Embedding calls
+are recorded in the same table on purpose, so the metric was right, but the
+docs said "LLM calls". Reading your own numbers on real data finds things
+that tests don't.
+
+**Screenshots are documentation too.** A token shown once on the screen is
+still a secret, even from a throwaway database, so the screenshot was retaken
+after dismissing it. The users in it are fictional, and the database was
+dropped afterwards.

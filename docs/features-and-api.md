@@ -247,7 +247,7 @@ Search the logs for that ID to find the error and its traceback.
 | `opspilot_http_requests_total{method,route,status}` | Requests, by route template (`/api/incidents/{incident_id}`; unknown paths are `unmatched`) |
 | `opspilot_http_request_duration_seconds` | Latency histogram, by method and route |
 | `opspilot_jobs{type,status}`, `opspilot_job_queue_length` | Jobs in the database; jobs waiting for a worker |
-| `opspilot_llm_calls_total{provider,model,status}` | LLM calls (API and worker) |
+| `opspilot_llm_calls_total{provider,model,status}` | Model calls (API and worker): LLM calls and embedding calls, as recorded in `llm_calls` (an embedder shows up under its own model name, such as `mock-hash`) |
 | `opspilot_llm_tokens_total{…,kind}`, `opspilot_llm_cost_usd_total` | Tokens in and out, estimated cost (`LLM_PRICES`) |
 | `opspilot_external_calls_total{transport,server,status}` | MCP and integration calls |
 
