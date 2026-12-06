@@ -2298,6 +2298,11 @@ Instead the action fails with "JIRA_DEFECT_PROJECT isn't set".
 `docker compose up` ignores Grafana; `docker compose --profile grafana up`
 adds it. The default stack, and CI's main check, don't change.
 
+*Later lesson (OPS-84):* `--build` follows the same rule. `docker compose up
+--build` rebuilds only the services it starts, so a profile's images stay at
+whatever version first built them. After an upgrade, build with the profile
+too: `docker compose --profile grafana up -d --build`.
+
 **Provisioning: configuration as files.** Grafana reads data sources,
 dashboards and alert rules from YAML and JSON files at startup. Nothing is
 clicked together by hand, so the setup is reviewable and repeatable.

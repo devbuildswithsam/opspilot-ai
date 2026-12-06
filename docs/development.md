@@ -151,8 +151,14 @@ dashboard and one alert rule, for the Grafana integration (P7). It isn't part
 of the default stack.
 
 ```powershell
-docker compose --profile grafana up -d     # starts grafana and runs grafana-seed once
+docker compose --profile grafana up -d --build   # starts grafana and runs grafana-seed once
 ```
+
+> **After a `git pull`, keep `--build` here.** `docker compose up --build`
+> only rebuilds the default services. `grafana-seed` belongs to the
+> `grafana` profile, so without `--profile grafana ... --build` (or
+> `docker compose --profile grafana build`) it keeps running the seed from
+> the version you first installed, and newer steps silently don't happen.
 
 - Open <http://localhost:3000> and sign in as `admin` with
   `GRAFANA_ADMIN_PASSWORD` (default `opspilot-demo`: set your own in `.env`).
@@ -183,6 +189,12 @@ docker compose --profile grafana up -d     # starts grafana and runs grafana-see
   `source=opspilot-demo`. A few minutes later, the live spike's *High error
   rate* alert fires and opens a P1 incident for *Payment gateway* in OpsPilot.
   The backend log shows `POST /api/integrations/grafana/webhook ... 200`.
+  - **Check the seed's last line.** It says either "the demo's alerts are
+    sent to …" or "no GRAFANA_WEBHOOK_SECRET …". If it says neither, the
+    `grafana-seed` image is older than v0.4.0: rebuild it with
+    `docker compose --profile grafana build grafana-seed` and rerun the seed.
+  - An alert that already opened an incident updates that incident while it
+    is open. Close it (or wait for a different alert) to see a new one.
   - Backend outside Docker (e.g. on port 8010)? Run the seed with
     `OPSPILOT_WEBHOOK_URL=http://host.docker.internal:8010/api/integrations/grafana/webhook`,
     and start uvicorn with `--host 0.0.0.0` so the container can reach it.

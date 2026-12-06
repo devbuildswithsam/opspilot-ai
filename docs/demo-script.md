@@ -287,7 +287,7 @@ HubSpot, follow the set-up guides in [development.md](development.md):
    are never fetched, and a test proves none reach the model.
 6. **An alert opens an incident** (optional, needs the Grafana demo): put a
    `GRAFANA_WEBHOOK_SECRET` in `.env`, run `docker compose up -d` and
-   `docker compose --profile grafana up -d`. A few minutes later, the demo's
+   `docker compose --profile grafana up -d --build`. A few minutes later, the demo's
    *High error rate* alert fires and a **P1 incident for Payment gateway**
    appears: "Opened by a Grafana alert · the alert is firing"
    ([screenshot 25](screenshots/25-alert-opened-incident.png)). Repeated
