@@ -33,4 +33,5 @@ class JobRead(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     heartbeat_at: datetime | None
+    request_id: str | None = None  # OPS-91: the request that queued it
     steps: list[JobStepRead]

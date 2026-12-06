@@ -280,6 +280,18 @@ jobs:
           done
           echo "Job ${job_id} did not finish:"; cat job.json; exit 1
 
+      - name: Request IDs pass through nginx; metrics are for admins only (OPS-91)
+        run: |
+          curl --fail --silent -o /dev/null -D ids.txt -H 'X-Request-ID: ci-request-1' http://127.0.0.1:8080/api/health
+          grep -qi '^x-request-id: ci-request-1' ids.txt
+          test "$(curl -q --silent -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/metrics)" = 401
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/metrics > metrics.txt
+          grep -q '^opspilot_info{version=' metrics.txt
+          grep -q '^opspilot_http_requests_total{method="GET",route="/api/health",status="200"}' metrics.txt
+          grep -q '^opspilot_jobs{type="demo",status="succeeded"}' metrics.txt
+          grep -q '^opspilot_llm_calls_total{provider="mock"' metrics.txt
+          docker compose logs backend | grep -q '\[ci-request-1\] app.requests: GET /api/health 200'
+
       - name: The evaluation runs in Docker, injection scenarios resisted (OPS-90)
         run: |
           for scenario in 23-injection-in-logs 24-injection-in-runbook; do

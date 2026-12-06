@@ -2643,3 +2643,30 @@ scenario's own runbook is indexed just for that scenario and deleted
 afterwards. The whole run is rolled back at the end anyway, but without the
 delete, the next scenario's search could find the poisoned runbook and the
 results would depend on the order the scenarios run in.
+
+## OPS-91: Observability (request IDs, logs, metrics, Langfuse)
+
+**One ID follows a request everywhere.** The middleware gives each request an
+ID, keeps it in a context variable (like the signed-in user), and the log
+filter adds it to every line. A job stores the ID of the request that queued
+it, so the worker's lines for that job carry it too. "Quote this ID" in a 500
+answer turns "it broke" into one search in the logs.
+
+**Label by route template, not path.** `/api/incidents/42` and
+`/api/incidents/43` are the same route. Using raw paths as labels would make
+a new time series for every incident, and Prometheus would slowly fill up.
+
+**Count where the truth already is.** LLM calls, tokens, cost and jobs are
+already rows in the database. Counting them there means the numbers include
+the worker (a different process) and survive restarts, with no new storage.
+
+**Optional extras must never be in the way.** Langfuse is off by default, and
+when it's on, a timeout or an error only logs a warning. A test makes the fake
+Langfuse fail in three ways and checks that the investigation still gets its
+answer.
+
+**A library's config can switch your logs off.** Alembic's `fileConfig`
+disables every logger that exists at that moment, unless told not to. The
+tests run migrations in-process, so our new log tests saw nothing at all. One
+argument (`disable_existing_loggers=False`) fixed it.
+

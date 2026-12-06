@@ -334,6 +334,7 @@ empty value uses the default. Nothing needs to be set for the quick start.
 | Investigations | `RCA_PROMPT_VERSION`, `INVESTIGATION_RETRIEVAL_SHARE`, `INVESTIGATION_RAG_TOP_K`, `INVESTIGATION_SIMILAR_TOP_K`, `INVESTIGATION_RAG_MIN_SCORE`, `INVESTIGATION_SIMILAR_MIN_SCORE` | Prompt version and how much retrieved material goes into the evidence pack |
 | MCP | `MCP_SERVERS`, `MCP_SERVER_*`, `MCP_TIMEOUT_SECONDS`, `MCP_RESULT_MAX_CHARS`, `INVESTIGATION_EXTERNAL_TOOLS`, `INVESTIGATION_TOOLS_SHARE` | External MCP servers and their tools, OpsPilot's own MCP server |
 | Integrations (P7) | `JIRA_ADAPTER`, `GRAFANA_ADAPTER`, `CRM_ADAPTER` (`off` / `mock` / `real`), `INTEGRATION_TIMEOUT_SECONDS`, `JIRA_*`, `GRAFANA_*` (incl. `GRAFANA_WEBHOOK_SECRET`, `GRAFANA_POLL_SECONDS`), `CRM_*`, `HUBSPOT_*` | Jira, Grafana and CRM connections. Off by default; Docker Compose sets `mock`. Set-up guides in [docs/development.md](docs/development.md) |
+| Observability (OPS-91) | `LOG_FORMAT` (`text` / `json`), `LOG_LEVEL`, `METRICS_TOKEN`, `LANGFUSE_ENABLED`, `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_TIMEOUT_SECONDS` | Log format, who may read `/api/metrics`, optional LLM tracing. See [Observability](docs/features-and-api.md#observability-ops-91-adr-0018) |
 
 **In Docker Compose** the backend and worker containers get the whole `.env`
 file (`env_file` in [`docker-compose.yml`](docker-compose.yml); without a
@@ -514,7 +515,7 @@ The full plan is in the [specification](docs/spec/opspilot-spec-v2.md#14-phased-
 | [Local development](docs/development.md) | Running backend and frontend without Docker, tests, checks |
 | [Evaluation](docs/evaluation.md) | Scenarios, answer keys, metrics and results |
 | [Security](docs/security.md) | Threat model, each security rule and the test that proves it; [reporting a vulnerability](SECURITY.md) |
-| [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0017) |
+| [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0018) |
 | [Specification v2](docs/spec/opspilot-spec-v2.md) | Vision, requirements, architecture and roadmap |
 | [Learning log](docs/learning-log.md) | What was learned while building each story |
 | [Release notes](docs/releases/) | What each version contains |

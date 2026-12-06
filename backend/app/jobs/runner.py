@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.core.request_context import acting_as
+from app.core.request_context import acting_as, using_request_id
 from app.jobs.registry import MAX_MESSAGE, JobContext, Pause, UnknownJobType, get_job_type
 from app.models.job import Job, JobStatus, StepStatus
 from app.repositories.job_repository import JobRepository
@@ -46,7 +46,8 @@ def run_job(session: Session, job: Job) -> Job:
 
     Its audit events name whoever queued it (OPS-85), not the worker.
     """
-    with acting_as(job.requested_by):
+    # Its log lines carry the ID of the request that queued it (OPS-91).
+    with acting_as(job.requested_by), using_request_id(job.request_id or f"job-{job.id}"):
         return _run_job(session, job)
 
 

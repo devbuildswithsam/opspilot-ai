@@ -27,6 +27,7 @@ PUBLIC = {
     ("POST", "/api/auth/logout"),
     ("GET", "/api/auth/me"),
     ("POST", "/api/integrations/grafana/webhook"),  # guarded by its own secret
+    ("GET", "/api/metrics"),  # its own check: admin or METRICS_TOKEN (OPS-91)
 }
 
 

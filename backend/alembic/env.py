@@ -16,9 +16,11 @@ from app.db.base import Base
 
 config = context.config
 
-# Use the logging setup from alembic.ini.
+# Use the logging setup from alembic.ini, without switching off the app's
+# loggers that already exist (when migrations run inside a process, e.g. the
+# tests, those would otherwise go silent; OPS-91).
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # The tables Alembic compares against when autogenerating migrations
 # (`import app.models` above makes sure they are all registered).
