@@ -13,7 +13,16 @@ For a signed-in request it also:
 - requires an `X-Requested-With` header on writes (POST, PUT, PATCH,
   DELETE). Browsers don't let another site add custom headers to a
   cross-site request, so a forged form or link can't make a change with the
-  user's cookie (CSRF). The SameSite=Strict cookie is a second layer.
+  user's cookie (CSRF). The SameSite=Strict cookie is a second layer;
+- checks the user's role (OPS-86). The rule, in one place:
+
+      reads (GET)                       viewer and up
+      writes (POST, PUT, PATCH, DELETE) engineer and up
+      a route marked @role(Role.X)      X and up
+
+  So a new write route is engineer-only by default. `@role(Role.VIEWER)`
+  opens a read-like POST (a knowledge search) to viewers; `@role(Role.ADMIN)`
+  keeps user management and index rebuilds to admins.
 """
 
 from collections.abc import Callable
@@ -26,7 +35,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.request_context import set_actor
 from app.db.session import get_db
-from app.models.user import User
+from app.models.user import Role, User
 from app.services.auth_service import AuthService
 
 SESSION_COOKIE = "opspilot_session"
@@ -40,9 +49,37 @@ def public[F: Callable[..., Any]](endpoint: F) -> F:
     return endpoint
 
 
+RANK = {Role.VIEWER: 0, Role.ENGINEER: 1, Role.ADMIN: 2}
+
+
+def role(minimum: Role) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Set the lowest role that may call this route (instead of the default by method)."""
+
+    def mark[F: Callable[..., Any]](endpoint: F) -> F:
+        endpoint.__opspilot_role__ = minimum  # type: ignore[attr-defined]
+        return endpoint
+
+    return mark
+
+
+def _endpoint(request: Request) -> Any:
+    return getattr(request.scope.get("route"), "endpoint", None)
+
+
+def required_role(method: str, endpoint: Any) -> Role:
+    """The lowest role allowed to call this endpoint with this method."""
+    marked = getattr(endpoint, "__opspilot_role__", None)
+    if marked is not None:
+        return marked
+    return Role.VIEWER if method in SAFE_METHODS else Role.ENGINEER
+
+
+def allows(user_role: Role, needed: Role) -> bool:
+    return RANK[Role(user_role)] >= RANK[needed]
+
+
 def is_public(request: Request) -> bool:
-    route = request.scope.get("route")
-    return bool(getattr(getattr(route, "endpoint", None), "__opspilot_public__", False))
+    return bool(getattr(_endpoint(request), "__opspilot_public__", False))
 
 
 def client_address(request: Request) -> str:
@@ -71,6 +108,13 @@ async def authenticate(request: Request, db: Annotated[Session, Depends(get_db)]
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             f"Writes need the {CSRF_HEADER} header (protection against cross-site requests).",
+        )
+    needed = required_role(request.method, _endpoint(request))
+    if not allows(user.role, needed):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Your role ({Role(user.role).value}) can't do this; "
+            f"it needs {needed.value} or higher.",
         )
 
 

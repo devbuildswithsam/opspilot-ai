@@ -55,6 +55,13 @@ Constraints:
 9. **`AUTH_ENABLED`, default false in this story.** The UI can't sign in yet
    (OPS-87). OPS-87 switches the default to true once the sign-in page exists.
 
+10. **Roles (OPS-86):** viewer < engineer < admin, checked by the same
+    dependency. Default rule by HTTP method (reads: viewer, writes: engineer),
+    overridden per route with `@role(...)` (user management and index
+    rebuilds: admin; knowledge search and questions: viewer). A role change
+    applies on the user's next request, because the role is read from the
+    database each time, not stored in the session.
+
 ## Alternatives considered
 
 - **An identity provider (Keycloak, Authentik, Auth0).** Strong, with SSO and

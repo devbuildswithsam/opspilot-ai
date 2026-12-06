@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core import passwords
 from app.core.config import Settings, get_settings
-from app.core.errors import RequestRejected, RuleViolation
+from app.core.errors import NotFoundError, RequestRejected, RuleViolation
 from app.models.user import Role, User, UserSession
 from app.repositories.user_repository import UserRepository
 from app.services.audit_service import AuditService, snapshot
@@ -146,6 +146,55 @@ class AuthService:
             action="user.password_changed", entity_type=ENTITY, entity_id=user.id
         )
         self.session.commit()
+
+    def get_user(self, user_id: int) -> User:
+        user = self.users.get(user_id)
+        if user is None:
+            raise NotFoundError("User", user_id)
+        return user
+
+    def update_user(
+        self,
+        user_id: int,
+        *,
+        display_name: str | None = None,
+        role: Role | None = None,
+        is_active: bool | None = None,
+    ) -> User:
+        """Change a user's name, role or active flag (commits, OPS-86).
+
+        The last active admin can't be demoted or deactivated (nobody could
+        manage users any more). Deactivating ends the user's sessions.
+        """
+        user = self.get_user(user_id)
+        before = user_snapshot(user)
+        new_role = Role(role) if role is not None else Role(user.role)
+        new_active = user.is_active if is_active is None else is_active
+        was_admin = user.role == Role.ADMIN and user.is_active
+        stays_admin = new_role == Role.ADMIN and new_active
+        # count_active_admins() includes this user: 1 means they're the only one.
+        if was_admin and not stays_admin and self.users.count_active_admins() <= 1:
+            raise RequestRejected(
+                409, "This is the last active admin. Make someone else an admin first."
+            )
+        if display_name is not None:
+            name = display_name.strip()
+            if not name:
+                raise RuleViolation("display_name", "The display name can't be empty.")
+            user.display_name = name[:100]
+        user.role = new_role
+        user.is_active = new_active
+        if not user.is_active:
+            self.users.delete_sessions_of(user.id)
+        AuditService(self.session).record_changes(ENTITY, user.id, before, user_snapshot(user))
+        self.session.commit()
+        return user
+
+    def change_own_password(self, user: User, current: str, new: str) -> None:
+        """A user changes their own password: the current one is checked first."""
+        if not passwords.verify_password(current, user.password_hash):
+            raise RequestRejected(403, "The current password is wrong.")
+        self.set_password(user, new)
 
     def bootstrap_admin(self) -> User | None:
         """Create the first admin from OPSPILOT_ADMIN_EMAIL/PASSWORD, once.

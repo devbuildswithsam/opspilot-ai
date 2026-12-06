@@ -168,6 +168,9 @@ class Settings(BaseSettings):
     # true, the client address is read from the X-Real-IP header, which the
     # proxy must overwrite (the frontend's nginx does). Docker Compose sets it.
     auth_trust_x_real_ip: bool = False
+    # OPS-86, four-eyes rule: true means the person who drafted a pending
+    # action can't approve it; another engineer must.
+    require_second_approver: bool = False
     # The first admin, created at start-up when auth is on and no user exists
     # yet. Remove the password from .env afterwards (it's only read then).
     opspilot_admin_email: str | None = Field(default=None, max_length=100)

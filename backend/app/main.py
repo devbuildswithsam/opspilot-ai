@@ -27,6 +27,7 @@ from app.api import (
     root_causes,
     similar_incidents,
     timeline_markers,
+    users,
 )
 from app.api.security import authenticate
 from app.core.config import get_settings
@@ -69,6 +70,7 @@ def create_app() -> FastAPI:
     # Every route lives under /api so the frontend can proxy one prefix.
     app.include_router(health.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
+    app.include_router(users.router, prefix="/api")
     app.include_router(incidents.router, prefix="/api")
     app.include_router(logs.router, prefix="/api")
     app.include_router(error_groups.router, prefix="/api")
