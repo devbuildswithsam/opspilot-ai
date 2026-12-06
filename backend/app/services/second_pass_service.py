@@ -41,6 +41,7 @@ class ExtraEvidence:
     summary: str  # the redacted evidence summary, built again with the same redactor
     block: str  # the extra lines (redacted), "" if none were found
     evidence_ids: list[str] = field(default_factory=list)  # the extra lines' IDs
+    summary_ids: list[str] = field(default_factory=list)  # the summary's own evidence IDs
     from_cited_ids: int = 0  # lines behind IDs the model cited but wasn't shown
     keywords: list[str] = field(default_factory=list)
 
@@ -107,6 +108,7 @@ class SecondPassService:
         block = "\n".join([HEADER, *lines]) if lines else ""
         return ExtraEvidence(
             summary=summary.text,
+            summary_ids=summary.evidence_ids,
             block=block,
             evidence_ids=ids,
             from_cited_ids=min(from_cited, len(ids)),

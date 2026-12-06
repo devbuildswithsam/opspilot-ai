@@ -506,6 +506,7 @@ The full plan is in the [specification](docs/spec/opspilot-spec-v2.md#14-phased-
 | [Features and API reference](docs/features-and-api.md) | Every endpoint and rule, feature by feature |
 | [Local development](docs/development.md) | Running backend and frontend without Docker, tests, checks |
 | [Evaluation](docs/evaluation.md) | Scenarios, answer keys, metrics and results |
+| [Security](docs/security.md) | Threat model, each security rule and the test that proves it; [reporting a vulnerability](SECURITY.md) |
 | [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0017) |
 | [Specification v2](docs/spec/opspilot-spec-v2.md) | Vision, requirements, architecture and roadmap |
 | [Learning log](docs/learning-log.md) | What was learned while building each story |

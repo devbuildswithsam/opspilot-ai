@@ -142,6 +142,18 @@ jobs:
           grep -q '"database":"ok"' health.json
           curl --fail --silent http://127.0.0.1:8080/ | grep -q '<title>OpsPilot AI</title>'
 
+      - name: Security headers on the page, an asset and the API (OPS-89)
+        run: |
+          asset=$(curl --fail --silent http://127.0.0.1:8080/ | grep -o '/assets/[^"]*\.js' | head -n 1)
+          for path in / "$asset" /api/health; do
+            curl --fail --silent --show-error -o /dev/null -D headers.txt "http://127.0.0.1:8080${path}"
+            for header in content-security-policy x-content-type-options x-frame-options referrer-policy; do
+              grep -qi "^${header}:" headers.txt || { echo "missing ${header} on ${path}"; cat headers.txt; exit 1; }
+            done
+            grep -qi "frame-ancestors 'none'" headers.txt
+            test "$(grep -ci '^x-content-type-options:' headers.txt)" = 1
+          done
+
       - name: The API needs a sign-in; sign in as the first admin
         run: |
           # -q: ignore ~/.curlrc, so these requests carry no session.

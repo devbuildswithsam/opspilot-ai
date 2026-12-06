@@ -44,8 +44,25 @@ MAX_LENGTHS = {
 }
 
 
+# Very long text is cut (OPS-89): a 20 MB "line" would otherwise be stored,
+# shown and processed whole. The cut is at a space, so no half value (half a
+# card number) is left for redaction to miss; the rest is dropped, not stored.
+MAX_TEXT_LENGTHS = {"message": 8_000, "stack_trace": 32_000, "raw": 40_000}
+CUT_MARK = " … [cut: {count} more characters]"
+
+
 def _clip(value: str | None, limit: int) -> str | None:
     return value[:limit] if value is not None else None
+
+
+def clip_text(value: str | None, limit: int) -> str | None:
+    """`value` within `limit` characters, cut at a space, with a note of what's missing."""
+    if value is None or len(value) <= limit:
+        return value
+    head = value[:limit]
+    space = max(head.rfind(" "), head.rfind("\n"), head.rfind("\t"))
+    head = head[:space] if space > 0 else ""
+    return head + CUT_MARK.format(count=len(value) - len(head))
 
 
 def _storable(value: Any) -> Any:
@@ -81,6 +98,8 @@ def to_row(log_file_id: int, entry: ParsedEntry) -> dict[str, Any]:
     }
     for column, limit in MAX_LENGTHS.items():
         row[column] = _clip(getattr(entry, column), limit)
+    for column, limit in MAX_TEXT_LENGTHS.items():
+        row[column] = clip_text(row[column], limit)
     return _storable(row)
 
 

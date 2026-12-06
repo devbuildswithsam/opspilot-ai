@@ -25,24 +25,34 @@ MAX_TEMPLATE_LENGTH = 1000
 _STEPS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"<([A-Z][A-Z0-9_]*?)_\d+>"), r"<\1>"),
     (re.compile(r"\"[^\"\n]*\"|'[^'\n]*'"), "<STR>"),
-    (re.compile(r"\b[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b"), "<EMAIL>"),
-    (re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE), "<URL>"),
+    # Bounded repeats ({1,64}, ...) keep these linear on long lines (OPS-89).
+    (
+        re.compile(r"\b[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,10}[A-Za-z]{2,24}\b"),
+        "<EMAIL>",
+    ),
+    (re.compile(r"\b[a-z][a-z0-9+.-]{0,30}://[^\s\"'<>]+", re.IGNORECASE), "<URL>"),
     (
         re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I),
         "<UUID>",
     ),
     (re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?![\w.])"), "<IP>"),
     # key=value -> key=<VAR> (the value is whatever runs to the next space).
-    (re.compile(r"(?<![\w.-])([A-Za-z_][\w.-]*)=(?!<[A-Z]+>)[^\s,;]+"), r"\1=<VAR>"),
+    (re.compile(r"(?<![\w.-])([A-Za-z_][\w.-]{0,100})=(?!<[A-Z]+>)[^\s,;]+"), r"\1=<VAR>"),
 )
-# A "word": no spaces or punctuation that separates words in messages.
-_WORD_WITH_DIGIT = re.compile(r"[^\s=:,;()\[\]{}<>\"']*\d[^\s=:,;()\[\]{}<>\"']*")
+# A "word": no spaces or punctuation that separates words in messages. Each
+# word is matched once and checked for a digit in Python: a pattern like
+# "[^ ]*\d[^ ]*" would rescan a long digit-free word from every position.
+_WORD = re.compile(r"[^\s=:,;()\[\]{}<>\"']+")
+_DIGIT = re.compile(r"\d")
 _NUMBER = re.compile(r"[+-]?\d+(?:[.,]\d+)*%?")
 _SPACES = re.compile(r"\s+")
 
 
 def _mask_word(match: re.Match[str]) -> str:
-    return "<NUM>" if _NUMBER.fullmatch(match.group(0)) else "<ID>"
+    word = match.group(0)
+    if not _DIGIT.search(word):
+        return word
+    return "<NUM>" if _NUMBER.fullmatch(word) else "<ID>"
 
 
 def message_template(message: str) -> str:
@@ -50,7 +60,7 @@ def message_template(message: str) -> str:
     template = message
     for pattern, replacement in _STEPS:
         template = pattern.sub(replacement, template)
-    template = _WORD_WITH_DIGIT.sub(_mask_word, template)
+    template = _WORD.sub(_mask_word, template)
     template = _SPACES.sub(" ", template).strip()
     if len(template) <= MAX_TEMPLATE_LENGTH:
         return template

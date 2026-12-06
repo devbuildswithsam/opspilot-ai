@@ -129,7 +129,9 @@ class Settings(BaseSettings):
 
     # --- Database ----------------------------------------------------------
     # Option A: one full URL, e.g. postgresql+psycopg://user:pass@host:5432/db
-    database_url: str | None = None
+    # A secret: the URL usually holds the password, so it must not show up
+    # in repr(settings) or an error message (OPS-89).
+    database_url: SecretStr | None = None
 
     # Option B (local development): the same parts docker-compose.yml uses.
     # These defaults only work against the local Docker database. In
@@ -574,7 +576,7 @@ class Settings(BaseSettings):
     def sqlalchemy_database_url(self) -> URL:
         """The URL SQLAlchemy connects to, always using the psycopg (v3) driver."""
         if self.database_url:
-            url = make_url(self.database_url)
+            url = make_url(self.database_url.get_secret_value())
             # Accept plain "postgresql://..." (common in hosting dashboards)
             # and switch it to our driver.
             if url.drivername in ("postgresql", "postgres"):
