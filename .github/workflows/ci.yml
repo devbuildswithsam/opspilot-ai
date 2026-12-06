@@ -147,7 +147,7 @@ jobs:
           # -q: ignore ~/.curlrc, so these requests carry no session.
           test "$(curl -q --silent -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/incidents)" = 401
           curl -q --silent http://127.0.0.1:8080/api/auth/me | grep -q '"needs_first_admin":false'
-          password=$(grep '^OPSPILOT_ADMIN_PASSWORD=' .env | cut -d= -f2)
+          password=$(grep '^OPSPILOT_ADMIN_PASSWORD=' .env | tail -n 1 | cut -d= -f2)  # .env.example has an empty one first
           curl -q --fail --silent --show-error -c "$HOME/session.jar" \
             -H 'Content-Type: application/json' -H 'X-Requested-With: ci' \
             -d "{\"email\": \"ci-admin@example.com\", \"password\": \"$password\"}" \
