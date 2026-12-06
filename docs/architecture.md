@@ -103,6 +103,9 @@ flowchart TB
 - **`app/ai/` and `app/preprocessing/` never import FastAPI or `app/api`.**
   `backend/tests/test_architecture.py` checks it on every test run. They can
   be used and tested without a web server.
+- **Every request** passes the sign-in check (`app/api/security.py`, ADR
+  0017) and the observability middleware (`app/api/middleware.py`, ADR 0018):
+  a request ID, one access-log line and request metrics.
 - **Settings** come from `app/core/config.py` (pydantic-settings, read from
   the environment or `.env`). No keys, URLs or provider names are hard-coded.
 
@@ -330,6 +333,15 @@ See [evaluation](evaluation.md).
 
 ## 10. What comes next
 
+P8 (v0.5.0) is done: hardening.
+
+- **Users, roles and tokens.** Users sign in (scrypt passwords, database sessions in a cookie, ADR 0017). Roles: viewer, engineer, admin. Personal API tokens are used by scripts, CI and the MCP server. Sign-in is on by default.
+- **Tests and evaluation.** A security test suite with a threat model ([security](security.md)). The evaluation has 24 scenarios, including two prompt-injection scenarios that must be resisted.
+- **Observability** (ADR 0018). The middleware (`app/api/middleware.py`) gives every request an ID, which also goes into its log lines and the jobs it queues. Logs can be text or JSON. `/api/metrics` serves Prometheus text, and optional Langfuse tracing receives redacted prompts.
+- **Performance.** A benchmark with before/after numbers ([performance](performance.md)). Log entries are stored with `COPY`.
+
+Next: the P9 public release (documentation, examples, demo video, v1.0.0). See the [roadmap](../README.md#roadmap).
+
 P7 (v0.4.0) is done: real integrations behind one adapter interface (ADR
 0016). Jira (related issues as evidence; an approved defect creates the
 issue), Grafana (metrics, annotations and alerts as evidence; an alert opens
@@ -344,6 +356,4 @@ knowledge base; as a client it calls external MCP tools under its own
 permission rules: read tools in investigations (one more job step,
 `external_tools`, cited as `EV-TOOL-<id>`), write tools only as approved
 pending actions. P5 (v0.2.0) made the investigation adapt to its evidence
-(ADR 0014). Next: P8 authentication, roles and hardening (the REST API, the
-MCP server and the Grafana webhook have no user authentication yet), then the
-P9 public release. See the [roadmap](../README.md#roadmap).
+(ADR 0014).

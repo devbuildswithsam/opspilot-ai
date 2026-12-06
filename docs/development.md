@@ -34,7 +34,7 @@ Compose starts it as the `worker` service. See
 [ADR 0009](decisions/0009-postgres-backed-background-jobs.md).
 
 - Health check: <http://127.0.0.1:8000/api/health> returns
-  `{"status": "ok", "version": "0.4.0", "database": "ok"}`. If the database is
+  `{"status": "ok", "version": "0.5.0", "database": "ok"}`. If the database is
   down, you get `"status": "degraded", "database": "unavailable"` (still HTTP 200).
 - Interactive API docs: <http://127.0.0.1:8000/docs>
 - Stop the database with `docker compose stop db` (data is kept), or delete
@@ -81,6 +81,18 @@ on the Account page and send it as `Authorization: Bearer opk_...`.
 files you commit, and revoke the ones you no longer use. A route that
 must be reachable without signing in needs `@public` (`app/api/security.py`)
 and an entry in that test's `PUBLIC` list.
+
+**Logs, request IDs and metrics (OPS-91):** every log line shows the request
+ID in brackets (`INFO [3f9c2a1b7d0e4c55] app.requests: GET /api/incidents 200 12ms`);
+set `LOG_FORMAT=json` to see what a log collector would get. With sign-in
+off, <http://localhost:8000/api/metrics> shows the Prometheus metrics. An
+`X-Request-ID` header you send is kept, which helps when you follow one
+request through the logs.
+
+**Performance (OPS-92):** before and after a change that could make a path
+slower, run the benchmark on an empty database of its own:
+`python -m app.scripts.benchmark --scale 0.1` for a quick look, or the full
+size. The steps are in [performance](performance.md).
 
 
 ## Frontend (local development)

@@ -358,7 +358,14 @@ Invoke-RestMethod -Headers $h -Method Post "$api/knowledge/ask" -ContentType 'ap
 # Audit trail
 $audit = Invoke-RestMethod -Headers $h "$api/incidents/$inc/audit"
 $audit | Select-Object occurred_at, actor, action
+
+# Behind the scenes (P8): every answer carries a request ID, and admins can
+# read the metrics (requests, jobs, LLM calls and tokens) in Prometheus format
+(Invoke-WebRequest -UseBasicParsing -Headers $h "$api/health").Headers["X-Request-ID"]
+(Invoke-WebRequest -UseBasicParsing -Headers $h "$api/metrics").Content -split "`n" | Select-String "opspilot_llm_calls_total|opspilot_jobs\{"
 ```
+
+(The metrics call needs an **admin**'s token; an engineer gets 403.)
 
 PowerShell 5.1 tip: when an endpoint returns a JSON **list**,
 `Invoke-RestMethod ... | Select-Object` shows empty rows, because the whole

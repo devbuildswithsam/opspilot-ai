@@ -9,7 +9,8 @@ Number 6 was retaken and 16 to 18 added for v0.2.0 (P5, the adaptive
 investigation), on the same day, with fictional incidents made for the shots
 and the evaluation scenarios' logs (05 and 16). Numbers 19 to 21 were added
 for v0.3.0 (P6, MCP), with the mock monitoring server and the bad-release
-scenario's log (10).
+scenario's log (10). Numbers 27 to 29 were added for v0.5.0 (P8, sign-in) on
+7 Dec 2026, with three fictional users made for the shots.
 They were captured with a headless Microsoft Edge driven by a small Playwright
 script outside the repo, at 1440 × 900. The demo video was recorded in the
 same run.
@@ -53,6 +54,9 @@ on-screen captions and no sound. The report in the video comes from the
 | 24 | [![Grafana monitoring](24-grafana-monitoring.png)](24-grafana-monitoring.png) | v0.4.0: **Check Grafana** on INC-10025: the POS app's metrics summarised around the start, and alert ALR-2008 going to Alerting |
 | 25 | [![An alert opened this incident](25-alert-opened-incident.png)](25-alert-opened-incident.png) | v0.4.0: a P1 incident opened by the local Grafana demo's *High error rate* alert through the webhook, with the alert text as received |
 | 26 | [![CRM context](26-crm-context.png)](26-crm-context.png) | v0.4.0: **Customers and orders (CRM)**: orders named in the incident and its logs, their failed card payments and their customers, with no personal data |
+| 27 | [![Sign-in](27-sign-in.png)](27-sign-in.png) | v0.5.0: the **sign-in page**. Every page sends you here until you sign in; it says how to create the first user |
+| 28 | [![Users](28-users.png)](28-users.png) | v0.5.0: the admin's **Users** page: three fictional users, one per role (admin, engineer, viewer), with their status and last sign-in |
+| 29 | [![API tokens](29-api-tokens.png)](29-api-tokens.png) | v0.5.0: an engineer's **Account** page with **My API tokens**: two tokens, shown only by their first characters, each with its expiry and a Revoke button |
 
 ## Taking them again
 
