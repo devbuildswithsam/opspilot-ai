@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, status
 from sqlalchemy.orm import Session
 
+from app.api.security import public
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.integrations.adapters.grafana.alerts import AlertParser
@@ -114,6 +115,7 @@ def check_grafana_secret(authorization: Annotated[str | None, Header()] = None) 
         404: {"description": "The webhook is off (GRAFANA_WEBHOOK_SECRET isn't set)"},
     },
 )
+@public  # Grafana can't sign in; check_grafana_secret guards it instead
 def grafana_webhook(
     payload: Annotated[dict[str, Any], Body()], db: Annotated[Session, Depends(get_db)]
 ) -> AlertWebhookResult:

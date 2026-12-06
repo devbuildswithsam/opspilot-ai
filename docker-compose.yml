@@ -61,6 +61,9 @@ services:
       UPLOAD_DIR: /data/uploads
       # The worker service runs the jobs; never inline in the API container.
       JOB_EXECUTION: worker
+      # OPS-85: requests reach the backend through nginx, which overwrites
+      # X-Real-IP with the browser's address; the sign-in limit counts by it.
+      AUTH_TRUST_X_REAL_IP: "true"
       # Used by the worker's healthcheck (python -m app.jobs.healthcheck).
       WORKER_HEARTBEAT_FILE: /tmp/opspilot-worker-heartbeat
       # External MCP servers (OPS-70): the mock monitoring server below, by its

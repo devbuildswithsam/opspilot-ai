@@ -299,6 +299,7 @@ questions past their deadline.
 | Incidents | `incidents`, `timeline_markers`, `audit_events` (append-only, enforced by a trigger) |
 | Logs | `log_files`, `log_entries`, `error_groups` |
 | Jobs | `jobs`, `job_steps` |
+| Users | `users`, `user_sessions` (only token hashes) |
 | AI | `investigations`, `rca_reports`, `root_causes`, `pending_actions`, `report_feedback`, `validated_resolutions`, `llm_calls` |
 | Knowledge | `documents`, `document_pages`, `embedding_configs`, `knowledge_chunks` |
 
@@ -311,6 +312,7 @@ questions past their deadline.
 | Claims must be backed by evidence | The citation check accepts only IDs that were in the pack the model was shown; unsupported claims are flagged, and the report stores `citation_score` |
 | The AI only suggests | Root causes from a report are always `suspected`; the service refuses any other status from the AI; status changes need an engineer (and a note for confirm/reject) |
 | No external write without approval | Executors accept only an `ApprovedAction`; a test checks no other code path calls them |
+| Only signed-in users (with `AUTH_ENABLED`) | One app-wide dependency (`app/api/security.py`) checks the session cookie before every route; only `@public` routes are open, and a test lists every route to prove it. Writes need an `X-Requested-With` header (CSRF). The audit actor is the signed-in user ([ADR 0017](decisions/0017-authentication.md)) |
 | Everything important is audited | `AuditService` writes `audit_events` for incidents, uploads, markers, investigations, root causes, actions, feedback, resolutions, documents and knowledge questions |
 | Limits on input | Upload size and type limits (logs and documents), PDF page limit, evidence size limit, all from settings |
 | Self-hostable, no paid services | Mock LLM, mock embedder and mock executor are the defaults; all ports are bound to `127.0.0.1` |

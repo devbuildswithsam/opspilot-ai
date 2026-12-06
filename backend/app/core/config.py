@@ -147,8 +147,31 @@ class Settings(BaseSettings):
     db_connect_timeout_seconds: int = 2
 
     # --- Audit log ---------------------------------------------------------
-    # Name recorded as the "actor" of every change until user login exists.
+    # Name recorded as the "actor" of a change when nobody is signed in (auth
+    # off, scripts, the worker for jobs queued with auth off).
     audit_default_actor: str = Field(default="local-engineer", min_length=1, max_length=100)
+
+    # --- Sign-in (OPS-85, ADR 0017) -----------------------------------------
+    # true: every /api route except health, login and the Grafana webhook needs
+    # a signed-in user. false: the API is open (the pre-P8 behaviour).
+    auth_enabled: bool = False
+    # How long a sign-in lasts before the user must sign in again.
+    auth_session_hours: int = Field(default=12, ge=1, le=24 * 30)
+    # Send the session cookie only over HTTPS. Turn on when OpsPilot is served
+    # over HTTPS (behind a reverse proxy); plain http://localhost needs false.
+    auth_cookie_secure: bool = False
+    # Failed sign-ins allowed per email (and per client address) in the window,
+    # before further attempts get 429 until the window passes.
+    auth_max_failed_logins: int = Field(default=5, ge=1, le=100)
+    auth_lockout_minutes: int = Field(default=15, ge=1, le=24 * 60)
+    # Behind a reverse proxy every request seems to come from the proxy. With
+    # true, the client address is read from the X-Real-IP header, which the
+    # proxy must overwrite (the frontend's nginx does). Docker Compose sets it.
+    auth_trust_x_real_ip: bool = False
+    # The first admin, created at start-up when auth is on and no user exists
+    # yet. Remove the password from .env afterwards (it's only read then).
+    opspilot_admin_email: str | None = Field(default=None, max_length=100)
+    opspilot_admin_password: SecretStr | None = None
 
     # --- Sample data -------------------------------------------------------
     # Folder with the synthetic sample data (sample_data/ in the repo root).

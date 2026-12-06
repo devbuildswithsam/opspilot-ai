@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.core.request_context import acting_as
 from app.jobs.registry import MAX_MESSAGE, JobContext, Pause, UnknownJobType, get_job_type
 from app.models.job import Job, JobStatus, StepStatus
 from app.repositories.job_repository import JobRepository
@@ -41,7 +42,15 @@ def claim_next_job(session: Session) -> Job | None:
 
 
 def run_job(session: Session, job: Job) -> Job:
-    """Run the job's unfinished steps in order. Never raises for a failing step."""
+    """Run the job's unfinished steps in order. Never raises for a failing step.
+
+    Its audit events name whoever queued it (OPS-85), not the worker.
+    """
+    with acting_as(job.requested_by):
+        return _run_job(session, job)
+
+
+def _run_job(session: Session, job: Job) -> Job:
     try:
         job_type = get_job_type(job.type)
     except UnknownJobType as error:

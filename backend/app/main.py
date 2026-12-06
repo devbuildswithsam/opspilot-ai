@@ -6,11 +6,12 @@ Run locally:  uv run uvicorn app.main:app --reload
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from app import __version__
 from app.api import (
     actions,
+    auth,
     documents,
     error_groups,
     evidence,
@@ -27,9 +28,11 @@ from app.api import (
     similar_incidents,
     timeline_markers,
 )
+from app.api.security import authenticate
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 from app.db.session import get_sessionmaker
+from app.services.auth_service import AuthService
 from app.services.reembed_service import log_index_status
 
 
@@ -37,9 +40,13 @@ from app.services.reembed_service import log_index_status
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Runs once at startup: log whether the knowledge index matches the embedding
     settings (OPS-43). It only reports; the rebuild is started explicitly
-    (python -m app.scripts.reembed --start or POST /api/knowledge/reembed)."""
+    (python -m app.scripts.reembed --start or POST /api/knowledge/reembed).
+
+    With sign-in on and no users yet, it also creates the first admin from
+    OPSPILOT_ADMIN_EMAIL / OPSPILOT_ADMIN_PASSWORD (OPS-85)."""
     with get_sessionmaker()() as session:
         log_index_status(session)
+        AuthService(session).bootstrap_admin()
     yield
 
 
@@ -50,10 +57,18 @@ def create_app() -> FastAPI:
     fresh app, and keeps all wiring (routes, settings) in one obvious place.
     """
     settings = get_settings()
-    app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan)
+    # dependencies=[...]: the sign-in check runs before *every* route (OPS-85).
+    # Routes marked @public (health, sign-in, the Grafana webhook) let anyone in.
+    app = FastAPI(
+        title=settings.app_name,
+        version=__version__,
+        lifespan=lifespan,
+        dependencies=[Depends(authenticate)],
+    )
 
     # Every route lives under /api so the frontend can proxy one prefix.
     app.include_router(health.router, prefix="/api")
+    app.include_router(auth.router, prefix="/api")
     app.include_router(incidents.router, prefix="/api")
     app.include_router(logs.router, prefix="/api")
     app.include_router(error_groups.router, prefix="/api")

@@ -101,6 +101,9 @@ class Job(Base):
     # OPS-64: the open question while the job is "waiting": {"step", "question",
     # "options": [{"id", "label"}], "default", "asked_at", "deadline"}. None otherwise.
     question: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # OPS-85: who queued it (the signed-in user). The runner records the job's
+    # audit events under this name. None for jobs queued with auth off.
+    requested_by: Mapped[str | None] = mapped_column(String(100))
 
     steps: Mapped[list["JobStep"]] = relationship(
         back_populates="job",

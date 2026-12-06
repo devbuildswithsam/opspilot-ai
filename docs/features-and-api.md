@@ -13,6 +13,54 @@ Docker Compose the same API is also reachable through the frontend at
 
 All examples use fictional, synthetic data.
 
+## Users and sign-in (OPS-85, ADR 0017)
+
+With `AUTH_ENABLED=true`, every `/api` route needs a signed-in user, except
+`GET /api/health`, the three sign-in routes below and the Grafana webhook
+(which checks its own secret). Anything else answers **401 Sign in first.**
+With `AUTH_ENABLED=false` (the default until the sign-in page, OPS-87) the
+API is open as before.
+
+| Method and path | What it does |
+|---|---|
+| `POST /api/auth/login` `{"email", "password"}` | Checks the password and sets the session cookie `opspilot_session` (HttpOnly, SameSite=Strict, path `/api`). Wrong email or password: **401**, the same message for both. After `AUTH_MAX_FAILED_LOGINS` failures for one email or client: **429** for `AUTH_LOCKOUT_MINUTES` |
+| `POST /api/auth/logout` | Ends the session (204) |
+| `GET /api/auth/me` | `{"auth_enabled", "user": {"id", "email", "display_name", "role"} or null}` |
+
+Rules:
+
+- **Writes need `X-Requested-With`** (any value) when you use the cookie:
+  `POST`, `PUT`, `PATCH` and `DELETE` without it get **403**. This stops
+  other websites from making changes with your cookie (CSRF).
+- **The audit log names the signed-in user** (their email). A background job
+  remembers who queued it (`jobs.requested_by`), and its events name that
+  person too.
+- Sessions last `AUTH_SESSION_HOURS` (12). Only a SHA-256 hash of the
+  session token is stored. Signing out, or deactivating a user, ends their
+  sessions at once.
+- Passwords: at least 12 characters, stored as scrypt hashes.
+
+**Users** are managed with a script for now (the admin API and UI follow in
+OPS-86 and OPS-87):
+
+```bash
+uv run python -m app.scripts.users create you@example.com --role admin   # asks for the password twice
+uv run python -m app.scripts.users list
+uv run python -m app.scripts.users set-password you@example.com          # ends their sessions
+echo "$PASSWORD" | uv run python -m app.scripts.users create ci@example.com --password-stdin
+```
+
+Or set `OPSPILOT_ADMIN_EMAIL` and `OPSPILOT_ADMIN_PASSWORD` in `.env`: the
+backend creates that admin at start-up if there are no users yet.
+
+Try it with curl (cookie jar in `jar.txt`):
+
+```bash
+curl -c jar.txt -H 'Content-Type: application/json'   -d '{"email": "you@example.com", "password": "..."}' http://127.0.0.1:8000/api/auth/login
+curl -b jar.txt http://127.0.0.1:8000/api/incidents
+curl -b jar.txt -H 'X-Requested-With: curl' -H 'Content-Type: application/json'   -d '{"title": "Card payments failing", "priority": "P2", "affected_system": "POS"}'   http://127.0.0.1:8000/api/incidents
+```
+
 ## Incident API
 
 Try every endpoint in the browser at <http://127.0.0.1:8000/docs> ("Try it out").
