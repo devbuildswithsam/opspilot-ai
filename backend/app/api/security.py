@@ -23,6 +23,12 @@ For a signed-in request it also:
   So a new write route is engineer-only by default. `@role(Role.VIEWER)`
   opens a read-like POST (a knowledge search) to viewers; `@role(Role.ADMIN)`
   keeps user management and index rebuilds to admins.
+
+Scripts, CI and MCP clients send a personal API token instead of the cookie
+(OPS-88): `Authorization: Bearer opk_...`. A token acts as its owner, with
+the owner's current role. It needs no CSRF header: a browser never adds
+that header by itself, so another site can't make use of a token.
+`request.state.auth_method` says which was used ("session" or "token").
 """
 
 from collections.abc import Callable
@@ -40,6 +46,7 @@ from app.services.auth_service import AuthService
 
 SESSION_COOKIE = "opspilot_session"
 CSRF_HEADER = "X-Requested-With"
+BEARER = "bearer "
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -93,18 +100,37 @@ async def authenticate(request: Request, db: Annotated[Session, Depends(get_db)]
     # here is seen by the (sync) route, which runs in a copy of this context.
     set_actor(None)
     request.state.user = None
+    request.state.auth_method = None
     if not get_settings().auth_enabled:
         return
-    token = request.cookies.get(SESSION_COOKIE)
-    user = await run_in_threadpool(AuthService(db).user_for_token, token) if token else None
+    bearer = bearer_token(request)
+    if bearer is not None:
+        # A token, when sent, is the only credential looked at (not the cookie).
+        user = await run_in_threadpool(AuthService(db).user_for_api_token, bearer)
+        method = "token"
+    else:
+        cookie = request.cookies.get(SESSION_COOKIE)
+        user = await run_in_threadpool(AuthService(db).user_for_token, cookie) if cookie else None
+        method = "session"
     if user is not None:
         request.state.user = user
+        request.state.auth_method = method
         set_actor(user.email)
     if is_public(request):
         return
     if user is None:
+        if bearer is not None:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                "This API token is unknown, revoked or expired.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in first.")
-    if request.method not in SAFE_METHODS and not request.headers.get(CSRF_HEADER):
+    if (
+        method == "session"
+        and request.method not in SAFE_METHODS
+        and not request.headers.get(CSRF_HEADER)
+    ):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             f"Writes need the {CSRF_HEADER} header (protection against cross-site requests).",
@@ -116,6 +142,18 @@ async def authenticate(request: Request, db: Annotated[Session, Depends(get_db)]
             f"Your role ({Role(user.role).value}) can't do this; "
             f"it needs {needed.value} or higher.",
         )
+
+
+def bearer_token(request: Request) -> str | None:
+    """The token from `Authorization: Bearer ...`, or None."""
+    header = request.headers.get("Authorization", "")
+    if header[: len(BEARER)].lower() != BEARER:
+        return None
+    return header[len(BEARER) :].strip()
+
+
+def signed_in_with_session(request: Request) -> bool:
+    return getattr(request.state, "auth_method", None) == "session"
 
 
 def current_user(request: Request) -> User | None:

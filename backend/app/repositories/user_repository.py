@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models.user import Role, User, UserSession
+from app.models.user import ApiToken, Role, User, UserSession
 
 
 class UserRepository:
@@ -57,3 +57,24 @@ class UserRepository:
     def delete_expired_sessions(self, now: datetime) -> int:
         result = self.session.execute(delete(UserSession).where(UserSession.expires_at <= now))
         return result.rowcount or 0
+
+    # --- API tokens (OPS-88) -------------------------------------------------
+
+    def add_token(self, token: ApiToken) -> ApiToken:
+        self.session.add(token)
+        self.session.flush()
+        return token
+
+    def token_by_hash(self, token_hash: str) -> ApiToken | None:
+        return self.session.scalar(select(ApiToken).where(ApiToken.token_hash == token_hash))
+
+    def token(self, token_id: int) -> ApiToken | None:
+        return self.session.get(ApiToken, token_id)
+
+    def tokens_of(self, user_id: int) -> list[ApiToken]:
+        query = (
+            select(ApiToken)
+            .where(ApiToken.user_id == user_id)
+            .order_by(ApiToken.created_at.desc(), ApiToken.id.desc())
+        )
+        return list(self.session.scalars(query))

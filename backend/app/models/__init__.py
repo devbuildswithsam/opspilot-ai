@@ -36,7 +36,7 @@ from app.models.mcp_tool_call import McpCallStatus, McpToolCall
 from app.models.pending_action import ActionStatus, ActionType, PendingAction
 from app.models.root_cause import RootCause, RootCauseSource, RootCauseStatus
 from app.models.timeline_marker import MarkerKind, TimelineMarker
-from app.models.user import Role, User, UserSession
+from app.models.user import ApiToken, Role, User, UserSession
 
 __all__ = [
     "ActionStatus",
@@ -82,5 +82,6 @@ __all__ = [
     "TimelineMarker",
     "User",
     "UserSession",
+    "ApiToken",
     "ValidatedResolution",
 ]

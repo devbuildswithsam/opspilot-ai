@@ -13,8 +13,11 @@ Run it:
     uv run python -m app.mcp.server            # stdio (Claude Code / Desktop start it)
     uv run python -m app.mcp.server --http     # streamable HTTP on MCP_SERVER_HOST:PORT /mcp
 
-No authentication yet (as for the REST API; P8). Keep the HTTP port on
-127.0.0.1 (the default).
+Over HTTP, with sign-in on (AUTH_ENABLED, the default), every request needs
+a personal API token (OPS-88): `Authorization: Bearer opk_...`. Any role may
+use these tools (they only read); calls are audited as the token's owner.
+Over stdio there is no token: whoever can start the process already has the
+database settings. Keep the HTTP port on 127.0.0.1 (the default).
 """
 
 import argparse
@@ -22,17 +25,21 @@ import logging
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from mcp.server.mcpserver import MCPServer
+import anyio
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import __version__
 from app.core.config import get_settings
 from app.core.errors import NotFoundError, RequestRejected
 from app.db.session import get_sessionmaker
 from app.services.audit_service import AuditService
+from app.services.auth_service import AuthService
 from app.services.mcp_read_service import McpReadService
 
 logger = logging.getLogger(__name__)
@@ -61,9 +68,28 @@ def open_session():
     return get_sessionmaker()()
 
 
-def _call(tool: str, arguments: dict[str, Any], work: Callable[[McpReadService], dict]) -> dict:
+# Where the token check leaves the caller's email, in the HTTP request's state.
+ACTOR_STATE = "opspilot_actor"
+
+
+def _actor(ctx: Context | None) -> str:
+    """Who is calling: the token's owner over HTTP, else MCP_SERVER_ACTOR."""
+    try:
+        request = ctx.request_context.request if ctx is not None else None
+    except ValueError:  # no request context (a direct call in a test)
+        request = None
+    scope = getattr(request, "scope", None) or {}
+    return scope.get("state", {}).get(ACTOR_STATE) or get_settings().mcp_server_actor
+
+
+def _call(
+    tool: str,
+    arguments: dict[str, Any],
+    work: Callable[[McpReadService], dict],
+    ctx: Context | None = None,
+) -> dict:
     """One tool call: its own session, the read, the audit event, commit."""
-    settings = get_settings()
+    actor = _actor(ctx)
     with open_session() as session:
         try:
             result = work(McpReadService(session))
@@ -72,7 +98,7 @@ def _call(tool: str, arguments: dict[str, Any], work: Callable[[McpReadService],
             # the message and can correct the call.
             session.rollback()
             raise ToolError(error.message) from error
-        AuditService(session, actor=settings.mcp_server_actor).record(
+        AuditService(session, actor=actor).record(
             action="mcp.tool_called",
             entity_type="mcp_tool",
             entity_id=tool,
@@ -93,6 +119,7 @@ def search_incidents(
     ] = None,
     priority: Annotated[list[str] | None, Field(description="Any of: P1, P2, P3, P4")] = None,
     limit: Annotated[int, Field(ge=1, le=50)] = 20,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Find incidents, newest first. Returns refs to pass to get_incident."""
     arguments = {"query": query, "status": status, "priority": priority, "limit": limit}
@@ -100,22 +127,25 @@ def search_incidents(
         "search_incidents",
         arguments,
         lambda service: service.search_incidents(query, status, priority, limit),
+        ctx,
     )
 
 
 @server.tool(annotations=READ_ONLY)
 def get_incident(
     ref: Annotated[str, Field(description="The incident's ref, such as INC-10025")],
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """One incident: its details, top error groups, timeline, latest AI report,
     root causes (with their review status) and validated resolution."""
-    return _call("get_incident", {"ref": ref}, lambda service: service.get_incident(ref))
+    return _call("get_incident", {"ref": ref}, lambda service: service.get_incident(ref), ctx)
 
 
 @server.tool(annotations=READ_ONLY)
 def search_knowledge(
     query: Annotated[str, Field(min_length=1, max_length=500, description="What to look for")],
     limit: Annotated[int, Field(ge=1, le=10)] = 5,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Search the knowledge base (SOPs, runbooks, past RCA reports). Returns
     the relevant passages with their EV-DOC evidence IDs."""
@@ -123,6 +153,7 @@ def search_knowledge(
         "search_knowledge",
         {"query": query, "limit": limit},
         lambda service: service.search_knowledge(query, limit),
+        ctx,
     )
 
 
@@ -131,10 +162,14 @@ def evidence(
     evidence_id: Annotated[
         str, Field(description="An evidence ID such as EV-LOG-12:47, EV-GRP-…, EV-DOC-3#c1")
     ],
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """The text behind an evidence ID cited by an incident or a report."""
     return _call(
-        "evidence", {"evidence_id": evidence_id}, lambda service: service.evidence(evidence_id)
+        "evidence",
+        {"evidence_id": evidence_id},
+        lambda service: service.evidence(evidence_id),
+        ctx,
     )
 
 
@@ -142,10 +177,43 @@ def _extra_hosts(value: str) -> list[str]:
     return [host.strip() for host in value.split(",") if host.strip()]
 
 
+def _token_owner(secret: str) -> str | None:
+    with open_session() as session:
+        user = AuthService(session).user_for_api_token(secret)
+        return user.email if user else None
+
+
+class RequireApiToken:
+    """ASGI middleware: with sign-in on, every HTTP request needs a valid
+    personal API token (OPS-88). The owner's email goes into the request's
+    state, for the audit log."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not get_settings().auth_enabled:
+            await self.app(scope, receive, send)
+            return
+        header = dict(scope["headers"]).get(b"authorization", b"").decode("latin-1")
+        secret = header[7:].strip() if header[:7].lower() == "bearer " else ""
+        email = await anyio.to_thread.run_sync(_token_owner, secret) if secret else None
+        if email is None:
+            response = JSONResponse(
+                {"error": "Send a valid OpsPilot API token: Authorization: Bearer opk_..."},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+            await response(scope, receive, send)
+            return
+        scope.setdefault("state", {})[ACTOR_STATE] = email
+        await self.app(scope, receive, send)
+
+
 def http_app():
     """The streamable HTTP app (Docker, and anyone who prefers a URL)."""
     settings = get_settings()
-    return server.streamable_http_app(
+    app = server.streamable_http_app(
         stateless_http=True,
         json_response=True,
         host=settings.mcp_server_host,
@@ -159,6 +227,8 @@ def http_app():
             allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
         ),
     )
+    app.add_middleware(RequireApiToken)
+    return app
 
 
 def main() -> None:

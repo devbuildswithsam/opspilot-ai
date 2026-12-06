@@ -269,20 +269,24 @@ incidents. It is **read-only**:
 - `evidence`: the text behind an `EV-…` ID
 
 Results are **redacted** (`<EMAIL_1>` …), and every call is in the audit
-log (`mcp.tool_called`, actor `mcp-client`).
+log (`mcp.tool_called`, under the token owner's email).
 
-With Docker Compose it runs at `http://localhost:8001/mcp`:
+With Docker Compose it runs at `http://localhost:8001/mcp`. It needs a
+personal API token: create one on your **Account** page (**My API tokens**),
+then:
 
 ```bash
-claude mcp add --transport http opspilot http://localhost:8001/mcp   # Claude Code
-docker compose exec backend python -m app.scripts.mcp_check   --url http://mcp:8001/mcp --call search_incidents '{"limit": 3}'   # quick check
+# Claude Code
+claude mcp add --transport http opspilot http://localhost:8001/mcp --header "Authorization: Bearer opk_..."
+# Quick check from the backend container
+docker compose exec -e OPSPILOT_TOKEN=opk_... backend python -m app.scripts.mcp_check --url http://mcp:8001/mcp --call search_incidents '{"limit": 3}'
 ```
 
 Without Docker, a client can start it over stdio:
 `uv --directory <repo>/backend run python -m app.mcp.server`. With the
 Inspector: `npx @modelcontextprotocol/inspector`, transport *Streamable HTTP*,
-URL `http://localhost:8001/mcp`. There's no authentication yet (P8), so the
-port is only published on 127.0.0.1. See
+URL `http://localhost:8001/mcp`, with the header `Authorization: Bearer
+opk_...`. The port is only published on 127.0.0.1. See
 [ADR 0015](docs/decisions/0015-mcp-client-and-server.md).
 
 **A mock external MCP server.** Compose also starts `mcp-monitoring` on
@@ -463,8 +467,8 @@ Honest notes for v0.4.0:
   call the tools in `investigation_calls` with the incident's values; the
   model can't ask for another tool or other arguments. How well a real model
   uses tool results is unmeasured (the mock cites everything it sees).
-- **OpsPilot's MCP server has no authentication** (like the REST API, P8): it
-  binds to `127.0.0.1` and checks the `Host` header.
+- **API tokens are all-or-nothing:** a token can do everything its owner
+  can; there are no narrower scopes (such as "read only") yet.
 - **The second pass is unmeasured.** The mock always cites what it was
   shown, so offline no report is weak and the second pass never runs (its
   paths are covered by tests). How often a real model's report is weak, and

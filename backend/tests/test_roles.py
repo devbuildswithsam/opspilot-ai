@@ -15,6 +15,8 @@ VIEWER_WRITES = {
     ("POST", "/api/knowledge/search"),
     ("POST", "/api/knowledge/ask"),
     ("POST", "/api/auth/password"),
+    ("POST", "/api/auth/tokens"),  # your own API tokens (OPS-88)
+    ("DELETE", "/api/auth/tokens/{token_id}"),
 }
 ADMIN_ONLY = {
     ("GET", "/api/users"),

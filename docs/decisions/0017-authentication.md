@@ -63,6 +63,16 @@ Constraints:
     applies on the user's next request, because the role is read from the
     database each time, not stored in the session.
 
+11. **Personal API tokens (OPS-88)** for scripts, CI and MCP clients:
+    `Authorization: Bearer opk_<43 random characters>`. Stored like sessions,
+    as a SHA-256 hash (plus an 8-character prefix to tell them apart). A token
+    acts as its owner with the owner's current role; bearer requests skip the
+    CSRF check, since a browser never attaches them by itself. Tokens expire
+    (90 days by default, up to a year, or never if the owner chooses), can be
+    revoked, and are managed only from a browser session, so a leaked token
+    can't mint a replacement. OpsPilot's MCP server over HTTP requires one
+    (ASGI middleware in front of the MCP app); stdio needs none.
+
 ## Alternatives considered
 
 - **An identity provider (Keycloak, Authentik, Auth0).** Strong, with SSO and
@@ -87,8 +97,9 @@ Constraints:
 - Every change is audited under the real user's email.
 - New routes are protected automatically. Opening one needs `@public` and a
   change to the list in `tests/test_auth.py`.
-- Machine clients (scripts, CI, MCP clients) can't use a cookie; OPS-88 adds
-  revocable API tokens for them.
+- Machine clients (scripts, CI, MCP clients) can't use a cookie; they use
+  revocable personal API tokens (point 11). Tokens have no scopes yet: a
+  token can do what its owner can.
 - The failed-login counter is per process and forgotten on restart: good
   enough to slow guessing, not a full intrusion-prevention system.
 - Serving over HTTPS? Set `AUTH_COOKIE_SECURE=true` so the cookie is never

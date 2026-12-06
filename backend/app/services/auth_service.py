@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.core import passwords
 from app.core.config import Settings, get_settings
 from app.core.errors import NotFoundError, RequestRejected, RuleViolation
-from app.models.user import Role, User, UserSession
+from app.models.user import ApiToken, Role, User, UserSession
 from app.repositories.user_repository import UserRepository
 from app.services.audit_service import AuditService, snapshot
 
@@ -42,6 +42,12 @@ EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$")
 # Never copied into the audit log.
 SECRET_FIELDS = frozenset({"password_hash", "created_at", "updated_at", "last_login_at"})
 SIGN_IN_FAILED = "Wrong email or password."
+# API tokens (OPS-88): "opk_" + 43 random URL-safe characters (256 bits).
+TOKEN_PREFIX = "opk_"
+MAX_ACTIVE_TOKENS = 20
+MAX_TOKEN_DAYS = 365
+# Write `last_used_at` at most this often per token, not on every request.
+LAST_USED_EVERY = timedelta(minutes=1)
 
 
 def normalise_email(email: str) -> str:
@@ -275,3 +281,84 @@ class AuthService:
             return None
         user = user_session.user
         return user if user.is_active else None
+
+    # --- API tokens (OPS-88) --------------------------------------------------
+
+    def create_api_token(
+        self, user: User, name: str, expires_in_days: int | None = None
+    ) -> tuple[ApiToken, str]:
+        """Create a personal API token (commits). Returns (row, token): the
+        token is shown to its owner this once; only its hash is kept."""
+        label = name.strip()
+        if not label or len(label) > 100:
+            raise RuleViolation("name", "Give the token a name (at most 100 characters).")
+        if expires_in_days is not None and not 1 <= expires_in_days <= MAX_TOKEN_DAYS:
+            raise RuleViolation(
+                "expires_in_days", f"Choose between 1 and {MAX_TOKEN_DAYS} days, or no expiry."
+            )
+        now = datetime.now(UTC)
+        active = [token for token in self.users.tokens_of(user.id) if _usable(token, now)]
+        if len(active) >= MAX_ACTIVE_TOKENS:
+            raise RequestRejected(
+                409, f"You already have {MAX_ACTIVE_TOKENS} active tokens. Revoke one first."
+            )
+        secret = TOKEN_PREFIX + secrets.token_urlsafe(32)
+        token = self.users.add_token(
+            ApiToken(
+                user_id=user.id,
+                name=label,
+                prefix=secret[:8],
+                token_hash=hash_token(secret),
+                expires_at=now + timedelta(days=expires_in_days) if expires_in_days else None,
+            )
+        )
+        AuditService(self.session, actor=user.email).record(
+            action="api_token.created",
+            entity_type=ENTITY,
+            entity_id=user.id,
+            after={"token_id": token.id, "name": label, "prefix": token.prefix},
+        )
+        self.session.commit()
+        return token, secret
+
+    def api_tokens(self, user: User) -> list[ApiToken]:
+        return self.users.tokens_of(user.id)
+
+    def revoke_api_token(self, user: User, token_id: int) -> ApiToken:
+        """Revoke one of the user's own tokens (commits). Revoking twice is fine."""
+        token = self.users.token(token_id)
+        if token is None or token.user_id != user.id:
+            raise NotFoundError("API token", token_id)
+        if token.revoked_at is None:
+            token.revoked_at = datetime.now(UTC)
+            AuditService(self.session, actor=user.email).record(
+                action="api_token.revoked",
+                entity_type=ENTITY,
+                entity_id=user.id,
+                after={"token_id": token.id, "name": token.name, "prefix": token.prefix},
+            )
+            self.session.commit()
+        return token
+
+    def user_for_api_token(self, secret: str) -> User | None:
+        """The active owner of a valid token, or None (unknown, revoked,
+        expired, or the owner was deactivated). Records when it was last used."""
+        if not secret.startswith(TOKEN_PREFIX) or len(secret) > 200:
+            return None
+        token = self.users.token_by_hash(hash_token(secret))
+        now = datetime.now(UTC)
+        if token is None or not _usable(token, now) or not token.user.is_active:
+            return None
+        if token.last_used_at is None or now - token.last_used_at >= LAST_USED_EVERY:
+            token.last_used_at = now
+            self.session.commit()
+        return token.user
+
+
+def _usable(token: ApiToken, now: datetime) -> bool:
+    return token.revoked_at is None and (token.expires_at is None or token.expires_at > now)
+
+
+def token_is_usable(token: ApiToken) -> bool:
+    """Not revoked and not expired (for showing a token's state)."""
+    return _usable(token, datetime.now(UTC))

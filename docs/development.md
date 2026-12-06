@@ -73,7 +73,12 @@ Backend tests run with sign-in off (`tests/conftest.py` sets
 `AUTH_ENABLED=false`); `tests/test_auth.py` and `tests/test_roles.py` switch
 it on. Frontend tests start with sign-in off too; pass
 `me: signedInAs('viewer')` (from `src/test/render.tsx`) to
-`renderWithProviders` to test as a role. A route that
+`renderWithProviders` to test as a role.
+
+**API tokens (OPS-88):** for curl, scripts or an MCP client, create a token
+on the Account page and send it as `Authorization: Bearer opk_...`.
+`app.scripts.mcp_check` reads it from `OPSPILOT_TOKEN`. Keep tokens out of
+files you commit, and revoke the ones you no longer use. A route that
 must be reachable without signing in needs `@public` (`app/api/security.py`)
 and an entry in that test's `PUBLIC` list.
 

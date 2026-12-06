@@ -9,6 +9,10 @@ reads the database can't use the sessions in it. Signing out, or deactivating
 the user, deletes their sessions.
 
 Roles (enforced from OPS-86): viewer < engineer < admin.
+
+`api_tokens` (OPS-88): personal tokens for scripts, CI and MCP clients, sent
+as `Authorization: Bearer opk_...`. Like sessions, only a SHA-256 hash is
+stored; the token is shown once, when it's created.
 """
 
 from datetime import datetime
@@ -56,6 +60,9 @@ class User(Base):
     sessions: Mapped[list["UserSession"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+    api_tokens: Mapped[list["ApiToken"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
 
     def __repr__(self) -> str:  # never includes the hash
         return f"<User {self.id} {self.email} {self.role}>"
@@ -75,3 +82,25 @@ class UserSession(Base):
 
     def __repr__(self) -> str:
         return f"<UserSession {self.id} user={self.user_id} until {self.expires_at}>"
+
+
+class ApiToken(Base):
+    __tablename__ = "api_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    # The first characters of the token ("opk_AbCd"), so a user can tell
+    # their tokens apart. Not enough to guess the rest.
+    prefix: Mapped[str] = mapped_column(String(12))
+    # SHA-256 of the whole token, in hex. The token itself is never stored.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship(back_populates="api_tokens")
+
+    def __repr__(self) -> str:  # never includes the hash
+        return f"<ApiToken {self.id} {self.prefix}… user={self.user_id}>"

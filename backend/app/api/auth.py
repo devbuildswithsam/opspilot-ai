@@ -1,21 +1,31 @@
 """Sign-in routes (OPS-85): POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me.
 
+Personal API tokens (OPS-88): GET/POST /api/auth/tokens, DELETE /api/auth/tokens/{id}.
+
 The session token goes into an HttpOnly cookie: JavaScript can't read it,
 so a script injected into the page can't steal it. SameSite=Strict keeps
 the browser from sending it with requests that other sites start.
 """
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.security import SESSION_COOKIE, client_address, current_user, public, role
+from app.api.security import (
+    SESSION_COOKIE,
+    client_address,
+    current_user,
+    public,
+    role,
+    signed_in_with_session,
+)
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models.user import Role
-from app.services.auth_service import AuthService
+from app.models.user import ApiToken, Role, User
+from app.services.auth_service import MAX_TOKEN_DAYS, AuthService, token_is_usable
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -109,3 +119,81 @@ def change_password(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Sign-in is off (AUTH_ENABLED=false).")
     AuthService(db).change_own_password(user, body.current_password, body.new_password)
     response.delete_cookie(SESSION_COOKIE, path="/api")
+
+
+# --- personal API tokens (OPS-88) ---------------------------------------------------
+
+
+class TokenCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100, description="What it's for, e.g. 'CI'")
+    expires_in_days: int | None = Field(
+        default=90, ge=1, le=MAX_TOKEN_DAYS, description="null: never expires"
+    )
+
+
+class TokenOut(BaseModel):
+    id: int
+    name: str
+    prefix: str
+    created_at: datetime
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+    active: bool
+
+
+class NewToken(TokenOut):
+    token: str = Field(description="Shown once. Only its hash is stored.")
+
+
+def _token_out(token: ApiToken) -> dict:
+    return {
+        "id": token.id,
+        "name": token.name,
+        "prefix": token.prefix,
+        "created_at": token.created_at,
+        "expires_at": token.expires_at,
+        "last_used_at": token.last_used_at,
+        "revoked_at": token.revoked_at,
+        "active": token_is_usable(token),
+    }
+
+
+def _browser_user(request: Request) -> User:
+    """Tokens are managed from a signed-in browser, never with a token: a
+    leaked token can't make itself new tokens."""
+    user = current_user(request)
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sign-in is off (AUTH_ENABLED=false).")
+    if not signed_in_with_session(request):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Manage API tokens from the browser (Account page)."
+        )
+    return user
+
+
+@router.get("/tokens", response_model=list[TokenOut])
+@role(Role.VIEWER)
+def list_tokens(request: Request, db: Annotated[Session, Depends(get_db)]) -> list[dict]:
+    """Your API tokens, newest first (never the tokens themselves)."""
+    user = _browser_user(request)
+    return [_token_out(token) for token in AuthService(db).api_tokens(user)]
+
+
+@router.post("/tokens", response_model=NewToken, status_code=status.HTTP_201_CREATED)
+@role(Role.VIEWER)  # everyone may have tokens; a token can do what its owner can
+def create_token(
+    body: TokenCreate, request: Request, db: Annotated[Session, Depends(get_db)]
+) -> dict:
+    """Create a token. Copy it now: it is never shown again."""
+    user = _browser_user(request)
+    token, secret = AuthService(db).create_api_token(user, body.name, body.expires_in_days)
+    return {**_token_out(token), "token": secret}
+
+
+@router.delete("/tokens/{token_id}", response_model=TokenOut)
+@role(Role.VIEWER)
+def revoke_token(token_id: int, request: Request, db: Annotated[Session, Depends(get_db)]) -> dict:
+    """Revoke one of your tokens. It stops working at once."""
+    user = _browser_user(request)
+    return _token_out(AuthService(db).revoke_api_token(user, token_id))

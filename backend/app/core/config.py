@@ -360,7 +360,8 @@ class Settings(BaseSettings):
 
     # --- OpsPilot's own MCP server (OPS-68, ADR 0015) ------------------------
     # Read-only tools for other AI clients: `python -m app.mcp.server` (stdio)
-    # or `--http`. No authentication yet (P8): keep the host on 127.0.0.1.
+    # or `--http` (needs an API token when sign-in is on, OPS-88). Keep the
+    # host on 127.0.0.1.
     mcp_server_host: str = "127.0.0.1"
     mcp_server_port: int = Field(default=8001, ge=1, le=65_535)
     # Extra Host headers the HTTP server accepts, comma-separated (DNS-rebinding
