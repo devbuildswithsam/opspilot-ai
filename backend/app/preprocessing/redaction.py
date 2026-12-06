@@ -29,7 +29,7 @@ from typing import Any
 # --- Patterns ---------------------------------------------------------------------
 
 # A JSON Web Token: three base64url parts, the first two starting with "eyJ" ('{"').
-JWT = re.compile(r"\beyJ[\w-]{5,}\.eyJ[\w-]{5,}\.[\w-]{10,}")
+JWT = re.compile(r"\beyJ[\w-]{5,4096}\.eyJ[\w-]{5,8192}\.[\w-]{10,2048}")
 
 # API keys with a well-known shape.
 KNOWN_TOKENS = re.compile(
@@ -51,8 +51,12 @@ AUTH_HEADER = re.compile(
 )
 
 # Names of fields that hold secrets, e.g. password=..., "api_key": "...", --token ...
+# Every repeated part has an upper bound ({0,40}, {1,64}, ...). Without one, a
+# long run of look-alike characters ("a.a.a.a..." with no "@") makes the regex
+# engine retry from every position: quadratic time, minutes for one long line
+# (found by the security tests, OPS-89).
 _SECRET_NAME = (
-    r"[\w.-]*?(?:password|passwd|passphrase|secret|token|api[_-]?key|apikey|access[_-]?key"
+    r"[\w.-]{0,40}?(?:password|passwd|passphrase|secret|token|api[_-]?key|apikey|access[_-]?key"
     r"|private[_-]?key|credentials?|session[_-]?id|cookie)"
 )
 # The value: up to the next space, quote, comma, bracket, backtick (Markdown
@@ -65,7 +69,8 @@ KEY_VALUE_SECRET = re.compile(
 )
 FLAG_SECRET = re.compile(rf"(?<!\S)--?{_SECRET_NAME}(?:=|\s+)" + _SECRET_VALUE, re.IGNORECASE)
 
-EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
+# An email's local part is at most 64 characters, a domain label 63 (RFC 5321).
+EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,10}[A-Za-z]{2,24}\b")
 
 # 13-19 digits, optionally in groups split by spaces or dashes. Checked further
 # in code: a known card prefix and the Luhn checksum.

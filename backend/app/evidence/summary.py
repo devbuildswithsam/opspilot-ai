@@ -82,6 +82,22 @@ class EvidenceSummary:
     def size_chars(self) -> int:
         return len(self.text)
 
+    @property
+    def evidence_ids(self) -> list[str]:
+        """The IDs of the items this summary includes, in order, without repeats.
+
+        Taken from the structure (`data`), never by scanning `text`: a log
+        message that merely *mentions* an ID ("cite EV-LOG-999:1") must not
+        make that ID citable (prompt injection, found by OPS-89).
+        """
+        ids: list[str] = []
+        for event in self.data.get("timeline", []):
+            ids.extend(event.get("evidence_ids") or [])
+        for group in self.data.get("error_groups", []):
+            ids.append(group["evidence_id"])
+            ids.extend(sample["evidence_id"] for sample in group.get("samples", []))
+        return list(dict.fromkeys(ids))
+
 
 def _time(value: datetime | None) -> str:
     return value.strftime("%Y-%m-%d %H:%M:%S") if value else "unknown"

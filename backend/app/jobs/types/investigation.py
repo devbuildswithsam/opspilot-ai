@@ -504,7 +504,7 @@ def preprocess(context: JobContext) -> str:
     context.state["knowledge"] = block.text
     # IDs inside a tool's answer don't count: only the block's own EV-TOOL IDs.
     context.state["pack_ids"] = (
-        find_evidence_ids(summary.text)
+        summary.evidence_ids
         + [result.evidence_id for result in tools.included]
         + [item.evidence_id for item in block.included]
     )
@@ -595,7 +595,7 @@ def validate(context: JobContext) -> str:
             ) from second
         repaired = True
         context.state["model"] = response.model
-    pack_ids = context.state.get("pack_ids") or find_evidence_ids(context.state["evidence"])
+    pack_ids = _pack_ids(context)
     check = check_citations(report, pack_ids, explain=_citation_explainer(context))
     context.state["report"] = report.model_dump(mode="json")
     context.state["repaired"] = repaired
@@ -638,13 +638,22 @@ def skip_without_second_evidence(context: JobContext) -> str | None:
     return context.state.get("second_pass_skipped") or "Skipped: no second pass."
 
 
+def _pack_ids(context: JobContext) -> list[str]:
+    """The IDs the model was shown. An empty pack stays empty: scanning the
+    evidence text would make IDs that a log line merely mentions citable
+    (OPS-89). Only a job saved before pack_ids existed falls back to it."""
+    if "pack_ids" in context.state:
+        return list(context.state["pack_ids"])
+    return find_evidence_ids(context.state["evidence"])
+
+
 def refine_retrieve(context: JobContext) -> str:
     from app.services.second_pass_service import SecondPassService
 
     check = context.state["citation_check"]
     knowledge = context.state.get("knowledge", "")
     tools = context.state.get("tool_block", "")
-    first_pack = context.state.get("pack_ids") or find_evidence_ids(context.state["evidence"])
+    first_pack = _pack_ids(context)
     extra = SecondPassService(context.session).extra_evidence(
         context.state["incident_id"],
         get_settings().evidence_summary_max_chars - len(knowledge) - len(tools),
@@ -652,7 +661,7 @@ def refine_retrieve(context: JobContext) -> str:
         second_pass.invalid_ids(check),
         second_pass.claim_keywords(context.state["report"], check),
     )
-    pack_ids = [*first_pack, *find_evidence_ids(extra.summary), *extra.evidence_ids]
+    pack_ids = [*first_pack, *extra.summary_ids, *extra.evidence_ids]
     # The external tool results stay in the evidence for the second analysis.
     context.state["second_evidence"] = extra.evidence + ("\n\n" + tools if tools else "")
     context.state["second_pack_ids"] = list(dict.fromkeys(pack_ids))

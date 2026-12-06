@@ -75,7 +75,6 @@ from app.evidence.ids import (
     InvalidEvidenceId,
     LogEvidence,
     ToolCallEvidence,
-    find_evidence_ids,
     log_evidence_id,
     parse_evidence_id,
 )
@@ -333,7 +332,7 @@ class ScenarioRun:
         what the retrieved knowledge (OPS-42) and the tool results (OPS-71) took."""
         budget = get_settings().evidence_summary_max_chars - knowledge_chars
         evidence = EvidenceService(self.session, budget)
-        pack = find_evidence_ids(evidence.summary(incident_id).text)
+        pack = evidence.summary(incident_id).evidence_ids
         result.change_markers = len(evidence.change_markers(incident_id))
         cited_ids, cited_groups = set(cited), self._groups_of(cited)
         pack_ids, pack_groups = set(pack), self._groups_of(pack)

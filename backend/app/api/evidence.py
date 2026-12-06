@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from app.api.incidents import IncidentId
 from app.db.session import get_db
-from app.evidence.ids import find_evidence_ids
 from app.schemas.error_group import ErrorGroupRead
 from app.schemas.evidence import (
     EvidenceRead,
@@ -106,5 +105,5 @@ def get_evidence_summary(incident_id: IncidentId, service: Service) -> EvidenceS
         groups_included=summary.groups_included,
         groups_omitted=summary.groups_omitted,
         redaction_counts=summary.redaction_counts,
-        evidence_ids=find_evidence_ids(summary.text),
+        evidence_ids=summary.evidence_ids,
     )
