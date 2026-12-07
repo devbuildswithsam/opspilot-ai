@@ -268,6 +268,18 @@ jobs:
           assert "ALR-2012" in body["result"]["result"]
           PY
 
+      - name: The API examples run as written, with a token only (OPS-96)
+        run: |
+          export OPSPILOT_TOKEN="$(cat "$HOME/opspilot.token")"
+          python3 examples/api/investigate.py | tee example-py.txt
+          grep -q '^Citations: [0-9]* of [0-9]* valid' example-py.txt
+          grep -q '^Suspected causes' example-py.txt
+          # bash + curl + jq. A fresh HOME, so curl doesn't read the session
+          # cookie from ~/.curlrc: the example must work with the token alone.
+          env HOME="$(mktemp -d)" bash examples/api/investigate.sh | tee example-sh.txt
+          grep -q '^Citations: [0-9]* of [0-9]* valid' example-sh.txt
+          grep -q '^Suspected causes' example-sh.txt
+
       - name: The worker runs background jobs
         run: |
           docker compose exec -T backend python -m app.scripts.demo_job --seconds 0 | tee demo.txt

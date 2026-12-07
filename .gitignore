@@ -37,6 +37,8 @@ uploads/
 *.log
 # ...except the synthetic sample logs, which are committed test data (OPS-17).
 !sample_data/logs/**/*.log
+# ...and the API example's synthetic log (OPS-96).
+!examples/api/sample.log
 # ...and the evaluation scenarios' generated logs (OPS-34).
 !evaluation/scenarios/*/logs/*.log
 
@@ -51,3 +53,6 @@ desktop.ini
 
 # Claude Code local settings (personal, may hold machine-specific values)
 .claude/settings.local.json
+
+# The Prometheus example's scrape token (OPS-96): a secret, never committed.
+examples/monitoring/metrics_token

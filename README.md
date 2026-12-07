@@ -289,6 +289,7 @@ Notes:
 - **Integrations:** Jira, Grafana and a CRM are on `mock` in Docker. To connect your own test accounts, see the set-up guides in [docs/development.md](docs/development.md).
 - **AI clients through MCP:** [Use OpsPilot from an AI client](#use-opspilot-from-an-ai-client-mcp).
 - **Measure it:** run the [evaluation](#evaluation) with `docker compose run --rm evaluation`.
+- **Script it:** [examples/](examples/) has API scripts, provider snippets, MCP client configs, a Prometheus config and redaction rules.
 - **Understand it:** [architecture](docs/architecture.md), [security](docs/security.md), [features and API](docs/features-and-api.md).
 
 ## Use a real LLM (optional)
@@ -606,6 +607,7 @@ The full plan is in the [specification](docs/spec/opspilot-spec-v2.md#14-phased-
 | [Performance](docs/performance.md) | The benchmark (`python -m app.scripts.benchmark`): 5,000 incidents, 200,000 log lines; p50/p95 per path, before and after the OPS-92 fixes |
 | [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0018) |
 | [Specification v2](docs/spec/opspilot-spec-v2.md) | Vision, requirements, architecture and roadmap |
+| [Examples](examples/) | Scripts for the API (Python, PowerShell, bash), LLM provider snippets, MCP client configs, Prometheus and Langfuse, custom redaction rules |
 | [Contributing](CONTRIBUTING.md) | How to set up, the checks and rules a PR must pass, and how to add a setting, parser, scenario or adapter; [Code of Conduct](CODE_OF_CONDUCT.md) |
 | [Learning log](docs/learning-log.md) | What was learned while building each story |
 | [Release notes](docs/releases/) | What each version contains |
