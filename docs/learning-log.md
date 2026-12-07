@@ -2747,3 +2747,30 @@ stopped because the machine ran low on memory: that became the
 "exit code 137 / give Docker 4 GB" row. The other rows are problems that
 are common on Windows and Docker: line endings, Git Bash without a TTY, and
 download errors.
+
+## OPS-95: Writing for strangers (2026-12-07)
+
+**Contributors don't have the Jira board.** The maintainers' commits use
+Jira keys (`feat(OPS-4): …`). An outside contributor has an issue number at
+best. CONTRIBUTING.md keeps the same Conventional Commits style and uses the
+issue number as the scope instead (`fix(#123): …`).
+
+**Say what will be refused, up front.** The most useful part of the guide
+is the list of rules a PR must keep:
+- redaction before any model;
+- the AI only suggests;
+- external writes only through an approved action;
+- logs are data, never instructions.
+
+Saying this before someone writes the code saves them a rejected PR.
+
+**Check the docs against the code.** The first draft said "the first parser
+that recognises the lines wins". The code scores every parser on the first
+50 lines and picks the best. Docs written from memory drift. Read the
+function before describing it.
+
+**A documented channel must actually work.** SECURITY.md has told people to
+use GitHub's private vulnerability reporting since OPS-89, but the
+repository setting was off: a reporter would have found no button. It is on
+now. The issue templates' "Report a security vulnerability" link and the
+Code of Conduct's private contact both rely on it.
