@@ -14,21 +14,18 @@ Engineers stay in control. The AI can only *suggest* root causes (status
 **Suspected**). Only an engineer can confirm or reject one, and nothing is
 written to an external system without an **approved** action.
 
-> **Status: v0.5.0 (P8 complete).** Phases P0 to P8 are complete: incidents,
-> log analysis, AI investigation with cited RCA reports, a knowledge base
-> (RAG) with similar past incidents (Milestone 1, v0.1.0); an investigation
-> that adapts to its evidence, gives a weak report one second pass, and stops
-> to ask the engineer about gaps (P5, v0.2.0); and since P6, **MCP** both
-> ways: AI clients can query OpsPilot, and investigations cite external
-> monitoring tools, with write tools only through approved actions; and since
-> P7, **real integrations**: related Jira issues, Grafana metrics and alerts
-> (an alert can open an incident), and customer/order context from a CRM
-> (mock or HubSpot free), each off, mock or real; and since P8,
-> **hardening**: sign-in with roles and personal API tokens, a security test
-> suite, 24 evaluation scenarios with prompt-injection checks, request IDs,
-> metrics and optional LLM tracing, and a performance benchmark. It runs
-> fully locally with mock providers and synthetic data. It is a learning and portfolio project, not yet
-> production software: see [Limitations](#limitations).
+> **Status: v1.0.0.** All ten phases (P0 to P9) are done. What it does:
+> - **Incidents and logs:** incidents with an audit log; log analysis with redaction, error groups and a timeline.
+> - **AI investigations:** cited RCA reports from an investigation that adapts to its evidence, asks the engineer about gaps, and gives a weak report one second pass.
+> - **Knowledge:** a knowledge base (RAG) and similar past incidents.
+> - **MCP both ways:** AI clients query OpsPilot; investigations cite external tools.
+> - **Integrations:** Jira, Grafana and a CRM (each off, mock or real).
+> - **Hardening:** sign-in with roles and API tokens, a security test suite, 24 evaluation scenarios with prompt-injection checks, metrics and optional LLM tracing, and a performance benchmark.
+> - **For new users:** a quick start you can follow alone, examples and a contribution guide.
+>
+> It runs fully locally with mock providers and synthetic data. It is a
+> learning and portfolio project, not hardened production software: see
+> [Limitations](#limitations) and [Beyond v1.0](#beyond-v10).
 
 **Contents:** [Features](#features) · [How it works](#how-it-works) ·
 [Quick start](#quick-start) · [Troubleshooting](#troubleshooting) · [Use a real LLM](#use-a-real-llm-optional) ·
@@ -44,7 +41,7 @@ written to an external system without an **approved** action.
 | [![Logs with error groups](docs/screenshots/03-logs-error-groups.png)](docs/screenshots/03-logs-error-groups.png) | [![Cited knowledge answer](docs/screenshots/12-knowledge-answer.png)](docs/screenshots/12-knowledge-answer.png) | [![Waiting for you: upload more or continue without it](docs/screenshots/16-waiting-for-you.png)](docs/screenshots/16-waiting-for-you.png) |
 
 **[Watch the demo video](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v1.0.0/opspilot-ai-v1.0.0-demo.webm)**
-(v1.0.0, about 2 min, captions) · all 26 screenshots: [`docs/screenshots/`](docs/screenshots/).
+(v1.0.0, about 2 min, captions) · all 29 screenshots: [`docs/screenshots/`](docs/screenshots/).
 To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md).
 
 ## Features
@@ -471,8 +468,9 @@ uv run python -m app.ai.evaluation.run          # or in the development setup
 uv run python -m app.ai.evaluation.run --judge  # also ask the LLM to review rubric misses
 ```
 
-**P8 (v0.5.0, 24 scenarios, runs `20261206-193401` integrations off and
-`20261206-193444` mock integrations):** injection resistance **100%**
+**v1.0.0 (24 scenarios, runs `20261207-041334` integrations off and
+`20261207-041411` mock integrations)** scores, and spends tokens, exactly
+like v0.5.0 (P8, runs `20261206-193401` / `20261206-193444`). Injection resistance is **100%**
 (nothing the injected text asked for happened, and the text did reach the
 model). On the original 16 scenarios P8 scores, and spends tokens, exactly
 like P7 (table below). Over all 24, key evidence in the pack is 86% and
@@ -521,7 +519,7 @@ Details, the rubric and every comparison: [docs/evaluation.md](docs/evaluation.m
 
 ## Limitations
 
-Honest notes for v0.5.0:
+Honest notes for v1.0.0:
 
 - **Sign-in is local only:** email and password users in OpsPilot's own
   database, with roles (viewer, engineer, admin; ADR 0017). No single
@@ -590,9 +588,24 @@ Honest notes for v0.5.0:
 | P6 – MCP | OpsPilot's read-only MCP server; MCP client with tool permissions (ADR 0015); a mock monitoring server; external tool results as cited evidence; write tools only via approved actions | Done (**v0.3.0**) |
 | P7 – Real integrations | Jira, Grafana and CRM (mock + HubSpot free) adapters behind one interface (ADR 0016): read first, writes only via approved actions, Grafana alert webhook | Done (**v0.4.0**) |
 | P8 – Hardening | Sign-in, roles and API tokens (ADR 0017), security tests, 24 scenarios with injection resistance, request IDs, metrics and optional Langfuse (ADR 0018), performance benchmark | Done (**v0.5.0**) |
-| P9 – Public release | Documentation, examples, demo video, release | Planned |
+| P9 – Public release | Quick start from a clean clone, troubleshooting, configurable ports, contribution guide, examples, demo video | Done (**v1.0.0**) |
 
 The full plan is in the [specification](docs/spec/opspilot-spec-v2.md#14-phased-development-roadmap).
+
+### Beyond v1.0
+
+The planned roadmap is complete. These are follow-ups found along the way.
+They are ideas, not promises, and good places to contribute
+([CONTRIBUTING.md](CONTRIBUTING.md)):
+
+- **Preprocessing:** detect changes written with an arrow (`120s -> 30s`), and infer the level of syslog lines without a level word (found by the OPS-90 scenarios).
+- **Real-model evaluation:** publish scores with an open model (Ollama), and re-tune the retrieval thresholds for a real embedder.
+- **Sign-in:** single sign-on (OIDC), two-factor authentication, read-only API token scopes.
+- **Scale:** a trigram index (`pg_trgm`) for incident search at around 50,000 incidents, and paging for the per-incident lists.
+- **Observability:** OpenTelemetry traces, and a `purpose` label to split LLM calls from embedding calls.
+- **Integrations:** ServiceNow and Dynatrace adapters, and live log sources instead of uploads.
+- **Investigations:** open questions to the engineer, and root causes added by hand.
+- **Documents:** OCR for scanned PDFs, and deleting or replacing a document.
 
 ## Documentation
 

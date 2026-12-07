@@ -2829,3 +2829,22 @@ frames can be looked through like a photo album:
 recording don't fit comfortably in 12 GB. Stopping the everyday stack
 (`docker compose stop`, data kept) before recording, and starting it again
 afterwards, was simpler than tuning limits.
+
+## OPS-98: Releasing v1.0.0 (2026-12-07)
+
+**A release is a check, not just a tag.** Before tagging, the evaluation ran
+again on fresh databases. It matched v0.5.0 token for token, which proves
+that P9's documentation and port changes didn't touch what the model sees.
+
+**One version number, many files.** The version lives in the backend
+package, its lock file, the frontend package and its lock file, and a few
+docs with sample output. Searching for the old number (`0.5.0`) before the
+release found them all.
+
+**Release notes double as the GitHub release body.** That's why their links
+are absolute and point at the `v1.0.0` tag: they keep working from the
+release page and after `main` moves on.
+
+**Say what's not done.** "Beyond v1.0" lists the follow-ups found along the
+way (arrow-style changes, single sign-on, OpenTelemetry, …) as ideas, not
+promises, so a reader knows where the edges are.

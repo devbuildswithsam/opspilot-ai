@@ -324,14 +324,23 @@ questions past their deadline.
 
 ## 9. Evaluation
 
-`evaluation/scenarios/` holds 16 synthetic incidents with a known, planted
-root cause and a hand-written answer key. `python -m app.ai.evaluation.run`
+`evaluation/scenarios/` holds 24 synthetic incidents with a known, planted
+root cause (two of them prompt-injection attacks) and a hand-written answer key. `python -m app.ai.evaluation.run`
 runs a real investigation for each (leaving nothing in the database), scores
 root cause hits, citation validity, key evidence recall, key evidence in the
 pack, retrieval recall@k and MRR, and writes `evaluation/results/<run>.md`.
 See [evaluation](evaluation.md).
 
 ## 10. What comes next
+
+**v1.0.0: the planned roadmap is complete.** P9, the public release, added:
+- a quick start tested from a clean clone, with host ports that can be changed in `.env`;
+- a contribution guide;
+- examples (API scripts, provider snippets, MCP, Prometheus, redaction), which CI runs;
+- a demo video.
+
+The architecture didn't change in P9. Follow-ups are listed in the README under
+[Beyond v1.0](../README.md#beyond-v10).
 
 P8 (v0.5.0) is done: hardening.
 
@@ -340,7 +349,6 @@ P8 (v0.5.0) is done: hardening.
 - **Observability** (ADR 0018). The middleware (`app/api/middleware.py`) gives every request an ID, which also goes into its log lines and the jobs it queues. Logs can be text or JSON. `/api/metrics` serves Prometheus text, and optional Langfuse tracing receives redacted prompts.
 - **Performance.** A benchmark with before/after numbers ([performance](performance.md)). Log entries are stored with `COPY`.
 
-Next: the P9 public release (documentation, examples, demo video, v1.0.0). See the [roadmap](../README.md#roadmap).
 
 P7 (v0.4.0) is done: real integrations behind one adapter interface (ADR
 0016). Jira (related issues as evidence; an approved defect creates the

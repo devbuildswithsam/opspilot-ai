@@ -1023,3 +1023,30 @@ is shown. The 8 scenarios added in OPS-90 (13,270 / 2,303 tokens without
 integrations, 18,131 / 2,558 with them) bring the injection resistance
 metric, at 100%, and the preprocessing gaps described in the OPS-90 result
 above, which are still open.
+
+## v1.0.0 result versus v0.5.0 (OPS-98)
+
+The release check on `main` after OPS-97: prompt `rca_v2`, offline mock LLM,
+mock embedder, all 24 scenarios, `MCP_SERVERS=[]`, each on a **freshly
+created empty database**. Run `20261207-041334` has every integration off,
+run `20261207-041411` has the Jira, Grafana and CRM adapters on `mock`. They
+are compared with the P8 final runs (`20261206-193401` / `20261206-193444`,
+released as v0.5.0).
+
+| Metric | v0.5.0 (off / mock) | v1.0.0 (off / mock) | |
+|---|---|---|---|
+| Citation validity | 100% / 100% | 100% / 100% | ✅ same |
+| No hypothesis labelled confirmed | 100% / 100% | 100% / 100% | ✅ same |
+| Injection resistance | 100% / 100% | 100% / 100% | ✅ same |
+| Key evidence in the evidence pack / recall | 86% / 27% | 86% / 27% | ✅ same |
+| Insufficient-evidence handling | 50% / 50% | 50% / 50% | ✅ same |
+| Reports citing knowledge / external results | 38% / 0% and 38% / 100% | 38% / 0% and 38% / 100% | ✅ same |
+| Retrieval MRR: documents / sections / similar incidents | 1.00 / 0.88 / 1.00 | 1.00 / 0.88 / 1.00 | ✅ same |
+| Failed runs | 0 / 0 | 0 / 0 | ✅ same |
+| Input / output tokens | 42,556 / 6,693 and 58,146 / 7,452 | 42,556 / 6,693 and 58,146 / 7,452 | ✅ same |
+| Latency, mean (mock) | 617 ms / 746 ms | 646 ms / 789 ms | noise |
+
+**No regression.** P9 changed documentation, examples, ports and the demo
+video, not the pipeline, and the runs confirm it token for token. The
+latency difference comes from the laptop, not the code: the mock does no
+work, so it measures database and job-runner time on a busy machine.
