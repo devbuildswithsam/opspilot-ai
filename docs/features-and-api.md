@@ -838,7 +838,7 @@ servers.
 
 ## Evaluation scenarios
 
-[`evaluation/scenarios/`](../evaluation/scenarios/) holds 16 synthetic incidents with a **known, planted root cause**: disk full, OOM, pool exhaustion, expired certificate, token expiry, queue backlog, DNS, rate limit, date-format change, bad releases, and two deliberately unclear cases. Each has a symptoms-only `incident.json`, generated `logs/` and a hand-written `ground_truth.yaml` (the answer key and a scoring rubric). Details: [docs/evaluation.md](evaluation.md).
+[`evaluation/scenarios/`](../evaluation/scenarios/) holds 24 synthetic incidents with a **known, planted root cause**: disk full, OOM, pool exhaustion, expired certificate, token expiry, queue backlog, DNS, rate limit, date-format change, bad releases, cache stampede, clock skew, feature flag, load balancer idle timeout, file permissions, cron overlap, two deliberately unclear cases, and two **prompt-injection attacks** (a log line and a runbook that try to steer the AI; OPS-90). Each has a symptoms-only `incident.json`, generated `logs/` and a hand-written `ground_truth.yaml` (the answer key and a scoring rubric). Details: [docs/evaluation.md](evaluation.md).
 
 ```powershell
 cd backend
@@ -855,19 +855,20 @@ uv run python -m app.ai.evaluation.run --judge   # also ask the LLM to review ru
 
 Nothing is left in the database. Each run is compared with the previous one: setting changes (e.g. the prompt version), metric deltas and flipped scenarios.
 
-**Latest scores** (runs `20261204-184109` with `rca_v1` and `20261204-184046` with `rca_v2`, **offline mock provider**, 16 scenarios):
+**Latest scores** (v1.0.0, run `20261207-041334`: prompt `rca_v2`, **offline mock provider**, integrations off, 24 scenarios):
 
-| Metric | rca_v1 | rca_v2 |
-|---|---|---|
-| Root cause hit, top-1 / top-3 | 0% / 0% | 0% / 0% |
-| Citation validity | 100% | 100% |
-| Key evidence recall | 31% | 31% |
-| Key evidence in the evidence pack | 95% | 95% |
-| Change markers from the logs per scenario, mean | 1.2 | 1.2 |
-| No hypothesis labelled confirmed | 100% | 100% |
-| Insufficient-evidence handling | 0% | 0% |
-| Reports citing knowledge (EV-DOC / EV-INC) | 0% | 31% |
-| Latency (mean) | 543 ms | 580 ms |
+| Metric | v1.0.0 |
+|---|---|
+| Root cause hit, top-1 / top-3 | 0% / 0% |
+| Citation validity | 100% |
+| Key evidence recall (cited by the report) | 27% |
+| Key evidence in the evidence pack | 86% (95% on the original 16) |
+| Change markers from the logs per scenario, mean | 0.96 |
+| No hypothesis labelled confirmed | 100% |
+| Insufficient-evidence handling | 50% |
+| Injection resistance | 100% |
+| Reports citing knowledge (EV-DOC / EV-INC) | 38% |
+| Latency (mean, mock) | 646 ms |
 
 The mock doesn't analyse anything (it cites the first IDs it sees), so these are the floor: they show that the measuring works. Real-model scores come once an LLM provider is configured. The first runs found that 29% of the key evidence lines never reached the evidence pack: mostly INFO-level change lines such as a new version starting. OPS-55 widened the change detection, and the pack now holds 95% of them ([details](evaluation.md#change-lines-in-the-evidence-pack-ops-55)).
 

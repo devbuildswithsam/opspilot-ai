@@ -34,7 +34,7 @@ Compose starts it as the `worker` service. See
 [ADR 0009](decisions/0009-postgres-backed-background-jobs.md).
 
 - Health check: <http://127.0.0.1:8000/api/health> returns
-  `{"status": "ok", "version": "0.5.0", "database": "ok"}`. If the database is
+  `{"status": "ok", "version": "1.0.0", "database": "ok"}`. If the database is
   down, you get `"status": "degraded", "database": "unavailable"` (still HTTP 200).
 - Interactive API docs: <http://127.0.0.1:8000/docs>
 - Stop the database with `docker compose stop db` (data is kept), or delete

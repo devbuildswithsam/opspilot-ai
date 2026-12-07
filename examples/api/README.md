@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File examples\api\investigate.ps1
 **You should see** (with the mock LLM):
 
 ```text
-OpsPilot 0.5.0 at http://localhost:8080
+OpsPilot 1.0.0 at http://localhost:8080
 Created INC-10016 (id 16)
 Uploaded sample.log (log file 3), waiting for it to be parsed...
 Parsed: 300 entries, format text
