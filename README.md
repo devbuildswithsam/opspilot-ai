@@ -31,7 +31,7 @@ written to an external system without an **approved** action.
 > production software: see [Limitations](#limitations).
 
 **Contents:** [Features](#features) · [How it works](#how-it-works) ·
-[Quick start](#quick-start) · [Use a real LLM](#use-a-real-llm-optional) ·
+[Quick start](#quick-start) · [Troubleshooting](#troubleshooting) · [Use a real LLM](#use-a-real-llm-optional) ·
 [MCP](#use-opspilot-from-an-ai-client-mcp) ·
 [Configuration](#configuration) · [Sample data and scripts](#sample-data-and-scripts) ·
 [Evaluation](#evaluation) · [Limitations](#limitations) · [Roadmap](#roadmap) ·
@@ -147,35 +147,67 @@ each was chosen: [decision notes](docs/decisions/).
 
 ## Quick start
 
-You only need [Docker](https://docs.docker.com/get-docker/) (Docker Desktop
-on Windows or macOS) and Git. No API keys: the defaults use built-in mock
-providers.
+About 15 minutes, most of it the first build. No API keys: the defaults use
+built-in mock providers and fictional sample data. Each step ends with what
+you should see; if you see something else, check
+[Troubleshooting](#troubleshooting).
+
+### 1. What you need
+
+- **Docker** with Compose **2.24 or newer**: [Docker Desktop](https://docs.docker.com/get-docker/) on Windows or macOS, or Docker Engine with the Compose plugin on Linux. Check with `docker compose version`.
+- **Git.**
+- **About 4 GB of memory for Docker** and **6 GB of free disk** (images and build cache).
+- **Free ports on your machine:** 8080 (the app), 8000 (the API), 8001 and 8002 (MCP) and 5432 (PostgreSQL). If one is taken, you can choose another (step 2).
+
+### 2. Get the code and the settings
 
 ```bash
 git clone https://github.com/devbuildswithsam/opspilot-ai.git
 cd opspilot-ai
 cp .env.example .env              # PowerShell: Copy-Item .env.example .env
+```
+
+Nothing in `.env` needs a value for the quick start: an empty setting uses
+its default.
+
+If a port is already in use on your machine, set another one in `.env`. For
+example, `OPSPILOT_WEB_PORT=18080` serves the app on
+<http://localhost:18080>. The other ports are `OPSPILOT_API_PORT`,
+`OPSPILOT_MCP_PORT`, `OPSPILOT_MONITORING_PORT` and `POSTGRES_PORT`. Use your
+port wherever this guide says 8080 (or 8000, …).
+
+### 3. Start it
+
+```bash
 docker compose up --build -d --wait
 ```
 
-The first build takes a few minutes. `--wait` returns once the four services
-report *healthy*;
-check with `docker compose ps`. The backend applies the database migrations
-itself.
+The first build downloads and builds the images: about 5 to 10 minutes.
+Later starts take seconds. `--wait` returns once every service reports
+*healthy*. The backend applies the database migrations itself.
 
-Sign-in is on, so create your first user, an admin (you type the password,
-12+ characters, at a hidden prompt):
+**You should see** six lines ending in `Healthy`: `db`, `backend`, `worker`,
+`mcp`, `mcp-monitoring` and `frontend`. Check at any time with
+`docker compose ps`. Then <http://localhost:8080/api/health> answers
+`{"status":"ok","version":"…","database":"ok"}`.
+
+### 4. Create the first admin
+
+Sign-in is on. Create your first user, an admin. You type the password, at
+least 12 characters, twice at a hidden prompt:
 
 ```bash
 docker compose exec backend python -m app.scripts.users create you@example.com --role admin
 ```
 
-Admins add more people on the **Users** page, as viewers (read only),
-engineers or admins. For a private demo on your own machine you can turn
-sign-in off with `AUTH_ENABLED=false` in `.env`.
+**You should see** `Created admin you@example.com (id 1).` Admins add more
+people later on the **Users** page, as viewers (read only), engineers or
+admins.
 
-Load the sample data (fictional incidents, their reviews, four knowledge base
-documents) and make the incidents searchable as "similar incidents":
+### 5. Load the sample data
+
+Fictional incidents and their reviews, and four knowledge base documents.
+The last command makes the incidents searchable as "similar incidents".
 
 ```bash
 docker compose exec backend python -m app.scripts.seed
@@ -183,41 +215,81 @@ docker compose exec backend python -m app.scripts.load_documents
 docker compose exec backend python -m app.scripts.embed_incidents
 ```
 
-All three are safe to run again. `seed` should report `created 15`,
-`load_documents` `uploaded 4` (the `worker` service ingests them within
-seconds; its hint about `uv run … worker` is for setups without Docker) and
-`embed_incidents` `embedded 15`. Then open:
+**You should see:**
+- `seed`: `created 15`.
+- `load_documents`: `uploaded 4`. The `worker` service ingests them within seconds; its hint about `uv run … worker` is only for setups without Docker.
+- `embed_incidents`: `embedded 15`.
+
+All three are safe to run again: then they report what already exists.
+
+### 6. Sign in and investigate an incident
+
+1. Open <http://localhost:8080> and sign in with the email and password from step 4.
+   **You should see** the incident list with 15 incidents.
+2. Open **INC-10025** (*POS transactions failing intermittently*), go to **Logs**, and upload its two sample log files from `sample_data/logs/INC-10025/` (`payment-gateway.log` and `pos-terminals.jsonl`).
+   **You should see** "Uploaded …" for each file; seconds later, error groups appear.
+3. Go to **Investigations** and press **Investigate**.
+   **You should see** the steps run live. After a few seconds there is a report with **Citations: 14 of 14 valid**, findings that link to log lines, error groups, an SOP and the similar past incident INC-10011, and a **Suspected** cause.
+
+With the mock LLM, the report is a clearly labelled placeholder that cites
+what it was shown. For a real analysis, see
+[Use a real LLM](#use-a-real-llm-optional).
+
+The [demo script](docs/demo-script.md) continues from here:
+- the evidence behind each citation;
+- deciding on the root cause;
+- approving an action;
+- the knowledge base.
+
+Other useful pages:
 
 | What | URL |
 |---|---|
 | **OpsPilot AI** | <http://localhost:8080> |
 | Knowledge base | <http://localhost:8080/knowledge> |
 | System status | <http://localhost:8080/status> |
-| API health | <http://localhost:8080/api/health> |
-| API docs (Swagger, try every endpoint) | <http://localhost:8000/docs> |
+| API docs (Swagger, try every endpoint; sign in on :8080 first, or use a token) | <http://localhost:8000/docs> |
 
-**Next:** follow the [demo script](docs/demo-script.md): open INC-10025,
-upload its two sample log files from `sample_data/logs/INC-10025/`, press
-**Investigate**, review the cited report, decide on the root cause and approve
-an action.
-
-Everyday commands:
+### Everyday commands
 
 ```bash
 docker compose ps                 # status of each service
 docker compose logs -f backend    # follow a service's logs (or: worker)
-docker compose down               # stop (data is kept)
+docker compose stop               # stop (data is kept); docker compose start to resume
+docker compose down               # stop and remove the containers (data is kept)
 docker compose down -v            # stop and DELETE all data (database, uploads)
+git pull; docker compose up --build -d --wait   # update to the latest version
 ```
 
 Notes:
 
-- **Ports** 5432, 8000 and 8080 must be free, and they are bound to
-  `127.0.0.1` only (reachable from your machine, not your network). If you
-  already run a PostgreSQL on 5432, stop it first.
-- **Volume names** start with the folder name (`opspilot-ai_pgdata`). Two
-  clones in folders with the same name share their data.
+- **All ports are bound to `127.0.0.1` only.** They are reachable from your machine, not from your network.
+- **Volume names start with the folder name** (`opspilot-ai_pgdata`). A second clone in a folder with a different name gets its own data; with other ports in its `.env`, it can run next to the first.
 - **Without Docker** (for development): see [docs/development.md](docs/development.md).
+
+### Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `Bind for 127.0.0.1:8080 failed: port is already allocated`, or `ports are not available` | Something else uses that port: another program, a PostgreSQL of your own on 5432, or a second copy of OpsPilot. Stop it, or choose another port in `.env` (step 2). Then run `docker compose up -d --wait` again. |
+| `failed to resolve source metadata`, `TLS handshake timeout` or another download error during the build | Usually a short network or Docker DNS problem. Run `docker compose pull db` and then the same `up` command again. Behind a company proxy, set the proxy in Docker Desktop (Settings → Resources → Proxies). |
+| The build stops, or a container exits with code 137 | Docker ran out of memory. Give it at least 4 GB (Docker Desktop: Settings → Resources; with WSL 2, the `memory=` line in `%UserProfile%\.wslconfig`) and close other heavy programs. |
+| `exec ./docker-entrypoint.sh: no such file or directory` in the backend logs (Windows) | The files were checked out with Windows line endings, so the script can't run in Linux. Clone again with `git clone --config core.autocrlf=false …`. The repository's `.gitattributes` normally prevents this. |
+| `the input device is not a TTY` when creating the admin (Git Bash) | Run the command in PowerShell or Windows Terminal, or start it with `winpty docker compose exec …`. Without any terminal: `echo "your-password" \| docker compose exec -T backend python -m app.scripts.users create you@example.com --role admin --password-stdin`. |
+| `--wait` fails, or a service stays `unhealthy` or `starting` | See why: `docker compose logs backend` (or `db`, `worker`). Wrong values in `.env` stop the backend with a clear message about the setting. On a slow first start, just run the same `up` command again. |
+| `connection refused` or `could not connect to server` from a script | The database or backend is not ready yet. Wait for `docker compose ps` to show *healthy*, then try again. |
+| No account to sign in with | Create the first admin (step 4). Admins create the other users. |
+| A forgotten password | `docker compose exec backend python -m app.scripts.users set-password you@example.com` (this also signs that user out everywhere). |
+| `Too many failed sign-ins. Wait … minutes and try again.` | Failed sign-ins are rate-limited (`AUTH_LOCKOUT_MINUTES`). Wait, or reset the password as above. |
+| You see an older version of the app after `git pull` | Rebuild: `docker compose up --build -d --wait`. With the Grafana demo: `docker compose --profile grafana up --build -d --wait`. |
+
+### Next steps
+
+- **A real LLM:** [Use a real LLM](#use-a-real-llm-optional). Groq or Gemini (free tiers), or Ollama locally.
+- **Integrations:** Jira, Grafana and a CRM are on `mock` in Docker. To connect your own test accounts, see the set-up guides in [docs/development.md](docs/development.md).
+- **AI clients through MCP:** [Use OpsPilot from an AI client](#use-opspilot-from-an-ai-client-mcp).
+- **Measure it:** run the [evaluation](#evaluation) with `docker compose run --rm evaluation`.
+- **Understand it:** [architecture](docs/architecture.md), [security](docs/security.md), [features and API](docs/features-and-api.md).
 
 ## Use a real LLM (optional)
 
