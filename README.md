@@ -43,8 +43,8 @@ written to an external system without an **approved** action.
 |---|---|---|
 | [![Logs with error groups](docs/screenshots/03-logs-error-groups.png)](docs/screenshots/03-logs-error-groups.png) | [![Cited knowledge answer](docs/screenshots/12-knowledge-answer.png)](docs/screenshots/12-knowledge-answer.png) | [![Waiting for you: upload more or continue without it](docs/screenshots/16-waiting-for-you.png)](docs/screenshots/16-waiting-for-you.png) |
 
-**[Watch the demo video](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v0.1.0/opspilot-ai-v0.1.0-demo.webm)**
-(v0.1.0, 1 min 40 s) · all 26 screenshots: [`docs/screenshots/`](docs/screenshots/).
+**[Watch the demo video](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v1.0.0/opspilot-ai-v1.0.0-demo.webm)**
+(v1.0.0, about 2 min, captions) · all 26 screenshots: [`docs/screenshots/`](docs/screenshots/).
 To try it yourself in ten minutes, follow the [demo script](docs/demo-script.md).
 
 ## Features
