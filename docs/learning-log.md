@@ -2774,3 +2774,32 @@ use GitHub's private vulnerability reporting since OPS-89, but the
 repository setting was off: a reporter would have found no button. It is on
 now. The issue templates' "Report a security vulnerability" link and the
 Code of Conduct's private contact both rely on it.
+
+## OPS-96: Examples that are run, not just written (2026-12-07)
+
+**An example nobody ran is a guess.** Each example was run once as written:
+- the three API scripts against a throwaway backend;
+- the redaction script with the example rules;
+- Prometheus with the example config (target UP, `opspilot_info` read);
+- the stdio MCP config, started exactly as the JSON says.
+
+The first run of the Python script found two wrong field names (`code`
+instead of `external_ref`, `text` instead of `question`). Reading the
+schemas would have found them too, but running found them faster.
+
+**CI keeps them true.** Examples rot when the API changes. CI now runs the
+Python and bash scripts against the real Docker stack. The bash script runs
+with an empty `HOME`, so curl can't fall back on the session cookie in
+`~/.curlrc`: the example must work with the token alone. The config snippets
+are loaded as real `Settings`, so a renamed setting breaks a test, not a
+user.
+
+**PowerShell 5.1 has no `-Form`.** Uploading a file with `Invoke-RestMethod`
+needs PowerShell 7. .NET's `HttpClient` with `MultipartFormDataContent`
+works in both, so the example uses that.
+
+**Keep secrets out of examples by design.**
+- Snippets leave keys empty, and a test fails if one gets a value.
+- The MCP config uses `${OPSPILOT_TOKEN}`, which the client expands from the environment.
+- Prometheus reads its token from a file that `.gitignore` excludes.
+- A fake key that looks real (`sk_live_…`) can also trip GitHub's secret scanning, so the redaction sample uses an obviously fake password.
