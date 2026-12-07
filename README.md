@@ -35,7 +35,7 @@ written to an external system without an **approved** action.
 [MCP](#use-opspilot-from-an-ai-client-mcp) ·
 [Configuration](#configuration) · [Sample data and scripts](#sample-data-and-scripts) ·
 [Evaluation](#evaluation) · [Limitations](#limitations) · [Roadmap](#roadmap) ·
-[Documentation](#documentation)
+[Documentation](#documentation) · [Contributing](#contributing)
 
 ![RCA report with clickable evidence citations](docs/screenshots/07-rca-report.png)
 
@@ -606,16 +606,22 @@ The full plan is in the [specification](docs/spec/opspilot-spec-v2.md#14-phased-
 | [Performance](docs/performance.md) | The benchmark (`python -m app.scripts.benchmark`): 5,000 incidents, 200,000 log lines; p50/p95 per path, before and after the OPS-92 fixes |
 | [Decision notes](docs/decisions/) | Why each technology and design was chosen (ADRs 0001–0018) |
 | [Specification v2](docs/spec/opspilot-spec-v2.md) | Vision, requirements, architecture and roadmap |
+| [Contributing](CONTRIBUTING.md) | How to set up, the checks and rules a PR must pass, and how to add a setting, parser, scenario or adapter; [Code of Conduct](CODE_OF_CONDUCT.md) |
 | [Learning log](docs/learning-log.md) | What was learned while building each story |
 | [Release notes](docs/releases/) | What each version contains |
 | [`sample_data/`](sample_data/README.md), [`frontend/`](frontend/README.md) | The sample data; the frontend's pages and layout |
 
 ## Contributing
 
-Every change goes through a branch and a pull request; `main` is protected
-and CI (backend, frontend and a full Docker Compose run) must pass. See the
-[Git workflow](docs/git-workflow.md) for branch names, commit format and the
-PR flow, and [docs/development.md](docs/development.md) to set up.
+Contributions are welcome: bug reports, docs, evaluation scenarios, log
+parsers, integration adapters. Start with [CONTRIBUTING.md](CONTRIBUTING.md):
+- set-up and the checks a pull request must pass;
+- the safety rules no change may break;
+- step-by-step guides for the most common additions.
+
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Open a
+[bug report or feature request](https://github.com/devbuildswithsam/opspilot-ai/issues/new/choose),
+and report security problems privately ([SECURITY.md](SECURITY.md)).
 
 ## Data notice
 
