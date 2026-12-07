@@ -79,7 +79,8 @@ def test_the_compose_profile_is_optional_and_local():
     services = compose["services"]
     for name in ("grafana", "grafana-seed"):
         assert services[name]["profiles"] == ["grafana"]  # not in the default stack
-    assert services["grafana"]["ports"] == ["127.0.0.1:3000:3000"]
+    # Local only; the host port can be changed in .env (OPS-94), 3000 by default.
+    assert services["grafana"]["ports"] == ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
     env = services["grafana"]["environment"]
     assert env["GF_ANALYTICS_REPORTING_ENABLED"] == "false"
     assert env["GF_USERS_ALLOW_SIGN_UP"] == "false"

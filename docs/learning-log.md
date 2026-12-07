@@ -2717,3 +2717,33 @@ that tests don't.
 still a secret, even from a throwaway database, so the screenshot was retaken
 after dismissing it. The users in it are fictional, and the database was
 dropped afterwards.
+
+## OPS-94: Following your own README (2026-12-07)
+
+**Follow it literally, on a clean clone.** The README was written step by
+step as the project grew, and each part had been tested. Read from the top
+as a new user, it still had gaps:
+- It said "four services" become healthy; there are six.
+- It never said how much memory and disk Docker needs.
+- It had no way out when a port was taken.
+
+A fresh `git clone` in its own folder (so its own Docker volumes) shows what
+a stranger would hit.
+
+**Make the obstacle configurable instead of only documenting it.** The test
+clone couldn't start next to the running copy, because both wanted ports
+8080, 8000 and 5432. Instead of a troubleshooting line saying "stop the other
+program", the host ports are now settings in `.env`
+(`OPSPILOT_WEB_PORT=18080`, …). The defaults are unchanged. The clean clone
+ran on 18080/18000/15432 while the other copy kept its data.
+
+**Every step needs a "you should see".** A command that prints nothing
+useful leaves a beginner unsure whether it worked. Each step now names the
+exact output (`Created admin …`, `created 15`, "Citations: 14 of 14 valid"),
+taken from the real run, not from memory.
+
+**Real failures make the best troubleshooting.** The first test build was
+stopped because the machine ran low on memory: that became the
+"exit code 137 / give Docker 4 GB" row. The other rows are problems that
+are common on Windows and Docker: line endings, Git Bash without a TTY, and
+download errors.
