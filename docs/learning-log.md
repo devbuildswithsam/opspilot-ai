@@ -2803,3 +2803,29 @@ works in both, so the example uses that.
 - The MCP config uses `${OPSPILOT_TOKEN}`, which the client expands from the environment.
 - Prometheus reads its token from a file that `.gitignore` excludes.
 - A fake key that looks real (`sk_live_…`) can also trip GitHub's secret scanning, so the redaction sample uses an obviously fake password.
+
+## OPS-97: A demo video you can record again (2026-12-07)
+
+**Script the recording.** The v0.1.0 video came from a script that lived
+outside the repository. The v1.0.0 one is recorded by
+`docs/screenshots/record-demo.mjs`, which is committed: the next release
+can re-record it with one command instead of re-inventing the path.
+
+**Record on a copy, never on real data.** The script uploads logs, rejects a
+cause and sends an action, so it changes what it touches. It ran on a fresh
+clone in its own Compose project, with its own ports (the OPS-94 port
+settings paid off), volumes and fictional admin. Afterwards the copy, its
+volumes and images were removed.
+
+**Check every frame you publish.** A video is harder to review than a
+screenshot. The script saves one screenshot per caption, so the 17 key
+frames can be looked through like a photo album:
+- the only account is `admin@example.com`;
+- the password field is masked;
+- the email address in a sample SOP shows as `<EMAIL_1>`, because the
+  knowledge base stores redacted text.
+
+**Memory is a real constraint.** Two full OpsPilot stacks plus a browser
+recording don't fit comfortably in 12 GB. Stopping the everyday stack
+(`docker compose stop`, data kept) before recording, and starting it again
+afterwards, was simpler than tuning limits.

@@ -12,17 +12,58 @@ for v0.3.0 (P6, MCP), with the mock monitoring server and the bad-release
 scenario's log (10). Numbers 27 to 29 were added for v0.5.0 (P8, sign-in) on
 7 Dec 2026, with three fictional users made for the shots.
 They were captured with a headless Microsoft Edge driven by a small Playwright
-script outside the repo, at 1440 × 900. The demo video was recorded in the
-same run.
+script outside the repo, at 1440 × 900. The v1.0.0 demo video is recorded
+by [`record-demo.mjs`](record-demo.mjs), in this folder.
 
 ## Demo video
 
-**[Watch the demo (1 min 40 s, WebM, 16 MB)](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v0.1.0/opspilot-ai-v0.1.0-demo.webm)**:
-an asset of the [v0.1.0 release](https://github.com/devbuildswithsam/opspilot-ai/releases/tag/v0.1.0).
+**[Watch the v1.0.0 demo (about 2 min, WebM, 15 MB)](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v1.0.0/opspilot-ai-v1.0.0-demo.webm)**:
+an asset of the [v1.0.0 release](https://github.com/devbuildswithsam/opspilot-ai/releases/tag/v1.0.0).
 
-It follows the demo script from the incident list to the knowledge base, with
-on-screen captions and no sound. The report in the video comes from the
-**mock provider** (no model is called), and the captions say so.
+It has on-screen captions and no sound, and it shows:
+1. signing in;
+2. INC-10025 and its similar past incidents;
+3. two log files turned into error groups, and the timeline;
+4. an investigation running live, and the report with checked citations: an SOP passage and the external tools' results;
+5. rejecting the AI's suspected cause with a note;
+6. approving and sending a work note;
+7. the knowledge base answering, then saying "not enough evidence".
+
+The report comes from the **mock provider** (no model is called), and the
+captions say so. Recorded on 7 Dec 2026 from a fresh Docker Compose copy,
+with the sample data only and a fictional admin (`admin@example.com`).
+Every caption's frame was checked for personal data before release.
+
+The first video, for v0.1.0 (1 min 40 s, no sign-in), is still attached to
+the [v0.1.0 release](https://github.com/devbuildswithsam/opspilot-ai/releases/download/v0.1.0/opspilot-ai-v0.1.0-demo.webm).
+
+### Recording it again
+
+[`record-demo.mjs`](record-demo.mjs) drives a headless Microsoft Edge with
+[Playwright](https://playwright.dev/) and records the video. Run it against
+a **fresh** OpsPilot: the script uploads INC-10025's logs and changes its
+data.
+
+1. Start a separate copy with its own data and ports, so yours is untouched:
+   - clone the repository into a new folder (its Docker volumes get that folder's name);
+   - in its `.env`, set other ports (`OPSPILOT_WEB_PORT=18080`, …);
+   - run `docker compose up --build -d --wait`.
+2. Create an admin (`users create admin@example.com --role admin`), then run `seed`, `load_documents` and `embed_incidents` (README quick start).
+3. In an empty folder: `npm init -y`, `npm install playwright-core`, and copy `record-demo.mjs` there. Then run:
+
+   ```powershell
+   $env:DEMO_EMAIL = "admin@example.com"; $env:DEMO_PASSWORD = "<its password>"
+   $env:OPSPILOT_REPO = "C:\path\to\the\clone"   # for the sample log files
+   node record-demo.mjs http://localhost:18080 video
+   ```
+
+4. The video is `video/<random>.webm` (1440 × 900).
+   `video/frames/NN.png` holds one screenshot per caption: look through
+   them for anything that isn't fictional before you publish.
+5. Remove the copy:
+   - `docker compose down` in its folder;
+   - delete its two volumes by name (`docker volume rm <folder>_pgdata <folder>_uploads`);
+   - delete the folder.
 
 ## Screenshots
 
